@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """db_analysis：只读数据分析统一入口（v3.5.0；v3.5.1 多变量饼图；
 v3.5.2 默认输出目录 + --dump 改名；v3.8.0 timeline 时间线图；
-v3.17.0 chi2 卡方列联表）。
+v3.17.0 chi2 卡方列联表；v3.17.1 chi2 输入检查加固）。
 
     python -m db_analysis pie --field 客户 [--field 城市 ...] [--closed]
             [--top N] [--where 字段=值 ...] [--date-field 名]
@@ -217,12 +217,14 @@ def _window(a):
     """把 --from/--to/--last 归一成 (d1, d2) 日期区间。
 
     都缺省返回 None（= 当前行口径）。d2 缺省 = 今天；--last 快捷档按
-    _LASTS 天数回推。
+    _LASTS 天数回推。起点晚于终点立即报业务错误（v3.17.1；此前静默
+    落到误导性的「没有匹配的项目」）。
 
     :param a: 已解析的 argparse 命名空间（含 date_from / date_to / last）。
     :type a: argparse.Namespace
     :return: (起点, 终点) 或 None。
     :rtype: tuple 或 None
+    :raises AnalysisError: 起点晚于终点时（比较前先做日期规范化）。
     """
     d2 = a.date_to or date.today().isoformat()
     if a.last:
@@ -231,6 +233,9 @@ def _window(a):
         d1 = a.date_from
     else:
         return None
+    if normalize_date(d1) and normalize_date(d2) \
+            and normalize_date(d1) > normalize_date(d2):
+        raise AnalysisError(f"--from 晚于 --to：{d1} > {d2}")
     return d1, d2
 
 
