@@ -879,7 +879,11 @@ def test_chi2_whitelist_excludes_numeric(pkg):
 
 
 def test_chi2_rejects_reversed_window(pkg):
-    """v3.17.1：--from 晚于 --to 直接报区间错误，不落到空结果误导。"""
+    """v3.17.1：--from 晚于 --to 直接报区间错误，不落到空结果误导。
+
+    v3.17.2 补充校验顺序：--date-field 类型错误先报（不被误报成
+    「晚于」）；日历假日期（2026-13-01）报「不是有效日期」而非「晚于」。
+    """
     _allow_chi2(pkg, "customer", "city")
     run_ui(pkg, "new", "--set", "customer=甲", "--set", "city=北",
            "--note", "立项")
@@ -888,3 +892,16 @@ def test_chi2_rejects_reversed_window(pkg):
     assert r.returncode == 1
     assert "晚于" in r.stderr
     assert "Traceback" not in r.stderr
+    # 类型错误优先于方向比较：不得误报「晚于」
+    r = run_ana(pkg, "chi2", "--row", "customer", "--col", "city",
+                "--date-field", "customer",
+                "--from", "2026-12-01", "--to", "2026-01-01")
+    assert r.returncode == 1
+    assert "必须是 date 类型" in r.stderr
+    assert "晚于" not in r.stderr
+    # 日历假日期报「不是有效日期」，不得先撞方向比较
+    r = run_ana(pkg, "chi2", "--row", "customer", "--col", "city",
+                "--from", "2026-13-01", "--to", "2026-01-01")
+    assert r.returncode == 1
+    assert "不是有效日期" in r.stderr
+    assert "晚于" not in r.stderr
