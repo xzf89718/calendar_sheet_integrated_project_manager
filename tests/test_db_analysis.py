@@ -735,9 +735,9 @@ def test_chi2_default_fields_choice_status_only(pkg):
     assert r.returncode == 1
     assert "不支持列联表" in r.stderr
     r = run_ana(pkg, "chi2", "--row", "status", "--col", "status")
-    # status 允许但行列同字段、只有 1 个取值 -> 退化报错，不是字段拒绝
+    # status 允许但行列同字段 -> v3.17.1 起直接拒绝同字段
     assert r.returncode == 1
-    assert "无法做" in r.stderr or "只剩 1 个取值" in r.stderr
+    assert "同一字段" in r.stderr
 
 
 def test_chi2_rejects_date_and_multiline(pkg):
@@ -849,3 +849,59 @@ def test_chi2_errors_exit_1(pkg):
         assert r.returncode == 1
         assert msg in r.stderr
         assert "Traceback" not in r.stderr
+
+
+def test_chi2_rejects_same_field(pkg):
+    """v3.17.1：--row/--col 同字段必拒（对角表必然假「完全相关」）。"""
+    _allow_chi2(pkg, "customer", "city")
+    run_ui(pkg, "new", "--set", "customer=甲", "--set", "city=北",
+           "--note", "立项")
+    run_ui(pkg, "new", "--set", "customer=乙", "--set", "city=南",
+           "--note", "立项")
+    r = run_ana(pkg, "chi2", "--row", "customer", "--col", "customer")
+    assert r.returncode == 1
+    assert "同一字段" in r.stderr
+    assert "Traceback" not in r.stderr
+
+
+def test_chi2_whitelist_excludes_numeric(pkg):
+    """v3.17.1：chi2.fields 里配了 int/float 字段也永不纳入。"""
+    _allow_chi2(pkg, "customer", "probability")
+    run_ui(pkg, "new", "--set", "customer=甲", "--set", "probability=50",
+           "--note", "立项")
+    r = run_ana(pkg, "chi2", "--row", "probability", "--col", "customer")
+    assert r.returncode == 1
+    assert "不支持列联表" in r.stderr
+    assert "数值型" in r.stderr
+    r = run_ana(pkg, "chi2", "--row", "customer", "--col", "customer")
+    # 可用清单回显里也不应再出现数值型字段
+    assert "probability" not in r.stderr
+
+
+def test_chi2_rejects_reversed_window(pkg):
+    """v3.17.1：--from 晚于 --to 直接报区间错误，不落到空结果误导。
+
+    v3.17.2 补充校验顺序：--date-field 类型错误先报（不被误报成
+    「晚于」）；日历假日期（2026-13-01）报「不是有效日期」而非「晚于」。
+    """
+    _allow_chi2(pkg, "customer", "city")
+    run_ui(pkg, "new", "--set", "customer=甲", "--set", "city=北",
+           "--note", "立项")
+    r = run_ana(pkg, "chi2", "--row", "customer", "--col", "city",
+                "--from", "2026-12-01", "--to", "2026-01-01")
+    assert r.returncode == 1
+    assert "晚于" in r.stderr
+    assert "Traceback" not in r.stderr
+    # 类型错误优先于方向比较：不得误报「晚于」
+    r = run_ana(pkg, "chi2", "--row", "customer", "--col", "city",
+                "--date-field", "customer",
+                "--from", "2026-12-01", "--to", "2026-01-01")
+    assert r.returncode == 1
+    assert "必须是 date 类型" in r.stderr
+    assert "晚于" not in r.stderr
+    # 日历假日期报「不是有效日期」，不得先撞方向比较
+    r = run_ana(pkg, "chi2", "--row", "customer", "--col", "city",
+                "--from", "2026-13-01", "--to", "2026-01-01")
+    assert r.returncode == 1
+    assert "不是有效日期" in r.stderr
+    assert "晚于" not in r.stderr

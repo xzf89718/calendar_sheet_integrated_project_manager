@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """db_analysis：只读数据分析统一入口（v3.5.0；v3.5.1 多变量饼图；
 v3.5.2 默认输出目录 + --dump 改名；v3.8.0 timeline 时间线图；
-v3.17.0 chi2 卡方列联表）。
+v3.17.0 chi2 卡方列联表；v3.17.1 chi2 输入检查加固；
+v3.17.2 校验顺序修正）。
 
     python -m db_analysis pie --field 客户 [--field 城市 ...] [--closed]
             [--top N] [--where 字段=值 ...] [--date-field 名]
@@ -60,7 +61,11 @@ _LASTS = {"1m": 30, "6m": 183, "1y": 365}
 
 
 def _norm_date(s, opt):
-    """normalize_date 的严格版：无效日期抛 AnalysisError。
+    """normalize_date 的严格版：形状或日历非法都抛 AnalysisError。
+
+    normalize_date 只做前缀正则、不查日历（"2026-13-01" 会原样
+    通过），此处按它 docstring 的约定用 date.fromisoformat 兜真实
+    日期（v3.17.2——此前假日期会混进 SQL 变成静默空结果）。
 
     :param s: 原始日期字符串。
     :type s: str
@@ -68,10 +73,14 @@ def _norm_date(s, opt):
     :type opt: str
     :return: 规范化后的 YYYY-MM-DD。
     :rtype: str
-    :raises AnalysisError: 日期无效时。
+    :raises AnalysisError: 日期无效时（两种非法同一报错文案）。
     """
     v = normalize_date(s)
     if not v:
+        raise AnalysisError(f"{opt} 不是有效日期：{s!r}")
+    try:
+        date.fromisoformat(v)
+    except ValueError:
         raise AnalysisError(f"{opt} 不是有效日期：{s!r}")
     return v
 
@@ -217,7 +226,9 @@ def _window(a):
     """把 --from/--to/--last 归一成 (d1, d2) 日期区间。
 
     都缺省返回 None（= 当前行口径）。d2 缺省 = 今天；--last 快捷档按
-    _LASTS 天数回推。
+    _LASTS 天数回推。本函数只归一不校验：日期合法性与区间方向由
+    调用方在 _norm_date 之后用 _check_window_order 查（v3.17.2 调
+    整——校验须先查 --date-field 类型，方向比较须先过日历合法性）。
 
     :param a: 已解析的 argparse 命名空间（含 date_from / date_to / last）。
     :type a: argparse.Namespace
@@ -232,6 +243,23 @@ def _window(a):
     else:
         return None
     return d1, d2
+
+
+def _check_window_order(d1, d2):
+    """规范化后的区间方向校验：起点晚于终点即报业务错误。
+
+    只在两个日期都已通过 _norm_date 日历校验后调用（v3.17.2）——
+    此前在 _window 里用未校验的字符串比较，"--date-field 类型不对 /
+    日期不存在"会先被误报成「晚于」（v3.17.2 用户指正）。
+
+    :param d1: 区间起点（已规范化），None = 无起点。
+    :type d1: str 或 None
+    :param d2: 区间终点（已规范化）。
+    :type d2: str 或 None
+    :raises AnalysisError: 起点晚于终点时。
+    """
+    if d1 and d2 and d1 > d2:
+        raise AnalysisError(f"--from 晚于 --to：{d1} > {d2}")
 
 
 def _print_table(field, segments, closed):
@@ -362,9 +390,10 @@ def main(argv=None):
         if a.algo == "pie":
             if a.top < 1:
                 raise AnalysisError("--top 必须是 >=1 的整数")
-            win = _window(a)
-            date_field = "__snap__" if (win and not a.date_field) \
-                else a.date_field
+            # 校验顺序（v3.17.2 用户指正）：先 --date-field 类型 ->
+            # 再窗口归一 -> 再各自日期合法性 -> 最后区间方向。
+            # 此前 _window 里先比方向，类型/合法性错误会被误报成
+            # 「晚于」
             if a.date_field:
                 ftypes = {f["name"]: f["type"] for f in CFG.fields}
                 if a.date_field not in ftypes:
@@ -373,10 +402,14 @@ def main(argv=None):
                 if ftypes[a.date_field] != "date":
                     raise AnalysisError(
                         f"--date-field 必须是 date 类型字段：{a.date_field}")
+            win = _window(a)
+            date_field = "__snap__" if (win and not a.date_field) \
+                else a.date_field
             d1 = d2 = None
             if win:
                 d1 = _norm_date(win[0], "--from/--last")
                 d2 = _norm_date(win[1], "--to")
+                _check_window_order(d1, d2)
             # 多变量共享同一组筛选条件；个别字段无匹配 = 跳过+提示，
             # 全部无匹配才报业务错误（v3.5.1）
             label_of = dict(zip(CFG.names, CFG.labels))
@@ -488,9 +521,10 @@ def main(argv=None):
             if a.top < 0:
                 raise AnalysisError("--top 必须是 >=0 的整数"
                                 "（0 = 不合并长尾）")
-            win = _window(a)
-            date_field = "__snap__" if (win and not a.date_field) \
-                else a.date_field
+            # 校验顺序（v3.17.2 用户指正）：先 --date-field 类型 ->
+            # 再窗口归一 -> 再各自日期合法性 -> 最后区间方向。
+            # 此前 _window 里先比方向，类型/合法性错误会被误报成
+            # 「晚于」
             if a.date_field:
                 ftypes = {f["name"]: f["type"] for f in CFG.fields}
                 if a.date_field not in ftypes:
@@ -499,10 +533,14 @@ def main(argv=None):
                 if ftypes[a.date_field] != "date":
                     raise AnalysisError(
                         f"--date-field 必须是 date 类型字段：{a.date_field}")
+            win = _window(a)
+            date_field = "__snap__" if (win and not a.date_field) \
+                else a.date_field
             d1 = d2 = None
             if win:
                 d1 = _norm_date(win[0], "--from/--last")
                 d2 = _norm_date(win[1], "--to")
+                _check_window_order(d1, d2)
             res = fn(db, a.row, a.col, closed=a.closed, top=a.top,
                      where=a.where, date_field=date_field,
                      d1=d1, d2=d2)

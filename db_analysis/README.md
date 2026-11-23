@@ -37,8 +37,9 @@ python -m db_analysis chi2 --row 字段 --col 字段 [--closed] [--top N]
 - **给证据不给结论**：只摆计数与统计量，不判定"相关/无关"；期望
   频数 <5 的格子占比高时告警"卡方近似可能失效"（异常可见）
 - 可用字段由 fields.json 的 `chi2.fields` 配置（可选段），缺省 =
-  全部 choice/status 字段；date 类型与 multiline（跟进简介类长
-  文本）永不纳入
+  全部 choice/status 字段；date 类型、数值型字段（int/float）与
+  multiline（跟进简介类长文本）永不纳入；`--row`/`--col` 同字段
+  直接拒绝（对角表必然假「完全相关」，v3.17.1）
 - 默认不合并长尾；`--top N` 才把行/列取值压到 N、超出并入「其他」
   （合并改变检验口径，故默认关闭）
 - 默认输出 HTML 整页（db_analysis/chi2/，自动命名

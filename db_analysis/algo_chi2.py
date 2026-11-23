@@ -8,7 +8,9 @@ Cramér's V 效应量 + 期望频数体检，不判定"相关/无关"。2×2 表
 - 默认不合并长尾（v3.17.0 用户定）；--top N 才把行/列取值数压到 N，
   超出合并「其他」（合并改变检验口径，故默认关闭）
 - 可用字段由 fields.json 的 chi2.fields 配置；缺省 = 全部
-  choice/status 字段；date 与 multiline（跟进简介类长文本）永不纳入
+  choice/status 字段；date、数值型（int/float）与 multiline（跟进简介
+  类长文本）永不纳入（v3.17.1）；--row/--col 同字段直接拒绝（对角表
+  必然假「完全相关」，v3.17.1）
 - 输出 HTML 整页（仿 timeline）；--dump 导出用到的观测数据 csv
   （utf-8-sig + 纯 LF，与导出端编码纪律一致）
 """
@@ -157,7 +159,8 @@ def _validate_axis(name, field):
                             f"（可用：{'、'.join(CFG.names)}）")
     if field not in CFG.chi2_fields:
         raise AnalysisError(f"{name} 字段 {field} 不支持列联表"
-                            f"（date 类型与跟进简介类长文本不参与；"
+                            f"（date 类型、数值型字段（int/float）与跟进"
+                            f"简介类长文本不参与；"
                             f"可用：{'、'.join(CFG.chi2_fields) or '无'}；"
                             f"可在 fields.json 的 chi2.fields 配置）")
 
@@ -186,8 +189,13 @@ def cmd_chi2(db, row, col, closed=False, top=0, where=None,
     :type d2: str 或 None
     :return: 结果字典（表、边际、统计量、method、warnings、字段名与 label）。
     :rtype: dict
-    :raises AnalysisError: 字段不允许、无匹配项目或表退化为 1 格时。
+    :raises AnalysisError: 字段不允许、行列同字段、无匹配项目或表
+        退化为 1 格时。
     """
+    if row == col:
+        raise AnalysisError(f"--row 与 --col 是同一字段（{row}）：对角列"
+                            f"联表必然呈现「完全相关」，没有分析意义；"
+                            f"请选两个不同字段")
     _validate_axis("--row", row)
     _validate_axis("--col", col)
     pairs = collect_pairs(db, row, col, closed=closed, where=where,
