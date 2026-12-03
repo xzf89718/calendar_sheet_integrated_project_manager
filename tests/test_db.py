@@ -97,7 +97,8 @@ def test_create_name_from_fields(dbs):
 
 def test_create_name_fallback(dbs):
     pid = dbs.create_project(status="进行中")
-    assert dbs.get_project(pid)["title"] == f"项目{pid}"
+    # v5.2.0：uuid 太长，兜底标题只取前 8 位
+    assert dbs.get_project(pid)["title"] == f"项目{pid[:8]}"
 
 
 def test_create_partial_name_skips_empty(dbs):
@@ -272,7 +273,8 @@ def test_query_pagination(seeded):
     assert total == 5 and len(rows) == 2
     rows2, _ = seeded.query_projects(include_closed=True,
                                      sort="id", limit=2, offset=2)
-    assert [r["id"] for r in rows2] == [r["id"] + 2 for r in rows]
+    # v5.2.0：id 不是自增整数，按分页语义断言"两页不重叠"
+    assert not ({r["id"] for r in rows2} & {r["id"] for r in rows})
 
 
 def test_query_id_filter_like_favorites(seeded):
@@ -290,7 +292,9 @@ def test_query_project_ids(seeded):
 
 def test_query_missing_current_joined_out(seeded):
     # 没有 current_id 的项目不出现在列表（防御性：孤儿项目不炸列表）
-    seeded.conn.execute("UPDATE projects SET current_id=NULL WHERE id=1")
+    first_pid = seeded.list_projects(include_closed=True)[0]["id"]
+    seeded.conn.execute("UPDATE projects SET current_id=NULL WHERE id=?",
+                        (first_pid,))
     rows, total = seeded.query_projects()
     assert total == 2
 
@@ -340,9 +344,10 @@ def test_snapshots_between(seeded):
 
 
 def test_weekly_plan(seeded):
-    seeded.add_snapshot(1, next_followup="2026-04-01")
+    pid = seeded.list_projects(include_closed=True)[0]["id"]
+    seeded.add_snapshot(pid, next_followup="2026-04-01")
     rows = seeded.weekly_plan("2026-03-30", "2026-04-05")
-    assert len(rows) == 1 and rows[0]["id"] == 1
+    assert len(rows) == 1 and rows[0]["id"] == pid
 
 
 # ---------- 日历供给 ----------
@@ -358,9 +363,11 @@ def test_calendar_entries_current_month(seeded):
 
 
 def test_calendar_entries_for_subset(seeded):
-    entries = seeded.calendar_entries_for([1, 3], 2026, 3)
-    assert entries == []                  # 1 和 3 三月都没有日期
-    entries = seeded.calendar_entries_for([1], 2026, 1)
+    ids = [r["id"] for r in seeded.list_projects(include_closed=True)]
+    assert len(ids) >= 3
+    entries = seeded.calendar_entries_for([ids[0], ids[2]], 2026, 3)
+    assert entries == []                  # 这两个项目三月都没有日期
+    entries = seeded.calendar_entries_for([ids[0]], 2026, 1)
     assert len(entries) == 1
 
 
@@ -396,7 +403,7 @@ def test_create_empty_name_falls_back(cfg, dbs, monkeypatch):
     _patch_cfg(monkeypatch, cfg)
     db = dbs
     pid = db.create_project(brief="只有简述")
-    assert db.get_project(pid)["title"] == f"项目{pid}"
+    assert db.get_project(pid)["title"] == f"项目{pid[:8]}"
 
 
 # ---------- v5.0.1（阶段一 3.3）：字段值域 / 越界 / 导入坏行 ----------
