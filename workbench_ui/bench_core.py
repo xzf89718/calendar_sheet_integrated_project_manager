@@ -273,7 +273,7 @@ def cmd_import(db: "_db.Database", path: str,
     try:
         created, skipped, unmapped, bad_rows = _importer.import_file(
             db, path, template=tpl, fmt=fmt)
-    except Exception as e:                    # noqa: BLE001
+    except Exception as e:
         raise BenchError(f"导入失败：{e}")
     return created, skipped, unmapped, bad_rows
 
@@ -344,7 +344,7 @@ def cmd_export(db: "_db.Database", out_dir: str,
             n = _exporter.export_csv(rows, str(path), tpl)
         else:
             n = _exporter.export_with_template(rows, str(path), tpl)
-    except Exception as e:                    # noqa: BLE001
+    except Exception as e:
         raise BenchError(f"导出失败：{e}")
     return n, str(path)
 
@@ -352,7 +352,7 @@ def cmd_export(db: "_db.Database", out_dir: str,
 def _default_week_bounds() -> tuple[str, str, str, str]:
     today = date.today()
     mon = today - timedelta(days=today.weekday())
-    d = lambda x: x.strftime("%Y-%m-%d")      # noqa: E731
+    d = lambda x: x.strftime("%Y-%m-%d")
     return d(mon), d(mon + timedelta(days=6)), \
         d(mon + timedelta(days=7)), d(mon + timedelta(days=13))
 
@@ -385,7 +385,7 @@ def cmd_weekly(db: "_db.Database", out_dir: str, d1: str | None = None,
         else:
             nf, np_ = _exporter.export_weekly(rows_f, rows_p, tpl,
                                               str(path))
-    except Exception as e:                    # noqa: BLE001
+    except Exception as e:
         raise BenchError(f"导出失败：{e}")
     return nf, np_, str(path)
 

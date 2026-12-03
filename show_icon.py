@@ -276,7 +276,7 @@ def _try_script_render(name: str = "", path: str | None = None) -> bool:
                 return False
             cmd = [exe, fp, name]
         return subprocess.run(cmd, timeout=30).returncode == 0
-    except Exception:                           # noqa: BLE001
+    except Exception:
         return False
 
 

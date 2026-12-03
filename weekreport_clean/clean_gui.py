@@ -14,10 +14,10 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from openpyxl import Workbook, load_workbook      # noqa: E402
+from openpyxl import Workbook, load_workbook
 from config import CFG
-import gui_fonts                 # noqa: E402                             # noqa: E402
-import weekreport_clean.clean_core as core         # noqa: E402
+import gui_fonts
+import weekreport_clean.clean_core as core
 
 
 # 周报清洗的图形界面主窗口：选原始周报 xlsx → 预览命中行 → 导出去污结果。
@@ -93,7 +93,7 @@ class CleanApp(tk.Tk):
             ws = wb[wb.sheetnames[0]]
             self.headers, self.rows = core.load_rows(ws)
             wb.close()
-        except Exception as e:                          # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("读取失败", str(e), parent=self)
             return
         # 跟进记录列：优先周报模板标签，其次包含"跟进"（与 CLI 同源）
@@ -152,7 +152,7 @@ class CleanApp(tk.Tk):
             for r in self.kept:
                 ws.append(list(r))
             wb.save(p)
-        except Exception as e:                          # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("导出失败", str(e), parent=self)
             return
         messagebox.showinfo("完成", f"已导出：\n{p}", parent=self)

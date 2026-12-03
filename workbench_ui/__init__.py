@@ -6,4 +6,4 @@
 #
 # 纯逻辑在 bench_core（不 import tkinter），__main__ 只做参数解析与打印。
 
-from workbench_ui import bench_core  # noqa: F401
+from workbench_ui import bench_core

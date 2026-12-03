@@ -19,8 +19,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-import config  # noqa: E402
-from conftest import minimal_config_data, _patch_cfg  # noqa: E402
+import config
+from conftest import minimal_config_data, _patch_cfg
 
 
 class _NoMonkeyPatch:

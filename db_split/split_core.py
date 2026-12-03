@@ -12,8 +12,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db import Database                     # noqa: E402
-from db_append.append_core import copy_projects  # noqa: E402
+from db import Database
+from db_append.append_core import copy_projects
 
 
 def list_keys(db: Database, key_field: str) -> list:

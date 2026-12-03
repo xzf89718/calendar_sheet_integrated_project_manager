@@ -248,7 +248,7 @@ def migrate(conn: sqlite3.Connection, db_path: str,
         for target, desc, step in todo:
             try:
                 step(conn, ctx)
-            except Exception as e:                     # noqa: BLE001
+            except Exception as e:
                 raise MigrationError(
                     f"迁移到版本 {target}（{desc}）失败：{e}\n"
                     f"已回滚，备份在：{backup}") from e

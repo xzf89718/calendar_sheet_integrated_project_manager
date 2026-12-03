@@ -18,10 +18,10 @@ from typing import Any
 from typing import Any, Callable
 from tkinter import ttk, filedialog, messagebox
 
-from db import Database                       # noqa: E402
+from db import Database
 from config import CFG
-import gui_fonts                 # noqa: E402                        # noqa: E402
-import db_copy.copy_core as core              # noqa: E402
+import gui_fonts
+import db_copy.copy_core as core
 
 
 def _build_cols() -> list[tuple[str, str, int]]:

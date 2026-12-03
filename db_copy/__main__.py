@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
         pids = [r["id"] for r in core.list_projects(db_a)] \
             if args.all else args.pids
         n_p, n_s = core.copy_projects(db_a, db_b, pids)
-    except Exception as e:                                # noqa: BLE001
+    except Exception as e:
         print(f"复制失败（已整体回滚）：{e}", file=sys.stderr)
         return 1
     finally:

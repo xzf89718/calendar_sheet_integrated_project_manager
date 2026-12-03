@@ -15,9 +15,9 @@ import tkinter as tk
 from typing import Any
 from tkinter import filedialog, messagebox
 
-from db import Database                       # noqa: E402
-import gui_fonts                             # noqa: E402
-import db_append.append_core as core          # noqa: E402
+from db import Database
+import gui_fonts
+import db_append.append_core as core
 
 
 # 多库追加的图形界面主窗口：选目标库 + 一串源库，整库追加并按源库逐库回滚。
@@ -117,7 +117,7 @@ class AppendApp(tk.Tk):
                     return None
                 dbs.append(d)
             return t, dbs
-        except Exception as e:                          # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("打开失败", str(e), parent=self)
             return None
 
@@ -158,7 +158,7 @@ class AppendApp(tk.Tk):
         self._say("—— 开始追加 ——")
         try:
             np_, ns, details = core.append_sources(t, dbs)
-        except Exception as e:                          # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("合并失败", str(e), parent=self)
             self._say(f"中断：{e}")
             return

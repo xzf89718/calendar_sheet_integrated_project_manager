@@ -41,12 +41,12 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from config import CFG, BASE_DIR            # noqa: E402
-from db import Database, normalize_date     # noqa: E402
+from config import CFG, BASE_DIR
+from db import Database, normalize_date
 
-from .analysis_core import AnalysisError    # noqa: E402
-from . import algo_pie                      # noqa: E402
-from . import algo_chi2                     # noqa: E402
+from .analysis_core import AnalysisError
+from . import algo_pie
+from . import algo_chi2
 
 # 算法表：子命令名 → (内核函数, 一句话说明)。GUI 预留数据源。
 ALGOS = {

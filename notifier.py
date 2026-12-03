@@ -21,12 +21,12 @@ def _load_backends() -> None:
     if platform.system() != "Windows":
         return
     try:
-        import windows_toasts          # noqa: F401
+        import windows_toasts
         _backends.append("windows_toasts")
     except ImportError:
         pass
     try:
-        import win10toast               # noqa: F401
+        import win10toast
         _backends.append("win10toast")
     except ImportError:
         pass
@@ -47,7 +47,7 @@ def notify(title: str, lines: list[str]) -> bool:
             payload: list[str | None] = [title, *lines]
             toaster.show_toast(Toast(payload))
             return True
-        except Exception:               # noqa: BLE001
+        except Exception:
             pass
     if "win10toast" in backends:
         try:
@@ -55,7 +55,7 @@ def notify(title: str, lines: list[str]) -> bool:
             ToastNotifier().show_toast(
                 title, "\n".join(lines), duration=10, threaded=True)
             return True
-        except Exception:               # noqa: BLE001
+        except Exception:
             pass
     return False
 

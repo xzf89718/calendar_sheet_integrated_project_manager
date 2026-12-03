@@ -14,10 +14,10 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from db import Database                       # noqa: E402
+from db import Database
 from config import CFG
-import gui_fonts                 # noqa: E402                        # noqa: E402
-import db_split.split_core as core            # noqa: E402
+import gui_fonts
+import db_split.split_core as core
 
 
 # 按列取值分库的图形界面主窗口：选源库与拆分列，预览各目标库名后执行。
@@ -92,7 +92,7 @@ class SplitApp(tk.Tk):
             return
         try:
             self.db = Database(p)
-        except Exception as e:                          # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("打开失败", str(e), parent=self)
             return
         keys = [c for c, _h in CFG.display_cols if c != "id"]
@@ -130,7 +130,7 @@ class SplitApp(tk.Tk):
             return
         try:
             counts = core.preview(self.db, field)
-        except Exception as e:                            # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("错误", str(e), parent=self)
             return
         if not messagebox.askyesno(
@@ -148,7 +148,7 @@ class SplitApp(tk.Tk):
         except FileExistsError as e:
             messagebox.showerror("已存在，中止", str(e), parent=self)
             return
-        except Exception as e:                            # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("分拆失败", str(e), parent=self)
             return
         msg = "\n".join(f"{f}：{p} 项目 / {s} 快照" for f, (p, s)

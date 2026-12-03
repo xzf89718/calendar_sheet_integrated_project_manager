@@ -4,6 +4,6 @@
 # 核心逻辑在 assign_core.py（纯逻辑，CLI/GUI 共用）；
 # assign_gui.py 是图形界面；命令行走 python -m db_assign。
 
-from db_assign.assign_core import (  # noqa: F401
+from db_assign.assign_core import (
     all_project_ids, assign_value,
 )

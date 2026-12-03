@@ -8,8 +8,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db import Database, SNAPSHOT_FIELDS, diff_summary  # noqa: E402
-from config import CFG                              # noqa: E402
+from db import Database, SNAPSHOT_FIELDS, diff_summary
+from config import CFG
 
 
 def all_project_ids(db: Database) -> list[str]:
@@ -32,6 +32,6 @@ def assign_value(db: Database, pids: list[str], field: str,
                           f"{value or '(清空)'}"
                 db._insert_snapshot(pid, changed_by, summary, fields)
                 ok += 1
-            except Exception as e:                    # noqa: BLE001
+            except Exception as e:
                 fails.append((pid, str(e)))
     return ok, fails

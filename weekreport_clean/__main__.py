@@ -21,10 +21,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from openpyxl import Workbook, load_workbook      # noqa: E402
-from config import CFG                            # noqa: E402
+from openpyxl import Workbook, load_workbook
+from config import CFG
 
-from .clean_core import (                          # noqa: E402
+from .clean_core import (
     clean_rows, find_note_idx, load_rows, weekly_note_label)
 
 
@@ -43,7 +43,7 @@ def _load(path: str) -> tuple[list[str], list, int | None]:
         ws = wb[wb.sheetnames[0]]
         headers, rows = load_rows(ws)
         wb.close()
-    except Exception as e:                          # noqa: BLE001
+    except Exception as e:
         raise CliError(f"读取失败：{e}")
     if not headers:
         raise CliError("文件没有数据行")
@@ -110,7 +110,7 @@ def cmd_clean(args: argparse.Namespace) -> int:
         os.makedirs(parent, exist_ok=True)
     try:
         wb.save(out)
-    except Exception as e:                          # noqa: BLE001
+    except Exception as e:
         raise CliError(f"导出失败：{e}")
     print(f"已导出：{out}")
     print(f"共 {len(rows)} 行：保留 {len(kept)} / 丢弃 {dropped}")
