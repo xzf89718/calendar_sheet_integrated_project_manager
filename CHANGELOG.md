@@ -27,6 +27,14 @@
   - 顺带修一个隐患：`.dump` 恢复丢 `user_version` 的库，原来只凭"是 uuid
     主键"就直接盖章到最新版——现在要看全结构（有没有 `parent_id`），缺列
     就退到 v2 起跑增量步骤，否则会盖出"版本是新的、列是旧的"的僵库
+  - **修一个会挡住老客户的迁移失败**（本轮实测发现）：整数主键（v5.1.x 及
+    更早）且**回收站或收藏夹里有数据**的库，v1 迁移直接失败——
+    `no such table: recycled_projects` / `collections`。原因：这两组表由
+    `_ensure_recycled_tables` / `_ensure_fav_tables` 按配置创建，不在主
+    schema 里，而 v1 步骤是"先改名旧表、只建主 schema、马上去回填"。
+    现在 ctx 多传 `recycled_schema` / `fav_schema`，旧表存在就先建新表再
+    回填；失败时引擎本来就回滚并留备份，所以**不会损坏数据**，但这个库在
+    修好前根本打不开。新增回归测试（旧库 + 回收站 2 条快照 + 收藏夹 1 项）
   - 新增 9 个测试（`tests/test_snapshot_parent.py`）；`test_db_migrate.py`
     里两个写死 v2 的断言改成 `CURRENT_VERSION`，`.dump` 用例拆成"缺列要迁移"
     与"结构已最新直接盖章"两条

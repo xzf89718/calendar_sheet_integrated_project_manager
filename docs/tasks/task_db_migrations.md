@@ -37,6 +37,11 @@
      不要假设后续版本才有的列；
    - 一步只做一件事；"为什么改"写进 `MIGRATIONS` 的说明文字与本文账本
      （按 AGENTS ①-6，函数级不写 docstring）；
+   - **非主 schema 的表要自己建**：`ctx["schema"]` 只有 `projects` /
+     `snapshots`；`recycled_*` 由 `ctx["recycled_schema"]`、
+     `collections` / `collection_items` 由 `ctx["fav_schema"]` 提供，都要在
+     往它们回填之前先 `executescript`。v1 步骤漏了这一步，导致"整数主键 +
+     回收站/收藏夹有数据"的库迁移直接报 `no such table`（v5.7.0 修）；
    - 迁移期间外键已由引擎关闭、整段在一个事务里，**不要自己 commit**。
 3. **登记**：`MIGRATIONS` 追加 `(N, "一句话", _step_00N_xxx)`，
    `CURRENT_VERSION = N`，并更新本文上面的版本账本。

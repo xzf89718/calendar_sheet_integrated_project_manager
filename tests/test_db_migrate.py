@@ -319,3 +319,88 @@ def test_migration_v1_backfills_tombstones(tmp_path):
         assert set(recycled) <= tombs
     finally:
         d.close()
+
+
+# ---------- v5.7.0：旧库带回收站 / 收藏夹数据时必须能升上来 ----------
+
+def _make_legacy_with_side_tables(path):
+    """整数主键的旧库，且**回收站与收藏夹里都有数据**（v3.1.0 ~ v5.1.x 的形态）。
+
+    这两类表不在主 schema 里（分别由 _ensure_recycled_tables /
+    _ensure_fav_tables 按配置创建），v1 迁移曾经因此炸"no such table"。
+    """
+    conn = sqlite3.connect(str(path))
+    try:
+        conn.executescript(_legacy_schema())
+        conn.executescript("""
+        CREATE TABLE recycled_projects (
+            id INTEGER PRIMARY KEY, title TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open', current_id INTEGER,
+            created_at TEXT NOT NULL,
+            recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime')));
+        CREATE TABLE recycled_snapshots (
+            id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL,
+            snapshot_at TEXT NOT NULL, customer TEXT, city TEXT,
+            product TEXT, start_date TEXT, followup_note TEXT, status TEXT,
+            amount REAL, changed_by TEXT, change_summary TEXT,
+            recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime')));
+        CREATE TABLE recycled_collection_items (
+            collection_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
+            position INTEGER NOT NULL DEFAULT 0,
+            recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime')));
+        CREATE TABLE collections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+            created_at TEXT NOT NULL);
+        CREATE TABLE collection_items (
+            collection_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
+            position INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(collection_id, project_id));
+        """)
+        conn.execute("INSERT INTO projects(id, title, created_at)"
+                     " VALUES (1, '活着的项目', '2026-01-01 00:00:00')")
+        conn.execute("INSERT INTO snapshots(project_id, snapshot_at, customer)"
+                     " VALUES (1, '2026-01-01 00:00:00', '甲')")
+        conn.execute("INSERT INTO snapshots(project_id, snapshot_at, customer)"
+                     " VALUES (1, '2026-02-01 00:00:00', '甲')")
+        conn.execute("UPDATE projects SET current_id=2 WHERE id=1")
+        conn.execute("INSERT INTO collections(id, name, created_at)"
+                     " VALUES (1, '重点', '2026-01-01 00:00:00')")
+        conn.execute("INSERT INTO collection_items VALUES (1, 1, 0)")
+        conn.execute("INSERT INTO recycled_projects(id, title, created_at,"
+                     " current_id, recycled_at) VALUES (9, '删掉的项目',"
+                     " '2026-01-03 00:00:00', 11, '2026-03-01 00:00:00')")
+        conn.execute("INSERT INTO recycled_snapshots(id, project_id,"
+                     " snapshot_at, customer, recycled_at) VALUES"
+                     " (10, 9, '2026-01-03 00:00:00', '乙', '2026-03-01 00:00:00')")
+        conn.execute("INSERT INTO recycled_snapshots(id, project_id,"
+                     " snapshot_at, customer, recycled_at) VALUES"
+                     " (11, 9, '2026-01-04 00:00:00', '乙', '2026-03-01 00:00:00')")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_legacy_db_with_recycle_and_favorites_migrates(tmp_path):
+    """回收站 / 收藏夹里有数据的远古库能升到最新，数据与父链都不丢。"""
+    path = tmp_path / "legacy.db"
+    _make_legacy_with_side_tables(path)
+
+    d = db_mod.Database(str(path))
+    try:
+        assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
+            db_migrate.CURRENT_VERSION
+        pid = d.list_projects()[0]["id"]
+        snaps = d.get_snapshots(pid)
+        assert len(snaps) == 2
+        assert [s["parent_id"] for s in snaps] == [None, snaps[0]["id"]]
+        assert len(d.list_collections()) == 1
+        assert d.collection_projects(d.list_collections()[0]["id"])
+        assert d.conn.execute(
+            "SELECT COUNT(*) FROM recycled_snapshots").fetchone()[0] == 2
+        rc = d.conn.execute(
+            "SELECT id, parent_id FROM recycled_snapshots "
+            "ORDER BY snapshot_at").fetchall()
+        assert rc[0]["parent_id"] is None
+        assert rc[1]["parent_id"] == rc[0]["id"]
+    finally:
+        d.close()

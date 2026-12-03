@@ -181,6 +181,22 @@ CREATE INDEX IF NOT EXISTS idx_snap_parent
     ON snapshots(project_id, parent_id);
 """
 
+_FAV_SQL = """
+CREATE TABLE IF NOT EXISTS collections(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL
+                  DEFAULT (datetime('now', 'localtime')));
+
+CREATE TABLE IF NOT EXISTS collection_items(
+    collection_id INTEGER NOT NULL
+        REFERENCES collections(id) ON DELETE CASCADE,
+    project_id INTEGER NOT NULL
+        REFERENCES projects(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(collection_id, project_id));
+"""
+
 _DELETIONS_SQL = """
 CREATE TABLE IF NOT EXISTS deletions (
     project_id  TEXT PRIMARY KEY,
@@ -283,6 +299,8 @@ class Database:
         # v5.3.0：先跑版本迁移（旧库在这里就地升级），再建表/补列
         db_migrate.migrate(self.conn, path, {
             "schema": _SCHEMA,
+            "recycled_schema": _recycled_schema_sql(),
+            "fav_schema": _FAV_SQL,
             "deletions_sql": _DELETIONS_SQL,
             "new_id": new_id,
             "fingerprint": snapshot_fingerprint,
@@ -635,20 +653,7 @@ class Database:
     def _ensure_fav_tables(self) -> None:
         if not CFG.favorites_enabled:
             return
-        self.conn.executescript("""
-            CREATE TABLE IF NOT EXISTS collections(
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                created_at TEXT NOT NULL
-                              DEFAULT (datetime('now', 'localtime')));
-            CREATE TABLE IF NOT EXISTS collection_items(
-                collection_id INTEGER NOT NULL
-                    REFERENCES collections(id) ON DELETE CASCADE,
-                project_id INTEGER NOT NULL
-                    REFERENCES projects(id) ON DELETE CASCADE,
-                position INTEGER NOT NULL DEFAULT 0,
-                UNIQUE(collection_id, project_id));
-        """)
+        self.conn.executescript(_FAV_SQL)
 
     def list_collections(self) -> list:
         if not CFG.favorites_enabled:

@@ -92,6 +92,18 @@ def _step_001_uuid(conn: sqlite3.Connection, ctx: dict) -> None:
             conn.execute(f"ALTER TABLE {table} RENAME TO {table}__old")
 
     conn.executescript(ctx["schema"])
+    # 旧库有回收站数据时，主 schema 里没有那三张表——必须当时就建出来，
+    # 否则下面回填 recycled_projects 会 no such table（v5.7.0 修：整数主键 +
+    # 回收站非空的库原来根本升不上来）
+    if any(_table_exists(conn, f"{t}__old") for t in
+           ("recycled_projects", "recycled_snapshots",
+            "recycled_collection_items")):
+        conn.executescript(ctx["recycled_schema"])
+    # 同理：收藏夹两张表也不在主 schema 里（由 _ensure_fav_tables 按配置建），
+    # 旧库有收藏夹数据时要先建表才能回填
+    if any(_table_exists(conn, f"{t}__old") for t in
+           ("collections", "collection_items")):
+        conn.executescript(ctx["fav_schema"])
 
     pid_map = {}
     if _table_exists(conn, "projects__old"):
