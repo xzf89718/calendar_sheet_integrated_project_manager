@@ -38,6 +38,14 @@
   - 新增 9 个测试（`tests/test_snapshot_parent.py`）；`test_db_migrate.py`
     里两个写死 v2 的断言改成 `CURRENT_VERSION`，`.dump` 用例拆成"缺列要迁移"
     与"结构已最新直接盖章"两条
+  - **修合并的一个空操作**（用户点名要修）：`source_deleted` 冲突的说明写着
+    "批准 = 覆盖（撤销 source 的删除）"，但 `apply` 里只有 `target_deleted`
+    的分支，`build_plan` 又在 `source_deleted` 处 `continue` 掉了
+    `overwrite_source_history`——结果**批准等于什么都没做**，source 里项目
+    还是删着的、墓碑还在。现在批准会真正复活：清墓碑 → 清回收站里的副本
+    （开回收站时删除是"搬进回收站"，不清会同时活在两张表里）→ 用 target 的
+    历史重写项目行与整段快照（id 与 parent 链原样保留）。不批准仍然是跳过。
+    新增 3 个测试：回收站关时复活、回收站开时不留重复副本、不批准时原样不动
   - mypy 全绿
 
 - **v5.6.0**（2026-12-03，全量注释排查）
