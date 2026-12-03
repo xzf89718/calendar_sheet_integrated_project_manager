@@ -2,6 +2,31 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.7.0**（2026-12-03，快照父指针 parent_id）
+  - 用户定：每条快照（首条除外）记下它的父快照，为后续的合并历史、跨库
+    时间线、两版 diff、分叉可视化留地基
+  - `snapshots` / `recycled_snapshots` 各加一列 `parent_id TEXT`
+    （NULL = 首条快照），新建索引 `idx_snap_parent(project_id, parent_id)`
+  - 写入时父 = **当时的 `projects.current_id`**，不是"按时间排序的前一条"
+    ——真正回答"这条是谁生出来的"
+  - **父指针不进内容哈希**：进了会让所有历史快照 id 全变，跨库复制与去重
+    全乱；它是结构信息，不是内容（`test_parent_is_not_part_of_fingerprint` 守）
+  - 跨库四条路径都要重挂父：`db_copy` / `db_append`（新项目新 id，按复制
+    顺序串链）、`db_recycled` 恢复（走 old→new 映射，映射不到就落 NULL，
+    不猜）、`db_merge`（同 id 原样复制；`append_latest_snapshot` 时若父只在
+    source 里，挂到 target 当前状态上，链不许指空）
+  - 新增读 API：`get_snapshot(sid)`、`snapshot_ancestors(sid)`（沿 parent
+    回溯到首条，自带环保护）
+  - 迁移 **v3**：加列 + 按 `(snapshot_at, rowid)` 把历史串成一条链（老库没有
+    真实的父子信息，只能按时间序重建；同一秒多条时靠 rowid 保插入序）
+  - 顺带修一个隐患：`.dump` 恢复丢 `user_version` 的库，原来只凭"是 uuid
+    主键"就直接盖章到最新版——现在要看全结构（有没有 `parent_id`），缺列
+    就退到 v2 起跑增量步骤，否则会盖出"版本是新的、列是旧的"的僵库
+  - 新增 9 个测试（`tests/test_snapshot_parent.py`）；`test_db_migrate.py`
+    里两个写死 v2 的断言改成 `CURRENT_VERSION`，`.dump` 用例拆成"缺列要迁移"
+    与"结构已最新直接盖章"两条
+  - mypy 全绿
+
 - **v5.6.0**（2026-12-03，全量注释排查）
   - **排查口径**（用户定）：只留三类——文件头四段、class 上方、必要的
     "解释功能 / 输入输出 / 坑 / 版本决策"行内注释；复述代码或函数名的删掉；

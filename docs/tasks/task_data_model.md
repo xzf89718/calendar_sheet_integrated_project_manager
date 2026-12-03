@@ -27,6 +27,11 @@
    禁止用 truthiness 判断"有值"。
 3. 快照只增不改：`add_snapshot` / `create_project` 落一条完整快照，
    `projects.current_id` 指向当前版本，改动摘要由 `diff_summary` 生成。
+   **v5.7.0 起每条快照带 `parent_id`**（首条为 NULL）：写入时取当时的
+   `current_id` 作父，读链用 `db.snapshot_ancestors(sid)` /
+   `db.get_snapshot(sid)`。父指针**不进内容哈希**（进了会让所有老 id 全变），
+   是结构信息不是内容；跨库复制 / 追加 / 回收站恢复 / 合并都要重挂父指针，
+   否则链会指空——`tests/test_snapshot_parent.py` 守这条。
 4. 回收站是三张与主表同构的表；回收后主表查询天然不命中；恢复时原 id
    空闲则原位放回，否则重编 id。
 5. 库路径：主程序、`workbench_ui`、`db_analysis` **没有也不接受** `--db`，
