@@ -376,7 +376,7 @@ class MainApp(tk.Tk):
             messagebox.showinfo(
                 "通知未送达",
                 "推送需要 Windows 通知库，请安装一次：\n\n"
-                "    pip install windows-toasts\n\n"
+                "    uv sync\n\n"
                 "安装后重启软件即可。", parent=self)
 
     # ---------- 备份 ----------

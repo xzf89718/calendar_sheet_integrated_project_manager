@@ -29,13 +29,13 @@
 
 ```bash
 # 1. 先预览：按负责人拆，看会产出哪些文件
-python -m db_split team.db --key 负责人 --dest out/ --preview
+uv run python -m db_split team.db --key 负责人 --dest out/ --preview
 
 # 2. 确认无误后正式拆分
-python -m db_split team.db --key 负责人 --dest out/
+uv run python -m db_split team.db --key 负责人 --dest out/
 
 # 3. 图形界面（等价操作）
-python -m db_split gui
+uv run python -m db_split gui
 ```
 
 输出文件名示例：`负责人_张三_20261108-103000.db`

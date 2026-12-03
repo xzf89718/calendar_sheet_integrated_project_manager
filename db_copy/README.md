@@ -30,13 +30,13 @@
 
 ```bash
 # 1. 图形界面：左右双库对照，勾选后箭头追加
-python -m db_copy gui
+uv run python -m db_copy gui
 
 # 2. 把 A.db 里的项目 3、7、12 追加进 B.db
-python -m db_copy A.db B.db 3 7 12
+uv run python -m db_copy A.db B.db 3 7 12
 
 # 3. 整库并入（等价于 db_append 的双库场景）
-python -m db_copy A.db B.db --all
+uv run python -m db_copy A.db B.db --all
 ```
 
 GUI 里可以逐项目核对历史后再点箭头；命令行适合脚本化批量操作。

@@ -36,9 +36,9 @@ workbench_ui 统一：`python -m weekreport_clean gui`）。
 ## 运行
 
 ```bash
-python -m weekreport_clean gui                        # 图形界面
-python -m weekreport_clean preview <file.xlsx>        # 预览（只读）
-python -m weekreport_clean clean <file.xlsx> [-o out.xlsx]   # 生成清洗结果
+uv run python -m weekreport_clean gui                        # 图形界面
+uv run python -m weekreport_clean preview <file.xlsx>        # 预览（只读）
+uv run python -m weekreport_clean clean <file.xlsx> [-o out.xlsx]   # 生成清洗结果
 ```
 
 `setup.ps1` / `setup.sh` 之后可直接敲 `weekreport_clean ...`。

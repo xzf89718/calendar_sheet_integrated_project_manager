@@ -15,30 +15,27 @@
 ### 依赖安装（首次）
 
 ```bash
-# 测试框架
-pip install pytest
-
-# GUI/导入导出用例用到 openpyxl（与主程序同一份 requirements）
-pip install openpyxl
+# 运行依赖 + dev 组（pytest）；openpyxl/scipy 等与主程序同一份 pyproject.toml
+uv sync
 
 # Linux 无显示环境跑 GUI 用例（test_gui_layout / test_view_modes /
 # test_main_cli / test_workbench_ui 的 gui 相关用例）需要虚拟显示：
 #   Debian/Ubuntu:  apt-get install xvfb
-#   然后 xvfb-run -a python -m pytest tests/ -q
-# Windows 有真实桌面，不需要 xvfb，直接 python -m pytest tests/ -q
+#   然后 xvfb-run -a uv run python -m pytest tests/ -q
+# Windows 有真实桌面，不需要 xvfb，直接 uv run python -m pytest tests/ -q
 ```
 
 ### 跑测试
 
 ```bash
 # L1（毫秒级，无 GUI 依赖）
-python -m pytest tests/ -q --ignore=tests/test_gui_layout.py
+uv run python -m pytest tests/ -q --ignore=tests/test_gui_layout.py
 
 # L2 + 全量（Linux/沙箱需虚拟显示）
-xvfb-run -a python -m pytest tests/ -q
+xvfb-run -a uv run python -m pytest tests/ -q
 
 # L3 冒烟（发布前）
-xvfb-run -a python tests/smoke.py        # Windows 去掉 xvfb-run
+xvfb-run -a uv run python tests/smoke.py        # Windows 去掉 xvfb-run
 ```
 
 ## 给改代码的人

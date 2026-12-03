@@ -28,13 +28,13 @@
 
 ```bash
 # 1. 预览把全库城市改成武汉（不写库）
-python -m db_assign sales.db --field 城市 --value 武汉
+uv run python -m db_assign sales.db --field 城市 --value 武汉
 
 # 2. 确认后执行
-python -m db_assign sales.db --field 城市 --value 武汉 --yes
+uv run python -m db_assign sales.db --field 城市 --value 武汉 --yes
 
 # 3. 清空某列（value 缺省 = 空）
-python -m db_assign sales.db --field 备注 --yes
+uv run python -m db_assign sales.db --field 备注 --yes
 ```
 
 适用场景：库迁移后统一改归属、批量修正录错的列。逐项目修改请

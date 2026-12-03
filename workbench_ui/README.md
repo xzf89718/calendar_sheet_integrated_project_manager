@@ -5,33 +5,33 @@
 完全一致，**没有也不接受 `--db` 参数**。
 
 ```bash
-python -m workbench_ui list [--closed] [--search 词]... \
+uv run python -m workbench_ui list [--closed] [--search 词]... \
         [--where 字段=值]... [--sort 列] [--desc] [--format table|csv] \
         [--limit N] [--offset N] [--fav 收藏夹名]   # 项目列表，id 索引列
                                       # 恒打头；--fav = 只看夹内项目并
                                       # 追加「收藏夹」归属列（v3.3.4）
-python -m workbench_ui show <id> [--hist N]   # 查看项目（含历史快照）
-python -m workbench_ui new --set 字段=值... [--note 文本]
-python -m workbench_ui follow <id> --set 字段=值... [--note 文本]
-python -m workbench_ui import <文件> [--template 名] [--csv]
+uv run python -m workbench_ui show <id> [--hist N]   # 查看项目（含历史快照）
+uv run python -m workbench_ui new --set 字段=值... [--note 文本]
+uv run python -m workbench_ui follow <id> --set 字段=值... [--note 文本]
+uv run python -m workbench_ui import <文件> [--template 名] [--csv]
                     # 默认按 Excel(xlsx) 解析；--csv 按 CSV 解析，
                     # 格式与扩展名不符直接报错
-python -m workbench_ui export [目录] [--csv] [--template 名] \
+uv run python -m workbench_ui export [目录] [--csv] [--template 名] \
         [同 list 的筛选参数]
                     # v3.9.0：只接受目录（缺省 exports/），文件名自动
                     # 命名 export_<模板>_<筛选摘要>_<排序段>_<时间戳>
                     # .xlsx|csv；默认 Excel，--csv 出 CSV
-python -m workbench_ui weekly [目录] [--csv] [--date-from .. --date-to ..]
+uv run python -m workbench_ui weekly [目录] [--csv] [--date-from .. --date-to ..]
                                            [--plan-from .. --plan-to ..]
                     # 日期缺省 = 本周一~日/下周一~日；目录规则同 export，
                     # 命名 weekly_<跟进段>_<计划段>_<时间戳>；
                     # --csv = 单文件两段（本周跟进/下周计划）
-python -m workbench_ui backup          # 库备份 + fields.json 一并备份（v3.10.0，与 GUI 按钮同一内核）
-python -m workbench_ui notify          # 今日项目事项，只打印到终端
-python -m workbench_ui cal <年> [月] [日]   # 日历时间节点，只读打印
-python -m workbench_ui fav list|new|rename|delete|add|remove ...
-python -m workbench_ui gui [--view ...] [--show-icon|--no-show-icon]   # 进入图形界面（= main.py；闪屏开关，命令行覆盖 fields.json 的 ui.show_icon）
-python -m workbench_ui --show-icon                      # CLI 单独播放品牌图标 3 秒后退出（不进 GUI）
+uv run python -m workbench_ui backup          # 库备份 + fields.json 一并备份（v3.10.0，与 GUI 按钮同一内核）
+uv run python -m workbench_ui notify          # 今日项目事项，只打印到终端
+uv run python -m workbench_ui cal <年> [月] [日]   # 日历时间节点，只读打印
+uv run python -m workbench_ui fav list|new|rename|delete|add|remove ...
+uv run python -m workbench_ui gui [--view ...] [--show-icon|--no-show-icon]   # 进入图形界面（= main.py；闪屏开关，命令行覆盖 fields.json 的 ui.show_icon）
+uv run python -m workbench_ui --show-icon                      # CLI 单独播放品牌图标 3 秒后退出（不进 GUI）
 ```
 要点：
 - `--where 字段=值` 可多次，同字段取并集；日期字段支持
@@ -224,10 +224,10 @@ Ordered（不强制，任意字符串）。状态：**跟进中 / 成单 / 关�
 启动选项（全部可选，双击即用不变）：
 
 ```bash
-python main.py                  # 聚合视图（日历+表格，默认）
-python main.py --view calendar  # 仅日历：日历吃满窗口，底部保留"新建项目"
-python main.py --view table     # 仅表格：隐藏日历，其余原样
-python main.py --check-config   # 只校验 fields.json，不建库不启动
+uv run python main.py                  # 聚合视图（日历+表格，默认）
+uv run python main.py --view calendar  # 仅日历：日历吃满窗口，底部保留"新建项目"
+uv run python main.py --view table     # 仅表格：隐藏日历，其余原样
+uv run python main.py --check-config   # 只校验 fields.json，不建库不启动
                                 # 退出码 0=通过 1=有错误（可接脚本/CI）
 ```
 

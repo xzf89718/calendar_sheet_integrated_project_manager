@@ -1,0 +1,37 @@
+[project]
+name = "pm-workbench"
+version = "4.0.0"
+description = "日历表格聚合项目跟进工作台：Tkinter 桌面端 + 单 SQLite 文件的数据跟进工具"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Ken", email = "zifeng.xu@foxmail.com" }]
+requires-python = ">=3.8"
+dependencies = [
+    "openpyxl>=3.1",
+    "scipy>=1.10",
+    # windows-toasts 1.1+ 要求 Python>=3.9；3.8 上按设计静默不装，
+    # notifier 探测不到库就不发通知，不影响其它功能。
+    "windows-toasts>=1.1; sys_platform == 'win32' and python_version >= '3.9'",
+]
+
+[project.optional-dependencies]
+# 可选：db_analysis pie --png 出图。matplotlib 3.8+ 要求 Python>=3.9，
+# 3.8 上装不上这个 extra，饼图退化为计数表（与未安装时行为一致）。
+plot = ["matplotlib>=3.8; python_version >= '3.9'"]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+docs = ["sphinx>=7.0", "sphinx-rtd-theme>=2.0", "openpyxl>=3.0"]
+exe = ["pyinstaller>=6.0"]
+
+[tool.uv]
+# 本项目不是可安装包：所有入口都以 `uv run python main.py` / `uv run python -m <包>` 运行，
+# uv 只负责创建 .venv 并装依赖，不把源码装进 site-packages（否则平铺模块的 import 行为会变）。
+package = false
+
+# 默认走清华镜像：国内直连 pypi.org 实测约 40KB/s，镜像约 400KB/s，
+# 一次全量安装差一个数量级。海外协作者可注释掉这三行后 `uv lock` 重新生成。
+[[tool.uv.index]]
+name = "tuna"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true

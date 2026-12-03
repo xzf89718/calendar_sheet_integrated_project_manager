@@ -112,7 +112,7 @@ def render_png(segments, path, title=""):
         from matplotlib import font_manager
     except ImportError:
         raise AnalysisError("未安装 matplotlib，无法出 PNG"
-                            "（pip install matplotlib；计数表不受影响）")
+                            "（uv sync --extra plot；计数表不受影响）")
     for cand in ("Microsoft YaHei", "SimHei", "Noto Sans CJK SC",
                  "Noto Sans CJK", "WenQuanYi Zen Hei"):
         if any(f.name == cand for f in font_manager.fontManager.ttflist):

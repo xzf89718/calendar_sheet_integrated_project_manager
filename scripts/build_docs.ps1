@@ -1,36 +1,38 @@
 # Build the API reference HTML with Sphinx.
 # Usage: pwsh scripts/build_docs.ps1
-# Creates .docs-venv at the repo root on first run.
+# Dependencies come from pyproject.toml's "docs" group and are synced into
+# the repo-root .venv by uv (no separate .docs-venv any more).
+# Offline/slow network: set UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
 $ErrorActionPreference = "Stop"
 
-$root  = Split-Path -Parent $PSScriptRoot
-$venv  = Join-Path $root ".docs-venv"
-$py    = Join-Path $venv "Scripts/python.exe"
-$html  = Join-Path $root "docs/build/html"
+$root = Split-Path -Parent $PSScriptRoot
+$html = Join-Path $root "docs/build/html"
 
-if (-not (Test-Path $py)) {
-    Write-Host "creating docs venv..."
-    python -m venv $venv
+Push-Location $root
+try {
+    Write-Host "syncing docs dependencies..."
+    & uv sync --group docs
+    if ($LASTEXITCODE -ne 0) { exit 1 }
+
+    Write-Host "checking docstrings (documented modules only)..."
+    $modules = @()
+    Get-ChildItem (Join-Path $root "docs/*.rst") | ForEach-Object {
+        Select-String -Path $_.FullName -Pattern '^\.\. automodule:: (\S+)' |
+            ForEach-Object { $modules += ($_.Matches[0].Groups[1].Value -replace '\.', '/') + ".py" }
+    }
+    & uv run --group docs python (Join-Path $root "scripts/check_docs.py") $modules
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "docstring check failed; fix the issues above first" -ForegroundColor Red
+        exit 1
+    }
+
+    Write-Host "building html..."
+    & uv run --group docs python -m sphinx -b html -q (Join-Path $root "docs") $html
+    if ($LASTEXITCODE -ne 0) { exit 1 }
+
+    Write-Host "done: docs/build/html/index.html"
+    Start-Process (Join-Path $html "index.html")
 }
-
-# idempotent: also picks up deps added after the venv was first created
-& $py -m pip install --quiet -r (Join-Path $root "requirements-docs.txt") -i https://pypi.tuna.tsinghua.edu.cn/simple
-
-Write-Host "checking docstrings (documented modules only)..."
-$modules = @()
-Get-ChildItem (Join-Path $root "docs/*.rst") | ForEach-Object {
-    Select-String -Path $_.FullName -Pattern '^\.\. automodule:: (\S+)' |
-        ForEach-Object { $modules += ($_.Matches[0].Groups[1].Value -replace '\.', '/') + ".py" }
+finally {
+    Pop-Location
 }
-& $py (Join-Path $root "scripts/check_docs.py") $modules
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "docstring check failed; fix the issues above first" -ForegroundColor Red
-    exit 1
-}
-
-Write-Host "building html..."
-& $py -m sphinx -b html -q (Join-Path $root "docs") $html
-if ($LASTEXITCODE -ne 0) { exit 1 }
-
-Write-Host "done: docs/build/html/index.html"
-Start-Process (Join-Path $html "index.html")

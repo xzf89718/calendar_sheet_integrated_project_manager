@@ -4,7 +4,7 @@
 #   sales_pm.exe  db_copy.exe  db_append.exe
 #   weekreport_clean.exe  db_assign.exe  db_split.exe
 #   fields.json (next to the exes, edit to take effect after restart)
-# Prereq: pip install pyinstaller openpyxl windows-toasts
+# Prereq: uv sync --group exe   (installs PyInstaller into .venv)
 # Usage: pwsh ./build_exe.ps1
 # ============================================
 $ErrorActionPreference = 'Stop'
@@ -22,7 +22,7 @@ function Build-One($name, $entry) {
     if (Test-Path $iconPath) {
         $iconArgs = @('--icon', $iconPath)
     }
-    pyinstaller --onefile --console --name $name `
+    uv run --group exe pyinstaller --onefile --console --name $name `
         --paths . `
         --collect-all windows_toasts `
         --distpath "dist" `
@@ -50,6 +50,6 @@ try {
 }
 catch {
     Write-Host "`nBuild aborted: $_" -ForegroundColor Red
-    Write-Host "Common fixes: pip install pyinstaller | whitelist dist in antivirus | pip install -r requirements.txt"
+    Write-Host "Common fixes: uv sync --group exe | whitelist dist in antivirus | uv lock may be stale"
     exit 1
 }

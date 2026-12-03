@@ -1,4 +1,4 @@
-# 日历表格聚合项目跟进工作台 v3.16.1
+# 日历表格聚合项目跟进工作台 v4.0.0
 
 <img src="icon/pm_workbench_icon.png" width="300" alt="日历·表格·分析">
 
@@ -23,26 +23,38 @@ SQLite 数据库 .db 文件**里——复制即备份，任何 SQLite 工具可�
 ## 一、安装与启动
 
 需要 Python 3.8+（python.org 官方版，自带 tkinter）。
-实测 3.8 ~ 3.14 stable 可顺利安装运行；**3.15 目前 pip 直接装不上**
-**依赖，暂不建议使用**。
+实测 3.8 ~ 3.14 stable 可顺利安装运行；**3.15 目前装不上依赖，**
+**暂不建议使用**（仓库里的 `.python-version` 已钉在 3.14）。
+
+包管理与环境管理统一用 [uv](https://docs.astral.sh/uv/)（v4.0.0 起，
+不再使用 `requirements.txt` / 手动 venv）：
 
 ```bash
-# 1. 解压后进入文件夹。部分旧环境需先升级打包工具链：
-pip install --upgrade pip setuptools wheel
+# 1. 装 uv（一次即可；Windows 也可 winget install astral-sh.uv）
+pip install uv
 
-# 2. 安装依赖（Excel 导入导出 + Windows 通知）
-pip install -r requirements.txt
+# 2. 解压后进入文件夹，按 pyproject.toml + uv.lock 建 .venv 并装依赖
+#    （Excel 导入导出 + Windows 通知；锁文件保证跨机器版本一致）
+uv sync
 
 # 3. 启动
-python main.py
+uv run python main.py
+
+# 通配：任何子命令都走 uv run
+uv run python -m db_analysis pie --field city
 ```
 
 数据文件首次启动自动创建，与程序同目录。
 
 排障：装依赖报 `Failed building wheel for winrt-runtime` = Python 太新
-（如 3.15）没有预编译 wheel，改用 3.8~3.14 或按 requirements.txt
-注释换备选通知库 `win10toast`。打包成 exe（可选）：装好 PyInstaller
-后运行 `build_exe.ps1`（PowerShell），dist 目录整个拷走即用。
+（如 3.15）没有预编译 wheel，改用 3.8~3.14（`.python-version` 或
+`uv python pin 3.14` 可指定解释器）；Windows 通知库装不上时功能静默
+失效，不影响其它功能。`pyproject.toml` 里默认配了清华 PyPI 镜像
+（国内直连 pypi.org 慢一个数量级），海外使用可以把那三行
+`[[tool.uv.index]]` 注释掉再 `uv lock`。饼图 PNG 是可选能力：
+`uv sync --extra plot`。打包成 exe（可选）：
+`uv sync --group exe` 后运行 `build_exe.ps1`（PowerShell），dist
+目录整个拷走即用。
 
 ## 二、让 AI 帮你部署和安装
 
@@ -133,8 +145,8 @@ JSON 就是另一个软件——三个现成形态的新建表单：
 ## 四、分析：饼图与时间线
 
 ```bash
-python -m db_analysis pie --field 阶段        # 分布饼图（PNG + 数据 CSV）
-python -m db_analysis timeline --split        # 项目时间线（HTML，可缩放）
+uv run python -m db_analysis pie --field 阶段        # 分布饼图（PNG + 数据 CSV）
+uv run python -m db_analysis timeline --split        # 项目时间线（HTML，可缩放）
 ```
 
 <img src="figure/pie.png" alt="分布饼图" width="420">
@@ -142,7 +154,7 @@ python -m db_analysis timeline --split        # 项目时间线（HTML，可缩�
 
 筛选、日期窗、多变量同图等完整用法见
 [db_analysis/README.md](db_analysis/README.md)。本地一键跑批：
-`python scripts/runmyanalysis.py`（用法见
+`uv run python scripts/runmyanalysis.py`（用法见
 [scripts/README.md](scripts/README.md)）。
 
 

@@ -2,7 +2,7 @@
 """Sphinx configuration for the pm_workbench API reference.
 
 Native reST docstrings only (no napoleon). Build with:
-    sphinx-build -b html docs docs/build/html
+    pwsh scripts/build_docs.ps1        (uv sync --group docs + sphinx-build)
 """
 import os
 import sys
@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.abspath(".."))
 
 project = "pm_workbench"
 author = "xu-zifeng"
-release = "3.14.2"
+release = "4.0.0"
 
 extensions = [
     "sphinx.ext.autodoc",
