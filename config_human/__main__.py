@@ -4,6 +4,8 @@
 用法：
     python -m config_human check [--path 文件] [--db 库]
     python -m config_human explain <键或字段名>
+    python -m config_human edit  [--path 文件]      图形编辑器（只改值）
+    python -m config_human init  [--out 文件] [--force]
 
 `check`：校验 fields.json；报错一律"中文 + 第几行 + 出错片段 + 怎么改"。
 `check --db`：顺带做库列兼容性预检——把 fields.json 的字段与库里已有的列对一遍，
@@ -18,7 +20,7 @@ import os
 import sqlite3
 import sys
 
-from config_human import lint_core
+from config_human import edit_core, init_core, lint_core
 import console_io
 
 # 库里的快照表除了业务字段还有这些自有列，不参与"字段 vs 列"的比对
@@ -165,6 +167,40 @@ def cmd_explain(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_edit(args: argparse.Namespace) -> int:
+    path = args.path or _default_config()
+    if not os.path.exists(path):
+        print(f"读不到配置文件：{path}", file=sys.stderr)
+        return 1
+    try:
+        from config_human import edit_gui
+    except ImportError as e:              # 无 tkinter 的精简环境
+        print(f"打不开图形界面（缺 tkinter）：{e}", file=sys.stderr)
+        return 1
+    try:
+        return edit_gui.run_editor(path)
+    except Exception as e:                # TclError 等：别把 traceback 甩给客户
+        print(f"图形界面打不开：{e}", file=sys.stderr)
+        print("（没有桌面环境时只能用 check / explain 两条命令）", file=sys.stderr)
+        return 1
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    out = args.out or os.path.join(_base_dir(), init_core.TEMPLATE_NAME)
+    try:
+        path, lines = init_core.write_template(out, force=args.force)
+    except FileExistsError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as e:
+        print(f"生成模板失败：{e}", file=sys.stderr)
+        return 1
+    print(f"已生成配置模板：{path}（{lines} 行）")
+    print("下一步：改成你的产品名与字段，然后跑 "
+          "`python -m config_human check --path %s` 自检。" % path)
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="config_human",
@@ -180,6 +216,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("key", help="字段名（如 city）或顶层键（如 ui.io）")
     p.add_argument("--path", help="配置文件（默认程序目录下的 fields.json）")
     p.set_defaults(func=cmd_explain)
+
+    p = sub.add_parser("edit", help="图形编辑器：只改值，保存前校验并备份")
+    p.add_argument("--path", help="配置文件（默认程序目录下的 fields.json）")
+    p.set_defaults(func=cmd_edit)
+
+    p = sub.add_parser("init", help="生成一份新的配置模板（template_fields.json）")
+    p.add_argument("--out", help="输出路径（默认程序目录下 template_fields.json）")
+    p.add_argument("--force", action="store_true", help="覆盖已存在的文件")
+    p.set_defaults(func=cmd_init)
     return ap
 
 

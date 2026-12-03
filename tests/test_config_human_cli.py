@@ -138,3 +138,43 @@ def test_bad_arguments_exit_two(argv):
     with pytest.raises(SystemExit) as ei:
         cli.main(argv)
     assert ei.value.code == 2
+
+
+# ---------- v5.19.0：init 与 edit ----------
+
+def test_init_writes_valid_template(tmp_path, capsys):
+    out = tmp_path / "template_fields.json"
+    assert cli.main(["init", "--out", str(out)]) == 0
+    text = out.read_text(encoding="utf-8")
+    assert "已生成配置模板" in capsys.readouterr().out
+    assert "product_name" in text and "_fields说明" in text
+    assert cli.main(["check", "--path", str(out)]) == 0
+
+
+def test_init_refuses_overwrite_without_force(tmp_path, capsys):
+    out = tmp_path / "t.json"
+    assert cli.main(["init", "--out", str(out)]) == 0
+    assert cli.main(["init", "--out", str(out)]) == 1
+    assert "已存在" in capsys.readouterr().err
+    assert cli.main(["init", "--out", str(out), "--force"]) == 0
+
+
+def test_edit_requires_existing_file(tmp_path, capsys):
+    assert cli.main(["edit", "--path", str(tmp_path / "没有.json")]) == 1
+    assert "读不到配置文件" in capsys.readouterr().err
+
+
+def test_edit_delegates_to_gui(tmp_path, monkeypatch):
+    """edit 只负责"找文件 + 交给界面"，界面本身由 test_config_human_gui 覆盖。"""
+    path = tmp_path / "fields.json"
+    path.write_text(GOOD, encoding="utf-8")
+    from config_human import edit_gui
+    called = {}
+
+    def fake_run(p):
+        called["path"] = p
+        return 0
+
+    monkeypatch.setattr(edit_gui, "run_editor", fake_run)
+    assert cli.main(["edit", "--path", str(path)]) == 0
+    assert called["path"] == str(path)
