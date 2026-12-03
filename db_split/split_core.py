@@ -16,7 +16,7 @@ from db import Database                     # noqa: E402
 from db_append.append_core import copy_projects  # noqa: E402
 
 
-def list_keys(db, key_field):
+def list_keys(db: Database, key_field: str) -> list:
     rows = db.conn.execute(
         f"""SELECT DISTINCT cur.{key_field} FROM projects p
             JOIN snapshots cur ON cur.id = p.current_id
@@ -25,7 +25,7 @@ def list_keys(db, key_field):
     return [r[0] for r in rows]
 
 
-def preview(db, key_field):
+def preview(db: Database, key_field: str) -> dict:
     rows = db.conn.execute(
         f"""SELECT cur.{key_field}, COUNT(*) FROM projects p
             JOIN snapshots cur ON cur.id = p.current_id
@@ -35,7 +35,8 @@ def preview(db, key_field):
     return {("" if k is None else str(k)): n for k, n in rows}
 
 
-def build_filename(key, field_label, when=None, cfg=None):
+def build_filename(key: str, field_label: str, when: object = None,
+                   cfg: object = None) -> str:
     from datetime import datetime
     from config import CFG
     cfg = cfg or CFG
@@ -48,7 +49,8 @@ def build_filename(key, field_label, when=None, cfg=None):
         elif comp == "key":
             v = str(key if key else "未分配")
         elif comp == "time":
-            v = (when or datetime.now()).strftime("%Y%m%d-%H%M%S")
+            stamp = when if hasattr(when, "strftime") else datetime.now()
+            v = stamp.strftime("%Y%m%d-%H%M%S")
         else:
             v = ""
         if v:
@@ -59,11 +61,12 @@ def build_filename(key, field_label, when=None, cfg=None):
     return name + ".db"
 
 
-def split_by_key(db_src, dest_dir, key_field, safe=True):
+def split_by_key(db_src: Database, dest_dir: str, key_field: str,
+                 safe: bool = True) -> dict[str, tuple[int, int]]:
     from config import CFG
     os.makedirs(dest_dir, exist_ok=True)
     field_label = CFG.labels.get(key_field, key_field)
-    groups = {}
+    groups: dict[str, list[int]] = {}
     for pid, key in db_src.conn.execute(
             f"""SELECT p.id, cur.{key_field} FROM projects p
                 JOIN snapshots cur ON cur.id = p.current_id"""):

@@ -12,7 +12,8 @@ import csv
 from .analysis_core import AnalysisError
 
 
-def cmd_pies(db, fields, closed=False, top=9, where=None,
+def cmd_pies(db: object, fields: list[str], closed: bool = False,
+             top: int = 9, where: str | None = None,
              date_field=None, d1=None, d2=None):
     from . import analysis_core as ac
     out = []
@@ -23,7 +24,7 @@ def cmd_pies(db, fields, closed=False, top=9, where=None,
     return out
 
 
-def cmd_pie(db, field, **kw):
+def cmd_pie(db: object, field: str, **kw: object) -> list:
     results = cmd_pies(db, [field], **kw)
     segments = results[0][1]
     if not segments:
@@ -32,7 +33,7 @@ def cmd_pie(db, field, **kw):
     return segments
 
 
-def dump_csv(results, path):
+def dump_csv(results: list, path: str) -> None:
     if not str(path).lower().endswith(".csv"):
         raise AnalysisError("--dump 只支持 .csv 路径："
                             f"{path}")
@@ -45,7 +46,7 @@ def dump_csv(results, path):
                 w.writerow(([label] if multi else []) + [k, n])
 
 
-def render_png(segments, path, title=""):
+def render_png(segments: list, path: str, title: str = "") -> None:
     try:
         import matplotlib
         matplotlib.use("Agg")

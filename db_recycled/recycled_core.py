@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import db as _db                             # noqa: E402
 
 
-def list_recycled(db):
+def list_recycled(db: "_db.Database") -> list:
     return db.conn.execute(
         "SELECT r.id, r.title, r.recycled_at,"
         "       (SELECT COUNT(*) FROM recycled_snapshots s"
@@ -29,13 +29,14 @@ def list_recycled(db):
     ).fetchall()
 
 
-def snapshots_of(db, project_id):
+def snapshots_of(db: "_db.Database", project_id: int) -> list:
     return db.conn.execute(
         "SELECT * FROM recycled_snapshots WHERE project_id=? "
         "ORDER BY snapshot_at, id", (project_id,)).fetchall()
 
 
-def restore_project(db, project_id):
+def restore_project(db: "_db.Database",
+                    project_id: int) -> tuple[int, bool]:
     rp = db.conn.execute(
         "SELECT * FROM recycled_projects WHERE id=?",
         (project_id,)).fetchone()
@@ -88,18 +89,18 @@ def restore_project(db, project_id):
     return new_id, id_changed
 
 
-def purge_project(db, project_id):
+def purge_project(db: "_db.Database", project_id: int) -> None:
     _drop_recycled_rows(db, project_id)
 
 
-def empty_recycle(db):
+def empty_recycle(db: "_db.Database") -> None:
     with db.conn:
         db.conn.execute("DELETE FROM recycled_snapshots")
         db.conn.execute("DELETE FROM recycled_collection_items")
         db.conn.execute("DELETE FROM recycled_projects")
 
 
-def _drop_recycled_rows(db, project_id):
+def _drop_recycled_rows(db: "_db.Database", project_id: int) -> None:
     with db.conn:
         db.conn.execute(
             "DELETE FROM recycled_snapshots WHERE project_id=?",

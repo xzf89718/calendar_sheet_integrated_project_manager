@@ -15,7 +15,7 @@ import db as _db                                # noqa: E402
 from db import Database                         # noqa: E402
 
 
-def list_projects(db):
+def list_projects(db: Database) -> list:
     fields = ", ".join(f"cur.{f} AS {f}" for f in _db.SNAPSHOT_FIELDS)
     sql = f"""
     SELECT p.id, p.title, {fields},
@@ -31,7 +31,8 @@ def list_projects(db):
     return db.conn.execute(sql).fetchall()
 
 
-def check_compatible(db_src, db_target):
+def check_compatible(db_src: Database,
+                     db_target: Database) -> tuple[bool, str]:
     need = set(_db.SNAPSHOT_FIELDS)
     cols = {r[1] for r in db_target.conn.execute(
         "PRAGMA table_info(snapshots)")}
@@ -41,7 +42,8 @@ def check_compatible(db_src, db_target):
     return True, ""
 
 
-def copy_projects(db_src, db_target, pids):
+def copy_projects(db_src: Database, db_target: Database,
+                  pids: list[int]) -> tuple[int, int]:
     n_proj = n_snap = 0
     cols = _db.SNAPSHOT_FIELDS
     with db_target.conn:
@@ -73,7 +75,8 @@ def copy_projects(db_src, db_target, pids):
     return n_proj, n_snap
 
 
-def append_sources(db_target, db_sources):
+def append_sources(db_target: Database,
+                   db_sources: list[str]) -> tuple[int, int, list]:
     total_p = total_s = 0
     details = []
     for src in db_sources:
