@@ -177,9 +177,12 @@ class ProjectReader(tk.Toplevel):
             txt.configure(state="disabled")
         self.listbox.delete(0, "end")
         self.snap_rows = self.db.get_snapshots(self.project_id)
+        # 合并快照（两个父）在时间线上单独标出来，否则用户会以为是自己记的
+        merged = self.db.merge_snapshot_ids(self.project_id)
         for s in self.snap_rows:
+            mark = "【合并】" if s["id"] in merged else ""
             self.listbox.insert(
-                "end", f"{s['snapshot_at']}  {s['change_summary']}")
+                "end", f"{mark}{s['snapshot_at']}  {s['change_summary']}")
         # 只展示最新一次跟进记录；超长截断防止把窗口撑爆，
         # 完整内容在"编辑/添加跟进"和两版对比里可见
         latest_note = self.snap_rows[-1]["followup_note"] \

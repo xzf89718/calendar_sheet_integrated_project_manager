@@ -261,3 +261,100 @@ def test_backups_are_created(cfg, tmp_path):
     finally:
         a.close()
         b.close()
+
+
+def test_merge_snapshot_is_marked_for_timeline(cfg, tmp_path):
+    """合并快照要被 merge_snapshot_ids 认出来，普通快照不能误报。"""
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120)
+        b.add_snapshot(pid, product="C型")
+        core.apply_plan_3way(_decide_all(_plan(a, b, tmp_path)), a, b)
+        merged = a.merge_snapshot_ids(pid)
+        assert merged == {a.get_current(pid)["id"]}
+        ordinary = [x["id"] for x in a.get_snapshots(pid)
+                    if x["id"] not in merged]
+        assert len(ordinary) == 3                  # 建项目 1 + 两条跟进
+        # 只查本项目：别的项目不能带出来
+        other = a.create_project(customer="另一个")
+        assert a.merge_snapshot_ids(other) == set()
+    finally:
+        a.close()
+        b.close()
+
+
+# ---------- v5.13.0：收藏夹是"本机状态"，库内不许丢；回收站副本要并齐 ----------
+
+def _fav_names(db):
+    return sorted(r[0] for r in db.conn.execute(
+        "SELECT c.name FROM collection_items i "
+        "JOIN collections c ON c.id = i.collection_id"))
+
+
+def test_recycle_copies_are_unioned_on_delete_approve(cfg_rec_fav, tmp_path):
+    """批准"target 删了"之后，两边回收站里的该项目副本要并成一份。
+
+    否则 source 后来记的那几条只在一侧的回收站里，用户在哪台机器上清空回收站
+    都可能永久丢数据。
+    """
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.delete_project(pid)
+        b.add_snapshot(pid, note="B 后来还记了一条")
+        n_live_b = len(b.get_snapshots(pid))     # B 删之前一共几条
+        assert n_live_b == 2
+        plan = _decide_all(_plan(a, b, tmp_path))
+        core.apply_plan_3way(plan, a, b)
+        ids_a = sorted(r[0] for r in a.conn.execute(
+            "SELECT id FROM recycled_snapshots WHERE project_id=?", (pid,)))
+        ids_b = sorted(r[0] for r in b.conn.execute(
+            "SELECT id FROM recycled_snapshots WHERE project_id=?", (pid,)))
+        assert ids_a == ids_b
+        assert len(ids_a) == n_live_b         # 并成一份：B 那 2 条，A 那边补齐
+        assert b.get_project(pid) is None
+    finally:
+        a.close()
+        b.close()
+
+
+def test_revive_restores_local_favorites(cfg_rec_fav, tmp_path):
+    """批准"source 删了"复活项目时，本机原来的收藏要回到主表，不能凭空消失。
+
+    前提是开着回收站：关闭时删除是物理删除，收藏索引随项目一起没了（与
+    "物理删除"的语义一致），复活只能拿回数据、拿不回本地收藏。
+    """
+    a, b, pid = _fork(tmp_path)
+    try:
+        cid = b.create_collection("B 的本机重点")
+        b.collection_add(cid, [pid])
+        assert _fav_names(b) == ["B 的本机重点"]
+        b.delete_project(pid)
+        assert _fav_names(b) == []            # 删除把索引搬进了回收站
+
+        plan = _decide_all(_plan(a, b, tmp_path))
+        core.apply_plan_3way(plan, a, b)
+        assert b.get_project(pid) is not None
+        assert _fav_names(b) == ["B 的本机重点"]     # 复活后回来了
+        assert b.conn.execute(
+            "SELECT COUNT(*) FROM recycled_collection_items").fetchone()[0] == 0
+    finally:
+        a.close()
+        b.close()
+
+
+def test_overwrite_keeps_dst_favorites(cfg_fav, tmp_path):
+    """旧覆盖路径也不能把目标库的收藏夹清空（collection_items 是 CASCADE）。"""
+    a, b, pid = _fork(tmp_path)
+    try:
+        cid = b.create_collection("B 的本机重点")
+        b.collection_add(cid, [pid])
+        a.add_snapshot(pid, note="A 推进")
+        plan = core.build_plan(a, b, str(tmp_path / "A.db"),
+                               str(tmp_path / "B.db"))
+        for act in plan["actions"]:
+            act["approve"] = True
+        core.apply_plan(plan, a, b)
+        assert _fav_names(b) == ["B 的本机重点"]
+    finally:
+        a.close()
+        b.close()

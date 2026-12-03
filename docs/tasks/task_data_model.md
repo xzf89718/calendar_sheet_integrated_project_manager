@@ -85,6 +85,8 @@ snapshot_parents(snapshot_id, parent_id, seq)   -- 主键 (snapshot_id, seq)
 - `seq = 0` 与 `snapshots.parent_id` 同值（冗余），所以**链遍历继续读 `parent_id`
   列，一行都不用改**；`seq = 1..` 是额外父，只有合并快照会有；
 - 读接口：`db.parents_of(snapshot_id)` → 按 seq 排序的父 id 列表（根为空列表）；
+  `db.merge_snapshot_ids(project_id)` → 该项目里父指针多于一个的快照 id 集合
+  （项目详情时间线用它把「合并」那一版标出来）；
 - 写入：所有单父路径（新建、跟进、复制、追加、回收站恢复、跨库合并）都走
   `db.record_parents(conn, sid, [父])`；删快照前用 `db.forget_parents(conn, pid)`
   清掉索引（回收站里的快照不留索引，恢复时按 `recycled_snapshots.parent_id` 重建）；
