@@ -2,6 +2,25 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.3.0**（2026-12-03，阶段二第 2 步：数据库版本迁移引擎）
+  - 新增 `db_migrate.py`（纯引擎，不 import db）：版本存 `PRAGMA
+    user_version`，`CURRENT_VERSION = 1`，阶梯迁移每步一个函数
+  - 迁移前自动备份（WAL 先 `checkpoint(TRUNCATE)` 再 copy2，校验大小）；
+    整段包在一个事务里，任一步失败 rollback + stderr 留痕（带版本号与
+    备份路径）+ 抛 `MigrationError`；库版本比程序新直接拒绝启动
+  - 第一个迁移步骤：**整数主键 -> uuid**。旧表改名 -> 按新 schema 建表
+    -> 逐行复制换 id -> 修正 `current_id` 与收藏夹索引 -> 删旧表；回收站
+    三表一并搬；快照 id 按新项目 id 重算内容哈希
+  - `Database.__init__` 顺序改为「迁移 -> 建表 -> 盖章 -> 补列 -> 收藏夹/
+    回收站表」，旧库打开即就地升级（取代 v5.2.0 的"只读打开"过渡）
+  - 启动路径兜底：`workbench_ui` 转 `BenchError`；GUI 弹窗后 `SystemExit(1)`；
+    五个 `db_*` 命令行入口捕获 `MigrationError` 后打中文原因、退出码 1
+  - 新增 `tests/test_db_migrate.py` 3 个端到端用例：真开库 + 跑软件读数据
+    （`workbench_ui list`、`db_analysis pie`）、迁移后 2 项目 3 快照一条不丢、
+    id 全 uuid、`current_id` 重指向、留备份且二次打开不重复备份；注入失败
+    步骤验证回滚（数据与 `user_version` 都回到迁移前）
+  - 325 测试通过 / 2 skipped，mypy 全绿
+
 - **v5.1.2**（2026-12-03，阶段一 3.6：timeline 命名口径统一）
   - 仓库里已没有甘特图代码（timeline 就是本项目自己的模块），残留的只是
     三处"不叫甘特图"的否定式说明。按"模块就叫 timeline"统一成正面的

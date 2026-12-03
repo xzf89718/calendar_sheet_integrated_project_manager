@@ -90,6 +90,11 @@
 - **环境变量**：运行期软件不读任何环境变量（不联网）。构建侧只有 uv 的
   `UV_DEFAULT_INDEX`（默认已指向清华镜像，见 `pyproject.toml`）。
 - **数据位置**：`BASE_DIR` 下 `fields.json` 同目录的 `.db`；备份 = 复制该文件。
+- **库结构升级**：`Database.__init__` 会先跑 `db_migrate.migrate()`（版本存
+  `PRAGMA user_version`，阶梯迁移、迁移前自动备份到
+  `<库>.backup_YYYYMMDD_HHMMSS.db`、失败回滚并抛 `MigrationError`）。
+  新增结构改动时在 `db_migrate.MIGRATIONS` 追加一步并 +1 `CURRENT_VERSION`；
+  启动路径必须捕获 `MigrationError`（GUI 弹窗后退出，CLI 打 stderr + 退出码 1）。
 - **临时文件**：仓库根 `.tmp/`（已 gitignore）。日志、草稿、一次性脚本都放这里，
   用完删；不写仓库外任何路径（①-11）。
 
