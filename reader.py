@@ -8,9 +8,10 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from db import SNAPSHOT_FIELDS
+from db import Database, SNAPSHOT_FIELDS
 from config import CFG
 from editor import SnapshotEditor, LABELS
+from typing import Callable
 
 DIFF_IGNORE = {"id", "project_id", "snapshot_at", "changed_by",
                "change_summary"}  # 跟进记录纳入统一对比
@@ -22,7 +23,9 @@ DIFF_IGNORE = {"id", "project_id", "snapshot_at", "changed_by",
 # 成员分组：时间线渲染、对比窗打开（DiffWindow）、删除确认（ConfirmDialog）。
 # 用法：main.py 双击项目行时打开；只读，改数据走按钮回调出去的编辑器。
 class ProjectReader(tk.Toplevel):
-    def __init__(self, master, db, project_id, on_changed=None):
+    def __init__(self, master: tk.Tk | tk.Toplevel, db: Database,
+                 project_id: int,
+                 on_changed: "Callable[[], None] | None" = None) -> None:
         super().__init__(master)
         self.db = db
         self.project_id = project_id
@@ -34,7 +37,7 @@ class ProjectReader(tk.Toplevel):
         self._load()
         self.grab_set()
 
-    def _build(self):
+    def _build(self) -> None:
         self.geometry("1300x760")      # 默认窗口更宽，富余宽度全给当前状态
         root = tk.Frame(self, padx=8, pady=8)
         root.pack(fill="both", expand=True)
@@ -122,24 +125,25 @@ class ProjectReader(tk.Toplevel):
                                  anchor="nw", wraplength=380,
                                  bg="#f5f5f5", relief="sunken")
         self.note_lbl.pack(fill="x", pady=(2, 0))
-        self.snap_rows = []
+        self.snap_rows: list = []
 
-    def _reflow(self, canvas, win, e):
+    def _reflow(self, canvas: tk.Canvas, win: int,
+                e: tk.Event) -> None:
         canvas.itemconfigure(win, width=e.width)
         wrap = max(120, e.width - 150)
         for lbl in self.cur_labels.values():
             lbl.config(wraplength=wrap)
 
-    def _load(self):
+    def _load(self) -> None:
         self._show_snapshot(self.db.get_current(self.project_id))
         self.viewing_hist = False
         self.banner.pack_forget()
 
-    def _show_latest(self):
+    def _show_latest(self) -> None:
         self._load()
         self.listbox.selection_clear(0, "end")
 
-    def _view_selected(self):
+    def _view_selected(self) -> None:
         sel = self.listbox.curselection()
         if len(sel) != 1:
             messagebox.showinfo("提示", "请先在历史列表里选中一条记录",
@@ -159,7 +163,7 @@ class ProjectReader(tk.Toplevel):
         # before= 钉在内容区最上方（与 left_wrap 同父，排它前面）
         self.banner.pack(fill="x", pady=(0, 6), before=self.left_wrap)
 
-    def _show_snapshot(self, cur):
+    def _show_snapshot(self, cur: dict) -> None:
         for f, lbl in self.cur_labels.items():
             lbl.config(text="" if cur is None or cur[f] is None
                        else str(cur[f]))
@@ -182,11 +186,11 @@ class ProjectReader(tk.Toplevel):
             latest_note = latest_note[:400] + " …（截断，点编辑看全文）"
         self.note_lbl.config(text=latest_note or "（无）")
 
-    def _edit(self):
+    def _edit(self) -> None:
         SnapshotEditor(self, self.db, self.project_id,
                        on_saved=lambda pid: self._reload())
 
-    def _delete(self):
+    def _delete(self) -> None:
         p = self.db.get_project(self.project_id)
         if CFG.recycle_bin_enabled:
             # 回收站开启（v3.1.0）：删除 = 移入回收站，可恢复；
@@ -208,12 +212,12 @@ class ProjectReader(tk.Toplevel):
             self.on_changed()
         self.destroy()
 
-    def _reload(self):
+    def _reload(self) -> None:
         self._load()
         if self.on_changed:
             self.on_changed()
 
-    def _diff(self):
+    def _diff(self) -> None:
         sel = self.listbox.curselection()
         if len(sel) != 2:
             messagebox.showinfo("提示", "请选中两条记录", parent=self)
@@ -224,7 +228,8 @@ class ProjectReader(tk.Toplevel):
 
 # 屏幕居中的确认弹窗。result 为 True/False。
 class ConfirmDialog(tk.Toplevel):
-    def __init__(self, master, title, message):
+    def __init__(self, master: tk.Tk | tk.Toplevel, title: str,
+                 message: str) -> None:
         super().__init__(master)
         self.title(title)
         self.result = False
@@ -249,22 +254,23 @@ class ConfirmDialog(tk.Toplevel):
         self.lift()
         self.wait_window()          # 模态等待，返回时 result 已定
 
-    def _yes(self):
+    def _yes(self) -> None:
         self.result = True
         self.destroy()
 
-    def _no(self):
+    def _no(self) -> None:
         self.result = False
         self.destroy()
 
 
-def _one_line(s):
+def _one_line(s: object) -> str:
     return "" if s is None else str(s).replace("\n", " ↵ ")
 
 
 # 两版快照逐字段对比（含跟进记录），不同标红，长行可横滚。
 class DiffWindow(tk.Toplevel):
-    def __init__(self, master, snap_a, snap_b):
+    def __init__(self, master: tk.Tk | tk.Toplevel, snap_a: dict,
+                 snap_b: dict) -> None:
         super().__init__(master)
         self.title(f"对比  #{snap_a['id']} ↔ #{snap_b['id']}")
         cols = ("field", "a", "b")

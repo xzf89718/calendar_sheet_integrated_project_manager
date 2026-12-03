@@ -9,18 +9,19 @@
 from openpyxl import Workbook
 
 from config import CFG
+from typing import Callable
 
 COLS = CFG.names
 HEADS = [CFG.labels[c] for c in COLS]
 
 
-def _fill(v, field):
+def _fill(v: object, field: str) -> object:
     if v not in (None, ""):
         return v
     return CFG.field_defaults.get(field) or None
 
 
-def export_excel(rows, path):
+def export_excel(rows: list[dict], path: str) -> int:
     wb = Workbook()
     ws = wb.active
     ws.append(HEADS)
@@ -30,7 +31,8 @@ def export_excel(rows, path):
     return len(rows)
 
 
-def export_with_template(rows, path, template):
+def export_with_template(rows: list[dict], path: str,
+                         template: dict) -> int:
     wb = Workbook()
     ws = wb.active
     ws.append([label for label, _f, _c in template["columns"]])
@@ -46,7 +48,7 @@ def export_with_template(rows, path, template):
     return len(rows)
 
 
-def export_csv(rows, path, template):
+def export_csv(rows: list[dict], path: str, template: dict) -> int:
     import csv
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f, lineterminator="\n")
@@ -59,7 +61,7 @@ def export_csv(rows, path, template):
 
 
 # ---------- 周报 ----------
-def _weekly_cell(snap, field):
+def _weekly_cell(snap: dict, field: str) -> object:
     if field == "__date__":
         return snap["snapshot_at"][:10]
     if field == "__name__":
@@ -67,7 +69,7 @@ def _weekly_cell(snap, field):
     return snap[field] if snap[field] not in (None, "") else None
 
 
-def _weekly_plan_cell(proj, field):
+def _weekly_plan_cell(proj: dict, field: str) -> object:
     if field == "__date__":
         return proj["next_followup"]
     if field == "__name__":
@@ -75,7 +77,8 @@ def _weekly_plan_cell(proj, field):
     return proj[field] if proj[field] not in (None, "") else None
 
 
-def export_weekly(rows_follow, rows_plan, template, path):
+def export_weekly(rows_follow: list[dict], rows_plan: list[dict],
+                  template: dict, path: str) -> tuple[int, int]:
     wb = Workbook()
     heads = [label for label, _f, _c in template["columns"]]
     ws1 = wb.active
@@ -92,7 +95,8 @@ def export_weekly(rows_follow, rows_plan, template, path):
     return len(rows_follow), len(rows_plan)
 
 
-def export_weekly_csv(rows_follow, rows_plan, template, path):
+def export_weekly_csv(rows_follow: list[dict], rows_plan: list[dict],
+                      template: dict, path: str) -> tuple[int, int]:
     import csv
     heads = [label for label, _f, _c in template["columns"]]
     with open(path, "w", newline="", encoding="utf-8-sig") as f:

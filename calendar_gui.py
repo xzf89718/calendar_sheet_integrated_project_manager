@@ -8,6 +8,7 @@
 import calendar
 import tkinter as tk
 from datetime import date
+from typing import Callable
 
 KIND_COLORS = {          # kind -> 颜色，调用方可覆盖
     "default": "#333333",
@@ -26,9 +27,11 @@ WEEK = ["一", "二", "三", "四", "五", "六", "日"]
 # 对外方法：set_month / refresh 一类，全部围绕"换月重画"。
 # 用法：main.py 的日历视图与周报模式各挂一个实例，业务语义全在回调里。
 class CalendarWidget(tk.Frame):
-    def __init__(self, master, get_entries,
-                 on_entry_click=None, on_day_click=None,
-                 colors=None, max_per_day=1):
+    def __init__(self, master: tk.Misc, get_entries: "Callable[[int, int], list]",
+                 on_entry_click: "Callable[[object], None] | None" = None,
+                 on_day_click: "Callable[[str], None] | None" = None,
+                 colors: dict | None = None,
+                 max_per_day: int = 1) -> None:
         super().__init__(master)
         self.get_entries = get_entries
         self.on_entry_click = on_entry_click
@@ -40,7 +43,7 @@ class CalendarWidget(tk.Frame):
         self._build()
 
     # ---------- 界面 ----------
-    def _build(self):
+    def _build(self) -> None:
         for w in self.winfo_children():
             w.destroy()
         # 头部： < 2026年10月 >
@@ -72,37 +75,37 @@ class CalendarWidget(tk.Frame):
                 self._cells.append(cell)
         self.refresh()
 
-    def _shift(self, delta):
+    def _shift(self, delta: int) -> None:
         m = self.month + delta
         y = self.year + (m - 1) // 12
         self.month = (m - 1) % 12 + 1
         self.year = y
         self.refresh()
 
-    def _today(self):
+    def _today(self) -> None:
         t = date.today()
         self.year, self.month = t.year, t.month
         self.refresh()
 
-    def _entry(self, e):
+    def _entry(self, e: dict) -> None:
         if self.on_entry_click:
             self.on_entry_click(e)
 
-    def _day(self, ds):
+    def _day(self, ds: str) -> None:
         if self.on_day_click:
             self.on_day_click(ds)
 
-    def _jump(self):
+    def _jump(self) -> None:
         JumpDialog(self, self.year, self.month, on_ok=self._jump_to)
 
-    def _jump_to(self, year, month, day):
+    def _jump_to(self, year: int, month: int, day: int | None = None) -> None:
         self.year, self.month = year, month
         self.refresh()
         if day:                       # 填了日 -> 直接弹出当天明细
             self._day(f"{year:04d}-{month:02d}-{day:02d}")
 
     # ---------- 数据 ----------
-    def refresh(self):
+    def refresh(self) -> None:
         self.lbl.config(text=f"{self.year}年{self.month}月")
         cal = calendar.Calendar(firstweekday=0)   # 周一开头
         days = [d for week in cal.monthdatescalendar(self.year, self.month)
@@ -160,7 +163,9 @@ class CalendarWidget(tk.Frame):
 
 # 跳转到指定年月日。
 class JumpDialog(tk.Toplevel):
-    def __init__(self, master, year, month, on_ok):
+    def __init__(self, master: tk.Tk | tk.Toplevel, year: int,
+                 month: int,
+                 on_ok: "Callable[[int, int], None]") -> None:
         super().__init__(master)
         self.title("跳转")
         self.on_ok = on_ok
@@ -181,7 +186,7 @@ class JumpDialog(tk.Toplevel):
         tk.Button(btns, text="取消", command=self.destroy).pack(side="left")
         self.grab_set()
 
-    def _ok(self):
+    def _ok(self) -> None:
         try:
             y = int(self.y.get())
             m = int(self.m.get())
