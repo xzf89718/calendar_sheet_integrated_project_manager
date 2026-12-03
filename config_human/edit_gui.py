@@ -143,8 +143,9 @@ class EditorApp(tk.Tk):
         self.field_vars = []
         head = tk.Frame(self.tab_fields, padx=6, pady=4)
         head.pack(fill="x")
-        for text, width in (("name（只读）", 18), ("type（只读）", 10),
-                            ("label（可改）", 22), ("choices（choice 用）", 30)):
+        for text, width in (("name（只读）", 16), ("type（只读）", 9),
+                            ("label（可改）", 20), ("choices（choice 用）", 26),
+                            ("多行行数（0=单行）", 16)):
             tk.Label(head, text=text, width=width, anchor="w").pack(side="left")
         tk.Button(head, text="新增字段…",
                   command=self._add_field).pack(side="right")
@@ -170,20 +171,25 @@ class EditorApp(tk.Tk):
                 side="left")
             label_var = tk.StringVar(value=item["label"])
             choices_var = tk.StringVar(value=item["choices"])
+            lines_var = tk.StringVar(value=str(item["max_lines"] or 0))
             if editable:
-                tk.Entry(row, textvariable=label_var, width=22).pack(
+                tk.Entry(row, textvariable=label_var, width=20).pack(
                     side="left", padx=2)
-                tk.Entry(row, textvariable=choices_var, width=30).pack(
+                tk.Entry(row, textvariable=choices_var, width=26).pack(
                     side="left", padx=2)
+                tk.Spinbox(row, from_=0, to=50, width=6,
+                           textvariable=lines_var).pack(side="left", padx=2)
             else:
-                tk.Label(row, text=item["label"], width=22, anchor="w").pack(
+                tk.Label(row, text=item["label"], width=20, anchor="w").pack(
                     side="left", padx=2)
                 tk.Label(row, text="（只读：归档联动依赖它）",
-                         width=30, anchor="w", fg="#b71c1c").pack(side="left")
+                         width=26, anchor="w", fg="#b71c1c").pack(side="left")
+                tk.Label(row, text="—", width=6, anchor="w").pack(side="left")
             self.field_vars.append({"index": item["index"],
                                     "editable": editable,
                                     "label": label_var,
-                                    "choices": choices_var})
+                                    "choices": choices_var,
+                                    "lines": lines_var})
         if self.new_fields:
             tk.Label(inner, text="待新增：", fg="#1565c0").pack(anchor="w",
                                                               pady=(8, 0))
@@ -244,6 +250,10 @@ class EditorApp(tk.Tk):
                 var = tk.StringVar(value="" if value is None else str(value))
                 tk.Entry(self.tab_switch, textvariable=var, width=24).grid(
                     row=i, column=1, sticky="w")
+            if item.get("unset"):
+                tk.Label(self.tab_switch, fg="#666666",
+                         text=f"（配置里没写，默认 {value}）").grid(
+                    row=i, column=2, sticky="w", padx=8)
             self.switch_vars[path] = var
         self.tab_switch.columnconfigure(1, weight=1)
 
@@ -272,6 +282,8 @@ class EditorApp(tk.Tk):
                 changes["top"][key] = var.get()
         for path, var in self.switch_vars.items():
             old = edit_core._get(data, path)
+            if old is None:                       # 配置里没写：按默认值比
+                old = edit_core.SWITCH_DEFAULTS.get(path)
             new = var.get()
             if isinstance(var, tk.BooleanVar):
                 changed = bool(new) != bool(old)
@@ -291,6 +303,13 @@ class EditorApp(tk.Tk):
             old_choices = ",".join(f.get("choices", []) or [])
             if row["choices"].get() != old_choices:
                 patch["choices"] = row["choices"].get()
+            old_lines = int(f.get("max_lines") or 0)
+            try:
+                new_lines = int(str(row["lines"].get() or 0))
+            except ValueError:
+                new_lines = old_lines
+            if new_lines != old_lines:
+                patch["max_lines"] = new_lines
             if patch:
                 changes["field"][row["index"]] = patch
         for row in self.cal_vars:

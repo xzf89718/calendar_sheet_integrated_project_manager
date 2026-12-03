@@ -129,3 +129,25 @@ def test_new_field_duplicate_name_is_reported(app):
     finally:
         edit_gui.NewFieldDialog = orig
     assert app.new_fields == []
+
+
+def test_switch_tab_shows_default_for_missing_key(app):
+    """第四页：配置里没写的项要显示默认值（用户报的"模式空了"）。"""
+    _close(app)
+    assert app.switch_vars["ui.default_view"].get() == "aggregate"
+
+
+def test_field_row_has_multiline_control(app):
+    _close(app)
+    assert all("lines" in row for row in app.field_vars)
+    assert app.field_vars[0]["lines"].get() == "0"       # 默认单行
+
+
+def test_save_multiline_and_missing_switch(app, cfg_file):
+    _close(app)
+    app.switch_vars["ui.default_view"].set("calendar")
+    app.field_vars[0]["lines"].set("8")
+    app._save()
+    text = cfg_file.read_text(encoding="utf-8")
+    assert '"default_view": "calendar"' in text
+    assert '"max_lines": 8' in text

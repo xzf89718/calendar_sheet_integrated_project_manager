@@ -32,6 +32,20 @@ EDITABLE_SWITCHES = (
     ("recycle_bin.enabled", "bool"),
 )
 
+# 配置里**没写**时程序实际用的默认值：界面上按这个显示，避免下拉/输入框空白
+SWITCH_DEFAULTS = {
+    "ui.show_icon": False,
+    "ui.default_view": "aggregate",
+    "ui.io.import_format": "excel",
+    "ui.io.export_format": "excel",
+    "ui.io.weekly_format": "excel",
+    "ui.calendar.max_per_day": 1,
+    "ui.calendar.max_per_day_view": 3,
+    "favorites.enabled": False,
+    "favorites.label": "收藏夹",
+    "recycle_bin.enabled": False,
+}
+
 # 字段里允许改的键（label 之类）；增字段时只允许新建这些
 FIELD_EDITABLE = ("label", "choices", "max_lines")
 # 新增字段可选的 type（status 不开放：归档联动依赖它，全库只能有一个）
@@ -81,9 +95,14 @@ def build_model(text: str, path: str = "fields.json") -> dict:
                          "line": parse_core.line_of(pos, key)})
     switches = []
     for path_key, kind in EDITABLE_SWITCHES:
-        val = _get(data, path_key)
-        switches.append({"path": path_key, "kind": kind, "value": val,
-                         "line": parse_core.line_of(pos, path_key)})
+        raw_val = _get(data, path_key)
+        unset = raw_val is None
+        switches.append({
+            "path": path_key, "kind": kind,
+            "value": SWITCH_DEFAULTS.get(path_key) if unset else raw_val,
+            "unset": unset,
+            "line": parse_core.line_of(pos, path_key),
+        })
     fields = []
     for i, f in enumerate(data.get("fields", [])):
         if not isinstance(f, dict):
@@ -94,7 +113,7 @@ def build_model(text: str, path: str = "fields.json") -> dict:
             "type": f.get("type", ""),
             "label": f.get("label", ""),
             "choices": ",".join(f.get("choices", []) or []),
-            "max_lines": f.get("max_lines"),
+            "max_lines": f.get("max_lines") or 0,
             "editable": f.get("type") != "status",
             "line": parse_core.line_of(pos, f"fields[{i}].name"),
         })
@@ -169,8 +188,11 @@ def apply_changes(data: dict, changes: dict) -> dict:
                 else:
                     f.pop("choices", None)
             elif k == "max_lines":
-                f["max_lines"] = int(v) if v not in (None, "") else None
-                if f["max_lines"] is None:
+                # 0 / 空 = 单行（把键删掉）；>0 = 详情页限高这么多行
+                n = int(str(v)) if str(v) not in ("", "None") else 0
+                if n > 0:
+                    f["max_lines"] = n
+                else:
                     f.pop("max_lines", None)
             else:
                 f[k] = str(v)

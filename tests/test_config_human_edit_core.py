@@ -173,3 +173,44 @@ def test_init_template_is_editable_by_the_editor(tmp_path):
     data = m["data"]
     edit_core.apply_changes(data, {"top": {"product_name": "模板改过的"}})
     assert lint_core.check_text(edit_core.render_text(data))["ok"]
+
+
+# ---------- 缺省项要显示"默认值"，不能空白 ----------
+
+def _model_without_default_view(tmp_path):
+    data = json.loads(_text())
+    data["ui"].pop("default_view", None)
+    return _model(tmp_path, data)
+
+
+def test_missing_switch_shows_documented_default(tmp_path):
+    """ui.default_view 在 fields.json 里没写时，界面要显示默认 aggregate。"""
+    _p, m = _model_without_default_view(tmp_path)
+    row = [s for s in m["switches"] if s["path"] == "ui.default_view"][0]
+    assert row["unset"] is True
+    assert row["value"] == "aggregate"          # 与程序内置默认一致
+    assert edit_core.SWITCH_DEFAULTS["ui.default_view"] == "aggregate"
+
+
+def test_setting_a_missing_switch_writes_it(tmp_path):
+    _p, m = _model_without_default_view(tmp_path)
+    data = m["data"]
+    assert "default_view" not in data["ui"]
+    edit_core.apply_changes(data, {"switch": {"ui.default_view": "calendar"}})
+    assert data["ui"]["default_view"] == "calendar"
+    assert lint_core.check_text(edit_core.render_text(data))["ok"]
+
+
+def test_max_lines_is_editable_and_removable(tmp_path):
+    data = json.loads(_text())
+    data["fields"][0]["max_lines"] = 5
+    _p = tmp_path / "fields.json"
+    _p.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n",
+                  encoding="utf-8")
+    m = edit_core.build_model(_p.read_text(encoding="utf-8"), str(_p))
+    assert m["fields"][0]["max_lines"] == 5
+    d = m["data"]
+    edit_core.apply_changes(d, {"field": {0: {"max_lines": 8}}})
+    assert d["fields"][0]["max_lines"] == 8
+    edit_core.apply_changes(d, {"field": {0: {"max_lines": 0}}})   # 0 = 单行
+    assert "max_lines" not in d["fields"][0]
