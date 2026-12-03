@@ -71,6 +71,8 @@ def restore_project(db: "_db.Database",
             db.conn.execute(
                 f"INSERT INTO snapshots({','.join(cols)}) "
                 f"VALUES ({','.join('?' * len(cols))})", vals)
+            _db.record_parents(db.conn, sid,
+                               [sid_map.get(s["parent_id"])])
             sid_map[s["id"]] = sid
         db.conn.execute(
             "UPDATE projects SET current_id=? WHERE id=?",

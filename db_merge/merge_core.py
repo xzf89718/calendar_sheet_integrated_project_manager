@@ -349,6 +349,7 @@ def _copy_snapshot(dst_db: "_db.Database", row: Any) -> None:
     sql = (f"INSERT OR IGNORE INTO snapshots({','.join(cols)}) "
            f"VALUES ({','.join('?' * len(cols))})")
     dst_db.conn.execute(sql, [row[c] for c in cols])
+    _db.record_parents(dst_db.conn, row["id"], [row["parent_id"]])
 
 
 # 用 src 的整段历史覆盖 dst 里该项目，连项目行一起重写。
@@ -359,6 +360,7 @@ def _copy_snapshot(dst_db: "_db.Database", row: Any) -> None:
 def _overwrite_history(dst_db: "_db.Database", src_db: "_db.Database",
                        pid: str) -> None:
     prow = _project_row(src_db, pid)
+    _db.forget_parents(dst_db.conn, pid)
     dst_db.conn.execute("DELETE FROM snapshots WHERE project_id=?", (pid,))
     dst_db.conn.execute("DELETE FROM projects WHERE id=?", (pid,))
     dst_db.conn.execute(
@@ -438,6 +440,8 @@ def apply_plan(plan: dict, target_db: "_db.Database",
                         target_db.conn.execute(
                             "UPDATE snapshots SET parent_id=? WHERE id=?",
                             (cur["id"] if cur else None, sid))
+                        _db.record_parents(target_db.conn, sid,
+                                           [cur["id"] if cur else None])
                     target_db.conn.execute(
                         "UPDATE projects SET current_id=? WHERE id=?",
                         (sid, pid))

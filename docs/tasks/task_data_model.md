@@ -76,10 +76,22 @@ uv run python -m pytest tests/test_db.py tests/test_roundtrip.py -q
 3. 迁移 v3 回填老库时，每个项目的**第一条落 NULL**，其后按
    `(snapshot_at, rowid)` 逐条指向上一轮。
 
-> 将来的"真合并"（两条分叉并成一条且不丢历史）里，合并出的快照逻辑上有
-> **两个父**，跟 git 的 merge commit 一样。到那时的做法是：现有 `parent_id`
-> 降级为"第一父"，另建 `snapshot_parents(snapshot_id, parent_id, seq)` 存额外
-> 父——现有数据不用改，这也是当初选"单列 + NULL 表根"而没选复合结构的理由。
+### 全量父指针表 `snapshot_parents`（v5.8.0）
+
+```sql
+snapshot_parents(snapshot_id, parent_id, seq)   -- 主键 (snapshot_id, seq)
+```
+
+- `seq = 0` 与 `snapshots.parent_id` 同值（冗余），所以**链遍历继续读 `parent_id`
+  列，一行都不用改**；`seq = 1..` 是额外父，只有合并快照会有；
+- 读接口：`db.parents_of(snapshot_id)` → 按 seq 排序的父 id 列表（根为空列表）；
+- 写入：所有单父路径（新建、跟进、复制、追加、回收站恢复、跨库合并）都走
+  `db.record_parents(conn, sid, [父])`；删快照前用 `db.forget_parents(conn, pid)`
+  清掉索引（回收站里的快照不留索引，恢复时按 `recycled_snapshots.parent_id` 重建）；
+- 迁移 v4 把现有 `parent_id` 抄成 `seq=0`。
+
+> 为什么不在 `snapshots` 上加 `parent2_id`：第三父（多路合并）没地方放；一张表
+> 天然支持 N 父，且"第一父"仍由 `parent_id` 承担，老代码零改动。
 
 ## 库结构升级（v5.3.0）
 

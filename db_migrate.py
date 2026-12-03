@@ -13,7 +13,7 @@ import sqlite3
 import sys
 from datetime import datetime
 
-CURRENT_VERSION = 3
+CURRENT_VERSION = 4
 
 
 class MigrationError(RuntimeError):
@@ -250,11 +250,22 @@ def _step_003_parent(conn: sqlite3.Connection, ctx: dict) -> None:
     conn.execute(idx)
 
 
+# 建 snapshot_parents（快照的全部父指针）并把现有 parent_id 抄成 seq=0。
+# seq=1.. 是合并快照的额外父——v5.8.0 只是把地基铺好，暂时不会有人写第二父。
+def _step_004_parents(conn: sqlite3.Connection, ctx: dict) -> None:
+    conn.executescript(ctx["parents_sql"])
+    conn.execute(
+        "INSERT OR REPLACE INTO snapshot_parents(snapshot_id, parent_id, seq) "
+        "SELECT id, parent_id, 0 FROM snapshots WHERE parent_id IS NOT NULL")
+
+
 MIGRATIONS = [
     (1, "整数主键 -> uuid（项目随机、快照内容寻址）", _step_001_uuid),
     (2, "新增删除墓碑表 deletions，并回填回收站里的历史删除",
      _step_002_deletions),
     (3, "新增 parent_id 父快照指针，按时间序回填历史链", _step_003_parent),
+    (4, "新增 snapshot_parents 全量父指针表（seq=0 回填自 parent_id）",
+     _step_004_parents),
 ]
 
 
@@ -278,10 +289,10 @@ def migrate(conn: sqlite3.Connection, db_path: str,
         # 结构特征已是 uuid 主键 -> 直接盖章，不跑迁移（不会误伤数据）
         # v5.7.0：但"当前结构"要看全——缺 parent_id 的库（v5.7.0 之前
         # dump 出来的）不能直接盖到最新版，从 v2 起跑增量步骤补列
-        if "parent_id" in _columns(conn, "snapshots"):
+        if "parent_id" in _columns(conn, "snapshots") and                 _table_exists(conn, "snapshot_parents"):
             mark_current(conn)
             return []
-        version = 2
+        version = 3 if "parent_id" in _columns(conn, "snapshots") else 2
     todo = _pending(conn, version)
     if not todo:
         mark_current(conn)             # 已是当前结构：幂等盖章

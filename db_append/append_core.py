@@ -74,6 +74,7 @@ def copy_projects(db_src: Database, db_target: Database,
                     [sid, new_pid, s["snapshot_at"], last_sid]
                     + [fields[c] for c in cols]
                     + [s["changed_by"], s["change_summary"]])
+                _db.record_parents(db_target.conn, sid, [last_sid])
                 last_sid = sid
                 n_snap += 1
             db_target.conn.execute(

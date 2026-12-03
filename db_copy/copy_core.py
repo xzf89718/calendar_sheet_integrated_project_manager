@@ -73,6 +73,7 @@ def copy_projects(db_a: Database, db_b: Database,
                     [sid, new_pid, s["snapshot_at"], last_sid]
                     + [fields[c] for c in cols]
                     + [s["changed_by"], s["change_summary"]])
+                _db.record_parents(db_b.conn, sid, [last_sid])
                 last_sid = sid
                 n_snap += 1
             # 当前状态 = 时间最新的快照（最后插入的那条）
