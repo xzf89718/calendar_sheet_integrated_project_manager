@@ -261,3 +261,23 @@ def test_backups_are_created(cfg, tmp_path):
     finally:
         a.close()
         b.close()
+
+
+def test_merge_snapshot_is_marked_for_timeline(cfg, tmp_path):
+    """合并快照要被 merge_snapshot_ids 认出来，普通快照不能误报。"""
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120)
+        b.add_snapshot(pid, product="C型")
+        core.apply_plan_3way(_decide_all(_plan(a, b, tmp_path)), a, b)
+        merged = a.merge_snapshot_ids(pid)
+        assert merged == {a.get_current(pid)["id"]}
+        ordinary = [x["id"] for x in a.get_snapshots(pid)
+                    if x["id"] not in merged]
+        assert len(ordinary) == 3                  # 建项目 1 + 两条跟进
+        # 只查本项目：别的项目不能带出来
+        other = a.create_project(customer="另一个")
+        assert a.merge_snapshot_ids(other) == set()
+    finally:
+        a.close()
+        b.close()

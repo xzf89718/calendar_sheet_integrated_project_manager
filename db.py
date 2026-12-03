@@ -892,6 +892,16 @@ class Database:
         return self.conn.execute(
             "SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
 
+    # 该项目里的"合并快照"id 集合：父指针多于一个的那几条（v5.12.0 起由
+    # db_merge 写入）。时间线与详情用它标出"这一版是合并来的"
+    def merge_snapshot_ids(self, project_id: str) -> set:
+        rows = self.conn.execute(
+            "SELECT sp.snapshot_id FROM snapshot_parents sp "
+            "JOIN snapshots s ON s.id = sp.snapshot_id "
+            "WHERE s.project_id=? GROUP BY sp.snapshot_id "
+            "HAVING COUNT(*) > 1", (project_id,))
+        return {r[0] for r in rows}
+
     # 这条快照的全部父指针，按 seq 排（[0] = 第一父，与 parent_id 同值）。
     # 单父快照长度为 1；合并快照长度 2（第一父 target、第二父 source）；根为空
     def parents_of(self, snapshot_id: str) -> list:
