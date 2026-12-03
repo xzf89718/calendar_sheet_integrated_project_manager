@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.abspath(".."))
 
 project = "pm_workbench"
 author = "xu-zifeng"
-release = "4.0.0"
+release = "4.0.1"
 
 extensions = [
     "sphinx.ext.autodoc",

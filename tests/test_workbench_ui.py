@@ -21,14 +21,18 @@ from workbench_ui import bench_core as bc
 
 def copy_pkg(dst):
     """把源码树（除掉版本控制/缓存/库文件/构建产物/分析输出）拷到 dst。
+
     v3.13.1：排除对齐 .gitignore（bin/exports/build/dist），copytree
     忽略 db_analysis 的 pie/ timeline/ 输出子目录——本地真实分析
-    输出不得被拷进测试沙箱污染断言。"""
+    输出不得被拷进测试沙箱污染断言。
+    v4.0.1：排除 .git / .venv / .tmp / .pytest_cache——uv 迁移后 .venv
+    就在仓库根，逐个用例整目录拷贝会把门禁拖成分钟级（且 teardown
+    卡在删 60 万个文件上）。"""
+    skip = {".fslckout", "_FOSSIL_", "__pycache__", ".pytest_cache",
+            ".git", ".venv", ".docs-venv", ".tmp", "backups", "bin",
+            "exports", "build", "dist"}
     for name in os.listdir(PROJECT_ROOT):
-        if name in (".fslckout", "_FOSSIL_", "__pycache__",
-                    ".pytest_cache", "backups", "bin", "exports",
-                    "build", "dist") \
-                or name.endswith(".db"):
+        if name in skip or name.endswith(".db"):
             continue
         src = os.path.join(PROJECT_ROOT, name)
         tgt = os.path.join(str(dst), name)
