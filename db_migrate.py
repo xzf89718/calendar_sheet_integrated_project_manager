@@ -13,7 +13,7 @@ import sqlite3
 import sys
 from datetime import datetime
 
-CURRENT_VERSION = 1
+CURRENT_VERSION = 2
 
 
 class MigrationError(RuntimeError):
@@ -276,8 +276,33 @@ def _step_001_uuid(conn: sqlite3.Connection, ctx: dict) -> None:
             conn.execute(f"DROP TABLE {table}")
 
 
+def _step_002_deletions(conn: sqlite3.Connection, ctx: dict) -> None:
+    """v2：新增删除墓碑表，并把回收站里的历史删除回填成墓碑。
+
+    为什么要墓碑：跨库合并需要知道"这个项目是被删了"而不是"对端没有"。
+    回收站行在 purge 之后会消失，所以墓碑要独立成表、只写不删（恢复时才撤）。
+
+    :param conn: SQLite 连接。
+    :type conn: sqlite3.Connection
+    :param ctx: 迁移上下文（含 schema）。
+    :type ctx: dict
+    :return: 无返回。
+    :rtype: None
+    """
+    conn.executescript(ctx["deletions_sql"])   # 只建墓碑表，不动其它表
+    if _table_exists(conn, "recycled_projects"):
+        for row in conn.execute(
+                "SELECT id, recycled_at FROM recycled_projects"):
+            conn.execute(
+                "INSERT OR REPLACE INTO deletions(project_id, deleted_at, "
+                "deleted_by, reason) VALUES (?, ?, NULL, '迁移自回收站')",
+                (str(row["id"]), row["recycled_at"]))
+
+
 MIGRATIONS = [
     (1, "整数主键 -> uuid（项目随机、快照内容寻址）", _step_001_uuid),
+    (2, "新增删除墓碑表 deletions，并回填回收站里的历史删除",
+     _step_002_deletions),
 ]
 
 

@@ -93,6 +93,7 @@ def restore_project(db: "_db.Database",
                     "(collection_id, project_id, position) VALUES(?,?,?)",
                     (cid, new_id, pos))
         _drop_recycled_rows(db, project_id)
+    db.clear_deletion(project_id)   # v5.4.0：恢复 = 撤销删除，清墓碑
     return new_id, id_changed
 
 

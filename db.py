@@ -226,6 +226,15 @@ CREATE INDEX IF NOT EXISTS idx_snap_project
     ON snapshots(project_id, snapshot_at);
 """
 
+_DELETIONS_SQL = """
+CREATE TABLE IF NOT EXISTS deletions (
+    project_id  TEXT PRIMARY KEY,
+    deleted_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    deleted_by  TEXT,
+    reason      TEXT
+);
+"""
+
 _SCHEMA = _schema_sql()
 
 
@@ -258,6 +267,7 @@ CREATE TABLE IF NOT EXISTS recycled_collection_items (
     position      INTEGER NOT NULL DEFAULT 0,
     recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
+
 """
 
 
@@ -317,6 +327,7 @@ class Database:
         # v5.3.0：先跑版本迁移（旧库在这里就地升级），再建表/补列
         db_migrate.migrate(self.conn, path, {
             "schema": _SCHEMA,
+            "deletions_sql": _DELETIONS_SQL,
             "new_id": new_id,
             "fingerprint": snapshot_fingerprint,
             "snapshot_fields": SNAPSHOT_FIELDS,
@@ -326,6 +337,7 @@ class Database:
         self._reconcile_columns()
         self._ensure_fav_tables()
         self._ensure_recycled_tables()
+        self.conn.executescript(_DELETIONS_SQL)   # 墓碑表与回收站开关无关
         # _migrate 已于 v1.5.5 停用（见下方注释），保留调用点仅作记录。
         # self._migrate()
 
@@ -491,7 +503,57 @@ class Database:
             self.conn.execute("UPDATE projects SET status=? WHERE id=?",
                               (status, project_id))
 
-    def delete_project(self, project_id: str) -> None:
+    def _mark_deleted(self, project_id: str, deleted_by: str,
+                      reason: str) -> None:
+        """写删除墓碑（与回收站/物理删除并行，purge 之后仍保留）。
+
+        :param project_id: 项目 id。
+        :type project_id: str
+        :param deleted_by: 谁删的（可空）。
+        :type deleted_by: str
+        :param reason: 删除原因（可空）。
+        :type reason: str
+        :return: 无返回。
+        :rtype: None
+        """
+        if not self._table_exists("deletions"):
+            return
+        with self.conn:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO deletions(project_id, deleted_at, "
+                "deleted_by, reason) VALUES (?, ?, ?, ?)",
+                (project_id, datetime.now().isoformat(sep=" ",
+                                                      timespec="seconds"),
+                 deleted_by or None, reason or None))
+
+    def clear_deletion(self, project_id: str) -> None:
+        """恢复项目时清墓碑（删除这件事被撤销了）。
+
+        :param project_id: 项目 id。
+        :type project_id: str
+        :return: 无返回。
+        :rtype: None
+        """
+        if not self._table_exists("deletions"):
+            return
+        with self.conn:
+            self.conn.execute("DELETE FROM deletions WHERE project_id=?",
+                              (project_id,))
+
+    def list_deletions(self) -> list:
+        """全部墓碑（跨库合并用）。
+
+        :return: [(project_id, deleted_at, deleted_by, reason), ...]。
+        :rtype: list
+        """
+        if not self._table_exists("deletions"):
+            return []
+        return [tuple(r) for r in self.conn.execute(
+            "SELECT project_id, deleted_at, deleted_by, reason FROM deletions")]
+
+    def delete_project(self, project_id: str, deleted_by: str = "",
+                       reason: str = "手动删除") -> None:
+        self._mark_deleted(project_id, deleted_by, reason)
         if CFG.recycle_bin_enabled:
             self._recycle_project(project_id)
             return

@@ -2,6 +2,16 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.4.0**（2026-12-03，阶段二第 3 步 S1：删除墓碑）
+  - 新增 `deletions` 表（`project_id` 主键 + `deleted_at` / `deleted_by` /
+    `reason`），与回收站开关无关、数据库初始化即建
+  - `delete_project` 无论走回收站还是物理删除都写墓碑；`purge`/`empty`
+    **不清墓碑**（否则跨库合并会把删掉的项目复活）；`restore` 撤销删除时清墓碑
+  - 迁移 v2：建墓碑表，并把 `recycled_projects` 里的历史删除回填成墓碑
+  - 新增 4 个测试：删除写墓碑（回收站开/关两条路径）、purge 后墓碑仍在、
+    restore 清墓碑、从 golden v1 库升到 v2 且墓碑回填
+  - 333 测试通过 / 2 skipped，mypy 全绿
+
 - **v5.3.0**（2026-12-03，阶段二第 2 步：数据库版本迁移引擎）
   - 新增 `db_migrate.py`（纯引擎，不 import db）：版本存 `PRAGMA
     user_version`，`CURRENT_VERSION = 1`，阶梯迁移每步一个函数
