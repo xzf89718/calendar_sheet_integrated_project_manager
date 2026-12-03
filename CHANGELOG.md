@@ -2,6 +2,22 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.2.0**（2026-12-03，阶段二第 1 步：主键改 UUID）
+  - 项目 ID = 随机 `uuid4().hex`；快照 ID = 内容寻址
+    `sha256(project_id + snapshot_at(微秒) + 按字段名排序的 name=typed_repr)[:32]`，
+    `project_id` 拌进哈希让 id 保持全局唯一（方案 B，主键形状不变）
+  - `_typed_repr` 带类型标签，空串 / 零值 / None 三者不混（v3.13.0 红线落到哈希上）
+  - 写入时算出同 ID 即报"这条跟进与已有快照完全相同"，不静默写第二条
+  - 三组表 id 改 TEXT；列表排序改 `created_at DESC, title`（id 不再有序）
+  - 回收站恢复按方案 a：原 id 被占则重编新 uuid，调用方打印"由 X 改为 Y"
+  - 新增可用性：GUI 只显示 id 前 8 位；CLI 支持用前 8 位定位项目/快照
+    （`resolve_project_id`，命中多个列候选不猜）
+  - 顺带修：`main._selected_id` 对 uuid 做 int()（点列表即崩）、
+    `cmd_show --hist` 用 %d 格式化 uuid（TypeError）、
+    `db_recycled --restore` 在主表里找回收项目、`snapshot_fingerprint`
+    分隔符被转义吃掉 + project_id 未转 str
+  - 321 测试通过 / 2 skipped，mypy 全绿
+
 - **v5.3.0**（2026-12-03，阶段二第 2 步：数据库版本迁移引擎）
   - 新增 `db_migrate.py`（纯引擎，不 import db）：版本存 `PRAGMA
     user_version`，`CURRENT_VERSION = 1`，阶梯迁移每步一个函数
