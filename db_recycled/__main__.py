@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
             db.close()
     ap.add_argument("db", help="数据库文件路径，如 xxx.db")
     ap.add_argument("--restore", metavar="ID|all", help="恢复项目")
-    ap.add_argument("--purge", type=int, metavar="ID", help="永久删除单个")
+    ap.add_argument("--purge", type=str, metavar="ID", help="永久删除单个")
     ap.add_argument("--empty", action="store_true", help="清空回收站")
     from show_icon import add_icon_flags, tty_if_wanted
     add_icon_flags(ap)
@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
                           (f"（新 id={nid}）" if changed else ""))
                 print(f"共恢复 {len(rows)} 个项目。")
             else:
-                nid, changed = core.restore_project(db, int(args.restore))
+                nid, changed = core.restore_project(db, args.restore)
                 print(f"已恢复 {nid}" +
                       (f"（原 id={args.restore} 被占用，换了新 id）"
                        if changed else ""))

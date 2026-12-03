@@ -29,14 +29,29 @@ def list_recycled(db: "_db.Database") -> list:
     ).fetchall()
 
 
-def snapshots_of(db: "_db.Database", project_id: int) -> list:
+def snapshots_of(db: "_db.Database", project_id: str) -> list:
     return db.conn.execute(
         "SELECT * FROM recycled_snapshots WHERE project_id=? "
         "ORDER BY snapshot_at, id", (project_id,)).fetchall()
 
 
 def restore_project(db: "_db.Database",
-                    project_id: int) -> tuple[int, bool]:
+                    project_id: str) -> tuple[str, bool]:
+    """把回收站里的项目恢复到主表。
+
+    v5.2.0：id 是 uuid，几乎总能原位放回。若目标 id 已被占用（同一项目被
+    恢复过一次又删了新的），按用户定的方案 (a) **重新生成一个新 uuid**，
+    原来的 id 与新 id 的对应关系由调用方打印出来（"由 X 改为 Y"）。
+    快照 id 按新项目 id 重算内容哈希——同一项目内仍然是内容寻址。
+
+    :param db: 数据库连接。
+    :type db: Database
+    :param project_id: 回收站里的项目 id。
+    :type project_id: str
+    :return: (恢复后的项目 id, 是否换了 id)。
+    :rtype: tuple[str, bool]
+    :raises ValueError: 回收站里没有该项目。
+    """
     rp = db.conn.execute(
         "SELECT * FROM recycled_projects WHERE id=?",
         (project_id,)).fetchone()
@@ -47,38 +62,30 @@ def restore_project(db: "_db.Database",
         "SELECT collection_id, position FROM recycled_collection_items "
         "WHERE project_id=?", (project_id,)).fetchall()
     with db.conn:
-        new_id = project_id
         id_changed = db.conn.execute(
-            "SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone() \
-            is not None
-        if id_changed:
-            cur = db.conn.execute(
-                "INSERT INTO projects(title, status, created_at)"
-                " VALUES (?, ?, ?)",
-                (rp["title"], rp["status"], rp["created_at"]))
-            new_id = int(cur.lastrowid or 0)
-        else:
-            db.conn.execute(
-                "INSERT INTO projects(id, title, status, created_at)"
-                " VALUES (?, ?, ?, ?)",
-                (rp["id"], rp["title"], rp["status"], rp["created_at"]))
-        # 快照搬回：id 重新分配，维护 old_id -> new_id 映射
+            "SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone()             is not None
+        new_id = _db.new_id() if id_changed else project_id
+        db.conn.execute(
+            "INSERT INTO projects(id, title, status, created_at)"
+            " VALUES (?, ?, ?, ?)",
+            (new_id, rp["title"], rp["status"], rp["created_at"]))
+        # 快照按新项目 id 重算内容哈希，维护 old_id -> new_id 映射
         sid_map = {}
-        cols = ["project_id", "snapshot_at", "changed_by",
+        cols = ["id", "project_id", "snapshot_at", "changed_by",
                 "change_summary"] + _db.SNAPSHOT_FIELDS
         for s in snaps:
-            old_sid = s["id"]
-            vals = [new_id, s["snapshot_at"], s["changed_by"],
-                    s["change_summary"]] + [s[f] for f in _db.SNAPSHOT_FIELDS]
-            cur = db.conn.execute(
+            fields = {f: s[f] for f in _db.SNAPSHOT_FIELDS}
+            sid = _db.snapshot_fingerprint(new_id, s["snapshot_at"], fields)
+            vals = [sid, new_id, s["snapshot_at"], s["changed_by"],
+                    s["change_summary"]] + [fields[f]
+                                            for f in _db.SNAPSHOT_FIELDS]
+            db.conn.execute(
                 f"INSERT INTO snapshots({','.join(cols)}) "
                 f"VALUES ({','.join('?' * len(cols))})", vals)
-            sid_map[old_sid] = cur.lastrowid
-        # 当前指针修正到新快照 id
+            sid_map[s["id"]] = sid
         db.conn.execute(
             "UPDATE projects SET current_id=? WHERE id=?",
             (sid_map.get(rp["current_id"]), new_id))
-        # 收藏夹索引带回（收藏夹功能开启时）
         if items and db._table_exists("collection_items"):
             for cid, pos in items:
                 db.conn.execute(
@@ -89,7 +96,7 @@ def restore_project(db: "_db.Database",
     return new_id, id_changed
 
 
-def purge_project(db: "_db.Database", project_id: int) -> None:
+def purge_project(db: "_db.Database", project_id: str) -> None:
     _drop_recycled_rows(db, project_id)
 
 
@@ -100,7 +107,7 @@ def empty_recycle(db: "_db.Database") -> None:
         db.conn.execute("DELETE FROM recycled_projects")
 
 
-def _drop_recycled_rows(db: "_db.Database", project_id: int) -> None:
+def _drop_recycled_rows(db: "_db.Database", project_id: str) -> None:
     with db.conn:
         db.conn.execute(
             "DELETE FROM recycled_snapshots WHERE project_id=?",
