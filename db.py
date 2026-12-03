@@ -92,10 +92,10 @@ def snapshot_fingerprint(project_id: str, snapshot_at: str,
     :return: 32 位小写十六进制字符串。
     :rtype: str
     """
-    parts = [project_id, snapshot_at]
+    parts = [str(project_id), str(snapshot_at)]
     for name in sorted(fields):
         parts.append(f"{name}={_typed_repr(fields[name])}")
-    raw = "".join(parts).encode("utf-8")
+    raw = chr(31).join(parts).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:32]
 
 

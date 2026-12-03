@@ -94,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"共恢复 {len(rows)} 个项目。")
             else:
                 nid, changed = core.restore_project(
-                    db, _resolve(db, args.restore))
+                    db, _resolve(db, args.restore, recycled=True))
                 print(f"已恢复 {nid}" +
                       (f"（原 id={args.restore} 被占用，换了新 id）"
                        if changed else ""))
