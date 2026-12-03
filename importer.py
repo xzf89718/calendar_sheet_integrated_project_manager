@@ -8,7 +8,7 @@
 import csv
 from datetime import datetime
 
-from db import Database, normalize_date
+from db import Database, normalize_date, validate_snapshot_fields
 from config import CFG
 
 DATE_FIELDS = set(CFG.date_fields)
@@ -37,24 +37,27 @@ def _cell_to_field(field: dict, val: object) -> object:
     s = str(val).strip()
     if s == "" or s.lower() == "none":
         return None
+    # 解析失败不在这一层吞掉：原样返回字符串，交给 db.validate_field_input
+    # 出"必须是有效日期 / 必须是整数"这类友好报错，坏行随后整行跳过并汇总
     if field in DATE_FIELDS:
-        return normalize_date(s)        # 无法识别的日期留空
+        return normalize_date(s) or s
     if field in INT_FIELDS:
         try:
             return int(float(s.rstrip("%")))
         except ValueError:
-            return None
+            return s
     if field in FLOAT_FIELDS:
         try:
             return float(s)
         except ValueError:
-            return None
+            return s
     return s
 
 
 def import_file(db: Database, path: str, template: dict | None = None,
                 changed_by: str = "导入",
-                fmt: str | None = None) -> tuple[int, list[int], list[str]]:
+                fmt: str | None = None
+                ) -> tuple[int, list[int], list[str], list[tuple[int, str]]]:
     lower = path.lower()
     if fmt == "csv" and not lower.endswith(".csv"):
         raise ValueError("--csv 只接受 .csv 文件："
@@ -70,7 +73,7 @@ def import_file(db: Database, path: str, template: dict | None = None,
         ws = load_workbook(path, read_only=True).active
         rows = [list(r) for r in ws.iter_rows(values_only=True) if r]
     if not rows:
-        return 0, [], []
+        return 0, [], [], []
 
     header = [str(h).strip() if h is not None else "" for h in rows[0]]
     # 周报模板仅用于导出（周报是只读视图），不参与导入
@@ -96,7 +99,7 @@ def import_file(db: Database, path: str, template: dict | None = None,
         elif h:
             unmapped.append(h)
 
-    created, skipped = 0, []
+    created, skipped, bad_rows = 0, [], []
     header_set = {h for h in header if h}
     for lineno, row in enumerate(rows[1:], start=2):
         cells = [str(v).strip() for v in row
@@ -111,17 +114,23 @@ def import_file(db: Database, path: str, template: dict | None = None,
             fields[field] = _cell_to_field(field, val)
         # 补空优先级：字段 default < 模板 defaults（更具体者覆盖），
         # 行里已有的值永不被覆盖
+        # 补空：空串与 None 才算"没填"，0 / 0.0 是合法数据
         for f_name, f_val in CFG.field_defaults.items():
-            if f_val and not fields.get(f_name):
+            if fields.get(f_name) in (None, ""):
                 fields[f_name] = f_val
         if template is not None:
             for f_name, f_val in template.get("defaults", {}).items():
-                if f_val and not fields.get(f_name):
+                if fields.get(f_name) in (None, ""):
                     fields[f_name] = f_val
         # 状态兜底：导入时状态为空 -> 配置里的默认值
-        if CFG.import_default_status and not fields.get(CFG.status_field):
+        if CFG.import_default_status                 and fields.get(CFG.status_field) in (None, ""):
             fields[CFG.status_field] = CFG.import_default_status
+        # 行级校验：坏行跳过并记录原因，不中断整批（v5.0.1）
+        cleaned, errs = validate_snapshot_fields(fields)
+        if errs:
+            bad_rows.append((lineno, "；".join(errs)))
+            continue
         db.create_project(changed_by=changed_by,
-                          change_summary="Excel导入", **fields)
+                          change_summary="Excel导入", **cleaned)
         created += 1
-    return created, skipped, unmapped
+    return created, skipped, unmapped, bad_rows

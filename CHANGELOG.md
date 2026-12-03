@@ -2,6 +2,25 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.1.0**（2026-12-03，阶段一 3.3：导入导出类型与值检查加固）
+  - **值域校验**：`db.validate_field_input` 现在校验 choice / status 取值
+    （此前"始终合法"，脏值直接写库）。越界时报错并列出合法取值；空值仍
+    表示"未填"，一律放行
+  - **数值越界**：int/float 支持 fields.json 可选 `min` / `max`，越界报
+    "不能小于/大于 N"。不配就不设边界——不凭空发明业务范围
+  - **导入坏行不中断整批**：`importer.import_file` 逐行走
+    `validate_snapshot_fields`，有问题就记下"行号 + 原因"并跳过，其余行
+    照常入库；返回值增加第四个元素 `bad_rows`。CLI 打印逐行原因、GUI 在
+    完成提示里列出前 10 行
+  - **解析失败不再静默变空**：`_cell_to_field` 对认不出的数字/日期保留
+    原值，交给校验层出"必须是整数 / 必须是有效日期"，不再悄悄写成空
+  - **补默认值改显式判空**：`if fields.get(f) in (None, "")` 取代
+    `if f_val and not fields.get(f)`——0 值与默认值 0 都不再被吞
+  - 新增 6 个回归用例：值域（choice/status）、数值 min/max、多字段错误
+    一次列全、脏数据三行全跳过且行号正确、0 值不被默认值覆盖、状态越界
+    跳过
+  - 312 测试通过 / 2 skipped，mypy 全绿
+
 - **v5.0.1**（2026-12-03，阶段一 3.2：exporter 导出语义对齐零值红线）
   - `exporter._fill` 去 truthiness：`CFG.field_defaults.get(field) or None`
     会把默认值 0 / 0.0 一起吞成空（金额、概率、数量为 0 都是合法数据）。

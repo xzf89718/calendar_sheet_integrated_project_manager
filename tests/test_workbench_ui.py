@@ -74,7 +74,8 @@ def test_cli_new_follow_show_roundtrip(pkg):
     assert r.returncode == 0
     assert "已创建项目 #1" in r.stdout
 
-    r = run_ui(pkg, "follow", "1", "--set", "status=报价")
+    # v5.1.0：status 值域开始校验，必须用 fields.json 里的合法值
+    r = run_ui(pkg, "follow", "1", "--set", "status=跟进中")
     assert r.returncode == 0
     assert "已追加快照" in r.stdout
 

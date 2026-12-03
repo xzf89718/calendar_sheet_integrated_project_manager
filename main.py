@@ -407,8 +407,8 @@ class MainApp(tk.Tk):
             return
         try:
             from importer import import_file
-            created, skipped, unmapped = import_file(self.db, path,
-                                                     template=tpl, fmt=fmt)
+            created, skipped, unmapped, bad_rows = import_file(
+                self.db, path, template=tpl, fmt=fmt)
         except Exception as e:                      # noqa: BLE001
             messagebox.showerror("导入失败", str(e), parent=self)
             return

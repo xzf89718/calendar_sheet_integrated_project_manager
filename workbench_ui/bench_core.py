@@ -253,17 +253,18 @@ def _find_template(name: str | None,
 
 def cmd_import(db: "_db.Database", path: str,
                template: str | None = None,
-               csv: bool = False) -> tuple[int, list[int], list[str]]:
+               csv: bool = False
+               ) -> tuple[int, list[int], list[str], list[tuple[int, str]]]:
     tpl = _find_template(template)
     if not os.path.exists(path):
         raise BenchError(f"文件不存在：{path}")
     fmt = "csv" if csv else "excel"
     try:
-        created, skipped, unmapped = _importer.import_file(
+        created, skipped, unmapped, bad_rows = _importer.import_file(
             db, path, template=tpl, fmt=fmt)
     except Exception as e:                    # noqa: BLE001
         raise BenchError(f"导入失败：{e}")
-    return created, skipped, unmapped
+    return created, skipped, unmapped, bad_rows
 
 
 # ---------- 导出路径自动命名（v3.9.0：接口仿照 db_analysis） ----------

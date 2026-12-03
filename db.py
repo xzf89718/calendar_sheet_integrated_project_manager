@@ -22,6 +22,30 @@ _SQL_TYPES = {"date": "TEXT", "int": "INTEGER", "float": "REAL",
               "text": "TEXT", "choice": "TEXT", "status": "TEXT"}
 
 
+def _check_bounds(name: str, value: float) -> str | None:
+    """数值字段的 min/max 校验（fields.json 里可选配置）。
+
+    没配 min/max 就不设边界——不凭空发明"合理范围"，那是业务口径。
+
+    :param name: 字段名（fields.json 的英文 name）。
+    :type name: str
+    :param value: 已解析出的数值。
+    :type value: float
+    :return: 越界时的中文错误消息；范围内返回 None。
+    :rtype: str 或 None
+    """
+    spec = next((f for f in CFG.fields if f.get("name") == name), None)
+    if not spec:
+        return None
+    lo = spec.get("min")
+    hi = spec.get("max")
+    if lo is not None and value < lo:
+        return f"不能小于 {lo}"
+    if hi is not None and value > hi:
+        return f"不能大于 {hi}"
+    return None
+
+
 def validate_field_input(name: str, raw: str) -> tuple[object, str | None]:
     from datetime import date as _date
     raw = "" if raw is None else str(raw).strip()
@@ -44,13 +68,26 @@ def validate_field_input(name: str, raw: str) -> tuple[object, str | None]:
             return raw, "必须是整数（如 30）"
         if not fv.is_integer():
             return raw, "必须是整数，不能带小数"
-        return int(fv), None
+        err = _check_bounds(name, int(fv))
+        return (raw, err) if err else (int(fv), None)
     if name in CFG.float_fields:
         try:
-            return float(raw), None
+            fv = float(raw)
         except ValueError:
             return raw, "必须是数字（如 3.5）"
-    return raw, None          # 字符串/choice/status：始终合法
+        err = _check_bounds(name, fv)
+        return (raw, err) if err else (fv, None)
+    if name in CFG.choice_fields:
+        choices = CFG.choice_fields[name]
+        if choices and raw not in choices:
+            return raw, ("只能是：" + " / ".join(str(c) for c in choices))
+        return raw, None
+    if name == CFG.status_field:
+        options = CFG.status_options
+        if options and raw not in options:
+            return raw, ("只能是：" + " / ".join(str(c) for c in options))
+        return raw, None
+    return raw, None          # 纯文本字段：始终合法
 
 
 def validate_snapshot_fields(fields: dict) -> tuple[dict, list[str]]:
