@@ -29,40 +29,15 @@ _SQL_TYPES = {"date": "TEXT", "int": "INTEGER", "float": "REAL",
 
 
 def new_id() -> str:
-    """生成项目 ID：32 位小写十六进制（uuid4().hex）。
-
-    项目身份必须跨内容变化保持稳定，所以用随机值而不是内容哈希；
-    快照才用内容寻址（见 snapshot_fingerprint）。
-
-    :return: 32 位小写十六进制字符串。
-    :rtype: str
-    """
     return uuid.uuid4().hex
 
 
 def short_id(value: str) -> str:
-    """uuid 的显示用短形式：前 8 位（列表/详情/命令行提示都用它）。
-
-    :param value: 完整 id（32 位 hex）。
-    :type value: str
-    :return: 前 8 位；长度不足时原样返回。
-    :rtype: str
-    """
     text = str(value)
     return text[:8] if len(text) > 8 else text
 
 
 def _typed_repr(value: object) -> str:
-    """值 -> 带类型标签的稳定文本（哈希输入用）。
-
-    红线（v3.13.0）：空串、零值、None 三种语义不能相混，所以必须带类型
-    前缀，否则 `0` 与 `""` 会撞成同一段文本；浮点用 repr 保证往返精确。
-
-    :param value: 字段值（可能是 None / "" / int / float / str）。
-    :type value: object
-    :return: 形如 ``<null>`` / ``<s>`` / ``<n>0`` / ``<f>1.5`` / ``s:文本``。
-    :rtype: str
-    """
     if value is None:
         return "<null>"
     if isinstance(value, bool):
@@ -78,22 +53,6 @@ def _typed_repr(value: object) -> str:
 
 def snapshot_fingerprint(project_id: str, snapshot_at: str,
                          fields: dict) -> str:
-    """快照的内容寻址 ID（sha256 前 32 位 hex）。
-
-    哈希输入：project_id + snapshot_at（微秒精度）+ 每个字段的
-    ``name=typed_repr(值)``，**按字段名排序**（配置顺序变了 ID 不变）。
-    project_id 掺进来是为了让 id 保持全局唯一（同一内容在两个项目里是
-    两条不同记录）；changed_by / change_summary 不参与——它们是记账元数据。
-
-    :param project_id: 所属项目 ID。
-    :type project_id: str
-    :param snapshot_at: 快照时间（ISO 文本，含微秒）。
-    :type snapshot_at: str
-    :param fields: 业务字段字典（键为 fields.json 的英文 name）。
-    :type fields: dict
-    :return: 32 位小写十六进制字符串。
-    :rtype: str
-    """
     parts = [str(project_id), str(snapshot_at)]
     for name in sorted(fields):
         parts.append(f"{name}={_typed_repr(fields[name])}")
@@ -102,17 +61,6 @@ def snapshot_fingerprint(project_id: str, snapshot_at: str,
 
 
 def _check_bounds(name: str, value: float) -> str | None:
-    """数值字段的 min/max 校验（fields.json 里可选配置）。
-
-    没配 min/max 就不设边界——不凭空发明"合理范围"，那是业务口径。
-
-    :param name: 字段名（fields.json 的英文 name）。
-    :type name: str
-    :param value: 已解析出的数值。
-    :type value: float
-    :return: 越界时的中文错误消息；范围内返回 None。
-    :rtype: str 或 None
-    """
     spec = next((f for f in CFG.fields if f.get("name") == name), None)
     if not spec:
         return None
@@ -226,6 +174,15 @@ CREATE INDEX IF NOT EXISTS idx_snap_project
     ON snapshots(project_id, snapshot_at);
 """
 
+_DELETIONS_SQL = """
+CREATE TABLE IF NOT EXISTS deletions (
+    project_id  TEXT PRIMARY KEY,
+    deleted_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    deleted_by  TEXT,
+    reason      TEXT
+);
+"""
+
 _SCHEMA = _schema_sql()
 
 
@@ -258,6 +215,7 @@ CREATE TABLE IF NOT EXISTS recycled_collection_items (
     position      INTEGER NOT NULL DEFAULT 0,
     recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
+
 """
 
 
@@ -317,6 +275,7 @@ class Database:
         # v5.3.0：先跑版本迁移（旧库在这里就地升级），再建表/补列
         db_migrate.migrate(self.conn, path, {
             "schema": _SCHEMA,
+            "deletions_sql": _DELETIONS_SQL,
             "new_id": new_id,
             "fingerprint": snapshot_fingerprint,
             "snapshot_fields": SNAPSHOT_FIELDS,
@@ -326,6 +285,7 @@ class Database:
         self._reconcile_columns()
         self._ensure_fav_tables()
         self._ensure_recycled_tables()
+        self.conn.executescript(_DELETIONS_SQL)   # 墓碑表与回收站开关无关
         # _migrate 已于 v1.5.5 停用（见下方注释），保留调用点仅作记录。
         # self._migrate()
 
@@ -347,17 +307,6 @@ class Database:
                         f"{f['name']} {_SQL_TYPES[f['type']]}")
 
     def resolve_project_id(self, prefix: str) -> str:
-        """把"id 或其前缀"解析成完整项目 id（CLI 只写前 8 位也能用）。
-
-        前缀必须唯一：命中 0 条报"找不到"，命中多条列出候选让人补全，
-        不做"取第一个"这种猜。
-
-        :param prefix: 完整 id 或它的前缀（至少 4 位）。
-        :type prefix: str
-        :return: 完整项目 id。
-        :rtype: str
-        :raises ValueError: 找不到、前缀太短或命中多个项目。
-        """
         text = str(prefix).strip()
         if not text:
             raise ValueError("项目 id 不能为空")
@@ -491,7 +440,34 @@ class Database:
             self.conn.execute("UPDATE projects SET status=? WHERE id=?",
                               (status, project_id))
 
-    def delete_project(self, project_id: str) -> None:
+    def _mark_deleted(self, project_id: str, deleted_by: str,
+                      reason: str) -> None:
+        if not self._table_exists("deletions"):
+            return
+        with self.conn:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO deletions(project_id, deleted_at, "
+                "deleted_by, reason) VALUES (?, ?, ?, ?)",
+                (project_id, datetime.now().isoformat(sep=" ",
+                                                      timespec="seconds"),
+                 deleted_by or None, reason or None))
+
+    def clear_deletion(self, project_id: str) -> None:
+        if not self._table_exists("deletions"):
+            return
+        with self.conn:
+            self.conn.execute("DELETE FROM deletions WHERE project_id=?",
+                              (project_id,))
+
+    def list_deletions(self) -> list:
+        if not self._table_exists("deletions"):
+            return []
+        return [tuple(r) for r in self.conn.execute(
+            "SELECT project_id, deleted_at, deleted_by, reason FROM deletions")]
+
+    def delete_project(self, project_id: str, deleted_by: str = "",
+                       reason: str = "手动删除") -> None:
+        self._mark_deleted(project_id, deleted_by, reason)
         if CFG.recycle_bin_enabled:
             self._recycle_project(project_id)
             return

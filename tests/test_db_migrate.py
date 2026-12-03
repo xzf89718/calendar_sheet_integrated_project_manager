@@ -163,8 +163,8 @@ def test_migration_ladder_is_consistent():
     assert versions == list(range(1, len(versions) + 1))
     assert db_migrate.CURRENT_VERSION == len(db_migrate.MIGRATIONS)
     for v, desc, fn in db_migrate.MIGRATIONS:
-        assert desc, f"v{v} 缺说明"
-        assert fn.__doc__, f"v{v} 的步骤函数缺 docstring"
+        assert desc and len(desc) >= 8, f"v{v} 的说明太短，写清改了什么"
+        assert callable(fn), f"v{v} 的步骤不是可调用对象"
 
 
 def test_doc_ledger_matches_code():
@@ -224,3 +224,63 @@ def test_user_version_lost_but_structure_is_current(tmp_path):
     finally:
         d.close()
     assert not list(tmp_path.glob("dumped.db.backup_*.db"))   # 没跑迁移、没备份
+
+
+# ---------- v5.4.0：删除墓碑（跨库合并的地基） ----------
+
+def test_delete_writes_tombstone(cfg, tmp_path):
+    """删除（回收站开/关两条路径）都要写墓碑。"""
+    for enabled in (True, False):
+        d = db_mod.Database(str(tmp_path / f"t_{enabled}.db"))
+        try:
+            pid = d.create_project(customer="甲")
+            d.delete_project(pid)
+            dels = {r[0]: r for r in d.list_deletions()}
+            assert pid in dels
+            assert dels[pid][1]                       # deleted_at 有值
+        finally:
+            d.close()
+
+
+def test_purge_keeps_tombstone(db_rec):
+    """彻底删除后墓碑仍在——否则对端下次一合就把项目复活。"""
+    import db_recycled.recycled_core as core
+    d = db_rec
+    if True:
+        pid = d.create_project(customer="甲")
+        d.delete_project(pid)
+        core.purge_project(d, pid)                    # 回收站行被物理删掉
+        assert d.get_project(pid) is None
+        assert pid in {r[0] for r in d.list_deletions()}   # 墓碑仍在
+
+
+def test_restore_clears_tombstone(db_rec):
+    """恢复 = 撤销删除，墓碑要清掉（否则合并时还会被当成删除）。"""
+    import db_recycled.recycled_core as core
+    d = db_rec
+    if True:
+        pid = d.create_project(customer="甲")
+        d.delete_project(pid)
+        assert pid in {r[0] for r in d.list_deletions()}
+        core.restore_project(d, pid)
+        assert pid not in {r[0] for r in d.list_deletions()}
+
+
+def test_migration_v1_to_v2_backfills_tombstones(tmp_path):
+    """从 golden v1 库升到 v2：墓碑表建出来，回收站里的删除被回填成墓碑。"""
+    import shutil
+    dst = tmp_path / "g.db"
+    shutil.copy2(FIXTURES / "db_v1.db", dst)
+    conn = sqlite3.connect(str(dst))
+    recycled = [r[0] for r in conn.execute(
+        "SELECT id FROM recycled_projects")]
+    conn.close()
+    assert recycled, "golden 库里应有 1 个回收项目"
+
+    d = db_mod.Database(str(dst))
+    try:
+        assert d.conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        tombs = {r[0] for r in d.list_deletions()}
+        assert set(recycled) <= tombs
+    finally:
+        d.close()

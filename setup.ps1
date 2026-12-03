@@ -33,7 +33,8 @@ $Modules = @(
     "db_append",
     "db_assign",
     "db_analysis",
-    "weekreport_clean"
+    "weekreport_clean",
+    "db_merge"
 )
 
 foreach ($m in $Modules) {

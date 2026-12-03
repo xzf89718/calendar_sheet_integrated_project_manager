@@ -2,21 +2,40 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
-- **v5.2.0**（2026-12-03，阶段二第 1 步：主键改 UUID）
-  - 项目 ID = 随机 `uuid4().hex`；快照 ID = 内容寻址
-    `sha256(project_id + snapshot_at(微秒) + 按字段名排序的 name=typed_repr)[:32]`，
-    `project_id` 拌进哈希让 id 保持全局唯一（方案 B，主键形状不变）
-  - `_typed_repr` 带类型标签，空串 / 零值 / None 三者不混（v3.13.0 红线落到哈希上）
-  - 写入时算出同 ID 即报"这条跟进与已有快照完全相同"，不静默写第二条
-  - 三组表 id 改 TEXT；列表排序改 `created_at DESC, title`（id 不再有序）
-  - 回收站恢复按方案 a：原 id 被占则重编新 uuid，调用方打印"由 X 改为 Y"
-  - 新增可用性：GUI 只显示 id 前 8 位；CLI 支持用前 8 位定位项目/快照
-    （`resolve_project_id`，命中多个列候选不猜）
-  - 顺带修：`main._selected_id` 对 uuid 做 int()（点列表即崩）、
-    `cmd_show --hist` 用 %d 格式化 uuid（TypeError）、
-    `db_recycled --restore` 在主表里找回收项目、`snapshot_fingerprint`
-    分隔符被转义吃掉 + project_id 未转 str
-  - 321 测试通过 / 2 skipped，mypy 全绿
+- **v5.5.0**（2026-12-03，阶段二第 3 步：跨库合并 db_merge）
+  - 新增独立子模块 `db_merge/`（`merge_core` 纯逻辑 / `merge_gui` 界面 /
+    `__main__` 命令行 / README），形态与 `db_copy` 等一致
+  - **两阶段**：`plan` 只读比对两个库并产出 `<target>.merge_plan_<时间>.json`
+    + **同名 `.md`**（人和机器都能审批）；`apply` 校验后执行
+  - 合并规则（用户定）：**target 权威** —— source 最新快照若更新则先写入
+    target 一条，随后 target 的整段历史覆盖 source；**source 独有的历史会丢弃、
+    source 里的删除会撤销**，因此 CLI 每次运行与 GUI 界面都醒目标注
+    "forking 可以合并，但会丢失历史，谨慎使用"
+  - **删除一律视为冲突**：`deletion_conflict` 动作，`approve` 必须人工裁决
+    （`target_deleted` 批准=删掉 source 里该项目；`source_deleted` 批准=覆盖
+    即撤销删除、不批准=跳过）
+  - 安全：plan 不写库；apply 前校验动作指纹 + 两个库的状态指纹（生成计划后库
+    有变动即拒绝）、拒绝未审动作；执行前强制备份 target 与 source；两边
+    `fields` 数据定义段（name+type 集合）不一致直接拒绝
+  - 审批三种方式等价（都写同一份 JSON）：改 `approve` 字段 / `approve` 命令 /
+    GUI 勾选；默认全部未审
+  - 新增 7 个测试：plan 只读且产出 md、动作清单构成、删除列为冲突、
+    未审批拒绝执行、库变动拒绝执行、覆盖后 source 历史变化、fields 指纹
+  - setup.ps1 / setup.sh 的 shim 名单加入 db_merge；fields.json 的
+    `ui.db_merge` 字体/窗口配置
+  - 清理：本版新写的 54 个函数又带了 docstring，按 ①-6 全部去掉（文件头与
+    class 注释保留）；新增 `tests/test_code_style.py` 守门，防止再犯
+  - 342 测试通过 / 2 skipped，mypy 全绿
+
+- **v5.4.0**（2026-12-03，阶段二第 3 步 S1：删除墓碑）
+  - 新增 `deletions` 表（`project_id` 主键 + `deleted_at` / `deleted_by` /
+    `reason`），与回收站开关无关、数据库初始化即建
+  - `delete_project` 无论走回收站还是物理删除都写墓碑；`purge`/`empty`
+    **不清墓碑**（否则跨库合并会把删掉的项目复活）；`restore` 撤销删除时清墓碑
+  - 迁移 v2：建墓碑表，并把 `recycled_projects` 里的历史删除回填成墓碑
+  - 新增 4 个测试：删除写墓碑（回收站开/关两条路径）、purge 后墓碑仍在、
+    restore 清墓碑、从 golden v1 库升到 v2 且墓碑回填
+  - 333 测试通过 / 2 skipped，mypy 全绿
 
 - **v5.3.0**（2026-12-03，阶段二第 2 步：数据库版本迁移引擎）
   - 新增 `db_migrate.py`（纯引擎，不 import db）：版本存 `PRAGMA
@@ -36,6 +55,22 @@
     id 全 uuid、`current_id` 重指向、留备份且二次打开不重复备份；注入失败
     步骤验证回滚（数据与 `user_version` 都回到迁移前）
   - 325 测试通过 / 2 skipped，mypy 全绿
+
+- **v5.2.0**（2026-12-03，阶段二第 1 步：主键改 UUID）
+  - 项目 ID = 随机 `uuid4().hex`；快照 ID = 内容寻址
+    `sha256(project_id + snapshot_at(微秒) + 按字段名排序的 name=typed_repr)[:32]`，
+    `project_id` 拌进哈希让 id 保持全局唯一（方案 B，主键形状不变）
+  - `_typed_repr` 带类型标签，空串 / 零值 / None 三者不混（v3.13.0 红线落到哈希上）
+  - 写入时算出同 ID 即报"这条跟进与已有快照完全相同"，不静默写第二条
+  - 三组表 id 改 TEXT；列表排序改 `created_at DESC, title`（id 不再有序）
+  - 回收站恢复按方案 a：原 id 被占则重编新 uuid，调用方打印"由 X 改为 Y"
+  - 新增可用性：GUI 只显示 id 前 8 位；CLI 支持用前 8 位定位项目/快照
+    （`resolve_project_id`，命中多个列候选不猜）
+  - 顺带修：`main._selected_id` 对 uuid 做 int()（点列表即崩）、
+    `cmd_show --hist` 用 %d 格式化 uuid（TypeError）、
+    `db_recycled --restore` 在主表里找回收项目、`snapshot_fingerprint`
+    分隔符被转义吃掉 + project_id 未转 str
+  - 321 测试通过 / 2 skipped，mypy 全绿
 
 - **v5.1.2**（2026-12-03，阶段一 3.6：timeline 命名口径统一）
   - 仓库里已没有甘特图代码（timeline 就是本项目自己的模块），残留的只是

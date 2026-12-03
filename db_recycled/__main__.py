@@ -19,20 +19,6 @@ import db_recycled.recycled_core as core
 
 
 def _resolve(db: Database, prefix: str, recycled: bool = False) -> str:
-    """把"id 或其前缀"解析成完整 id（回收站表按需查）。
-
-    v5.2.0：CLI 允许只写前 8 位。前缀必须唯一，命中多个就列候选。
-
-    :param db: 数据库连接。
-    :type db: Database
-    :param prefix: 完整 id 或前缀。
-    :type prefix: str
-    :param recycled: True 时在 recycled_projects 里找。
-    :type recycled: bool
-    :return: 完整 id。
-    :rtype: str
-    :raises ValueError: 找不到或前缀命中多个。
-    """
     table = "recycled_projects" if recycled else "projects"
     text = str(prefix).strip()
     rows = [r["id"] for r in db.conn.execute(
