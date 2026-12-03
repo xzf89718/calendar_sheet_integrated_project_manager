@@ -2,7 +2,7 @@
 
 > 给 AI 编码代理（以及新接手的人）的最小约束集。**只放六类内容**，
 > 其余一切在 `docs/tasks/`——先看 ④ 的索引再动手。
-> 最后核对：2026-12-03（v4.0.0）
+> 最后核对：2026-12-03（v5.6.0）
 
 ## ① 每次对话都要遵守的准则
 
@@ -17,7 +17,7 @@
 | 7 | 测试只读写临时目录，**绝不**读写源码目录的 `fields.json` 或真实 `.db` | 自动：`tests/conftest.py` 构造最小配置；人工：测试后 `git status` 无新 `.db` |
 | 8 | 目标 Python **3.9+**（v5.0.0 起）：可以直接用 `list[str]` / `X \| None` 类型注解；不用 3.10+ 才有的语法（`match`、`X \| Y` 裸联合值） | 人工：新增代码里不出现 3.10+ 语法 |
 | 9 | 面向用户的错误：中文、进 stderr、退出码 1、不打 traceback | 自动：`tests/test_submodule_cli.py` 等断言 stderr 与退出码 |
-| 10 | 不要写复述代码的注释；注释只记设计约束、历史 BUG、版本决策 | 人工：code review 时逐条判定 |
+| 10 | 不要写复述代码的注释；注释只记设计约束、历史 BUG、版本决策。**不写 `# noqa`**（v5.6.0 起，项目没有 flake8 / ruff，写了没人读）；`# type: ignore` 正常写，`warn_unused_ignores` 会核对 | 人工：code review 时逐条判定；自动：`uv run python -m pytest tests/test_code_style.py -q` |
 | 12 | **汇报/检查仓库状态前，先 `git fetch origin` 并 `git merge --ff-only origin/main`**，所有结论基于最新 main；推完最后一个提交时明确说出"可合的 SHA" | 人工：解释里的 SHA 与 `git rev-parse --short origin/main` 或 PR 头一致 |
 | 11 | **只读写仓库目录内的文件**：不碰仓库外的路径（`C:\Users\…`、桌面、下载、系统临时目录）。临时文件 / 日志 / 草稿一律放仓库根 `.tmp/`（已 gitignore，完工即删） | 人工：命令里出现的读写路径全部在仓库根之下；`git status` 无 `.tmp/` 内容 |
 
