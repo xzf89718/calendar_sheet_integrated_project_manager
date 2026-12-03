@@ -2,6 +2,21 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.18.0**（2026-12-03，人性化配置 S4：启动路径也用上位置内核）
+  - 启动时（`Config.__init__`）读配置改走 `config_human.parse_core`：语法错
+    直接给"中文 + 第 N 行第 M 列 + 三行片段 + 怎么改"，语义错每条后面补
+    "（第 N 行）"——与 `python -m config_human check` 看到的一致
+  - `main.py --check-config` 也改成走 `lint_core.check_text`：同样的中文与行号，
+    不再是那句笼统的"不是合法 JSON"
+  - **把校验规则抽到 `config_rules.py`**（纯函数、无副作用）：原来规则与
+    "import 时实例化 CFG" 绑在同一个模块里，配置一坏 `import config` 就抛
+    ValueError——而"配置坏了"恰恰是校验器要诊断的场景。现在 `config.py` 只做
+    转发（`config.validate_config_data` 等老引用照旧可用），`config_human`
+    直接依赖 `config_rules`，断了这个循环
+  - `ConfigSyntaxError` 多暴露 `.zh`（不含片段的中文那一句），供上层组合输出
+  - 两个测试按新文案更新（旧断言写的是"不是合法 JSON"与"配置第 N 行"）
+  - mypy 全绿（57 个文件）；pytest 460 passed / 2 skipped
+
 - **v5.17.0**（2026-12-03，CLI 中文编码：Windows 的 Git Bash / mintty 不再乱码）
   - 现象：在 Git Bash（mintty）里跑 `python -m config_human check` 等命令，中文
     显示成 `����У��ͨ��`；同样的命令在 PowerShell / conhost 里正常

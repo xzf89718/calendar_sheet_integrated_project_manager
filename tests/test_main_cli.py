@@ -101,7 +101,8 @@ def test_check_config_core_bad_json(tmp_path, capsys):
     p = tmp_path / "fields.json"
     p.write_text("{ not json", encoding="utf-8")
     assert main._run_check_config(path=str(p)) == 1
-    assert "不是合法 JSON" in capsys.readouterr().out
+    # v5.18.0：语法错改成"中文 + 行号 + 片段"，不再是那句笼统的"不是合法 JSON"
+    assert "第 1 行" in capsys.readouterr().out
 
 
 def test_check_config_core_semantic_errors(tmp_path, capsys):

@@ -106,7 +106,7 @@ def test_syntax_error_is_reported_with_line():
     result = lint_core.check_text(text)
     assert not result["ok"]
     assert result["issues"][0]["line"] == _line_of(text, '"product_name"')
-    assert "配置第 " in result["issues"][0]["message"]
+    assert "第 " in result["issues"][0]["message"]
 
 
 def test_hint_and_snippet_are_rendered():
