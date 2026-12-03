@@ -27,6 +27,7 @@
 # --where 字段=起~止（任一端可省略）。
 
 import argparse
+from typing import Callable
 import os
 import sys
 
@@ -41,12 +42,12 @@ except ValueError as _cfg_err:                # 配置校验失败
 PROG = "python -m workbench_ui"
 
 
-def _err(msg):
+def _err(msg: str) -> None:
     print(msg, file=sys.stderr)
     sys.exit(1)
 
 
-def _add_filter_args(p):
+def _add_filter_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--closed", action="store_true",
                    help="包含已完结项目（默认只看进行中）")
     p.add_argument("--search", action="append", default=None, metavar="词",
@@ -59,7 +60,7 @@ def _add_filter_args(p):
     p.add_argument("--desc", action="store_true", help="降序")
 
 
-def _add_format_args(p):
+def _add_format_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--format", choices=("table", "csv"), default="table",
                    help="输出格式（默认 table）")
     p.add_argument("--limit", type=int, default=None, metavar="N",
@@ -68,14 +69,15 @@ def _add_format_args(p):
                    help="跳过前 N 条")
 
 
-def _list_like(bc_fn):
-    def take(a):
+def _list_like(bc_fn: "Callable[[argparse.Namespace], None]"
+               ) -> "Callable[[argparse.Namespace], None]":
+    def take(a: argparse.Namespace) -> None:
         return bc_fn(a)
 
     return take
 
 
-def cmd_list(a):
+def cmd_list(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         rows, total = bc.cmd_list(
@@ -100,7 +102,7 @@ def cmd_list(a):
         db.close()
 
 
-def cmd_show(a):
+def cmd_show(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         r = bc.cmd_show(db, a.id, hist=a.hist)
@@ -137,7 +139,7 @@ def cmd_show(a):
         db.close()
 
 
-def cmd_new(a):
+def cmd_new(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         pid, title = bc.cmd_new(db, a.set, note=a.note)
@@ -147,7 +149,7 @@ def cmd_new(a):
         db.close()
 
 
-def cmd_follow(a):
+def cmd_follow(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         sid, summary = bc.cmd_follow(db, a.id, a.set, note=a.note)
@@ -159,7 +161,7 @@ def cmd_follow(a):
         db.close()
 
 
-def cmd_import(a):
+def cmd_import(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         created, skipped, unmapped = bc.cmd_import(db, a.file, a.template,
@@ -171,7 +173,7 @@ def cmd_import(a):
         db.close()
 
 
-def cmd_export(a):
+def cmd_export(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         n, path = bc.cmd_export(db, a.out, template=a.template,
@@ -184,7 +186,7 @@ def cmd_export(a):
         db.close()
 
 
-def cmd_weekly(a):
+def cmd_weekly(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         nf, np_, path = bc.cmd_weekly(db, a.out, d1=a.date_from,
@@ -195,7 +197,7 @@ def cmd_weekly(a):
         db.close()
 
 
-def cmd_backup(a):
+def cmd_backup(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         target, json_target = bc.backup_database(db, db.db_path)
@@ -206,7 +208,7 @@ def cmd_backup(a):
         db.close()
 
 
-def cmd_notify(a):
+def cmd_notify(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         print(bc.today_notify_text(db))
@@ -214,7 +216,7 @@ def cmd_notify(a):
         db.close()
 
 
-def cmd_cal(a):
+def cmd_cal(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         entries = bc.cmd_cal(db, a.year, month=a.month, day=a.day)
@@ -229,7 +231,7 @@ def cmd_cal(a):
         db.close()
 
 
-def cmd_fav(a):
+def cmd_fav(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         sub = a.fav_cmd
@@ -262,7 +264,7 @@ def cmd_fav(a):
         db.close()
 
 
-def build_parser():
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog=PROG,
         description="日历+表格聚合项目工作台 —— 命令行接口")
@@ -362,7 +364,7 @@ def build_parser():
     return p
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     av = list(sys.argv[1:] if argv is None else argv)
     # gui 在 argparse 之前拦截透传：argparse 的 REMAINDER 吞不下
     # 选项形参（--view 之类），直接整体转交 main.py 最稳。

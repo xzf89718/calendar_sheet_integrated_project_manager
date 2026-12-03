@@ -12,6 +12,7 @@ import sqlite3
 import unicodedata
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import config as _config
 import db as _db
@@ -28,11 +29,11 @@ class BenchError(Exception):
     pass
 
 
-def _cfg():
+def _cfg() -> Any:
     return _config.CFG
 
 
-def _rg(row, key, default=""):
+def _rg(row: Any, key: str, default: Any = "") -> Any:
     try:
         v = row[key]
     except (KeyError, IndexError):
@@ -40,14 +41,15 @@ def _rg(row, key, default=""):
     return default if v is None else v
 
 
-def open_db():
+def open_db() -> "_db.Database":
     return _db.Database(os.path.join(_config.BASE_DIR, _cfg().db_name))
 
 
 # ---------- where / 筛选 ----------
 
-def parse_where(items):
-    filters, errors = {}, []
+def parse_where(items: list[str] | None) -> dict[str, Any]:
+    filters: dict[str, Any] = {}
+    errors: list[str] = []
     cfg = _cfg()
     names = set(cfg.names)
     for it in items or []:
@@ -87,13 +89,13 @@ def parse_where(items):
     return filters
 
 
-def _search_fields():
+def _search_fields() -> list[str]:
     return list(_cfg().search_fields)
 
 
 # ---------- list ----------
 
-def list_columns():
+def list_columns() -> tuple[list[str], dict[str, str]]:
     cfg = _cfg()
     cols, heads = ["id"], {"id": "id"}
     for n, h in cfg.display_cols:
@@ -103,8 +105,11 @@ def list_columns():
     return cols, heads
 
 
-def cmd_list(db, closed=False, search=None, where=None, sort=None,
-             desc=False, limit=None, offset=0, fav=None):
+def cmd_list(db: "_db.Database", closed: bool = False,
+             search: str | None = None, where: list[str] | None = None,
+             sort: str | None = None, desc: bool = False,
+             limit: int | None = None, offset: int = 0,
+             fav: str | None = None) -> tuple[list, int]:
     cfg = _cfg()
     filters = parse_where(where)
     if fav is not None:
@@ -122,7 +127,7 @@ def cmd_list(db, closed=False, search=None, where=None, sort=None,
         sort=sort, sort_desc=desc,
         include_closed=closed, offset=offset, limit=limit)
     if fav is not None:
-        memb = {}
+        memb: dict = {}
         for cid, name, _n in db.list_collections():
             for pid, _t in db.collection_items_detail(cid):
                 memb.setdefault(pid, []).append(name)
@@ -133,14 +138,15 @@ def cmd_list(db, closed=False, search=None, where=None, sort=None,
 
 # ---------- show / new / follow ----------
 
-def _require_project(db, pid):
+def _require_project(db: "_db.Database", pid: int) -> Any:
     row = db.get_current(pid)
     if row is None:
         raise BenchError(f"项目 #{pid} 不存在")
     return row
 
 
-def cmd_show(db, pid, hist=None):
+def cmd_show(db: "_db.Database", pid: int,
+             hist: int | None = None) -> dict:
     cur = _require_project(db, pid)
     title = _rg(db.get_project(pid), "title")
     snaps = db.get_snapshots(pid)          # 时间正序
@@ -153,7 +159,7 @@ def cmd_show(db, pid, hist=None):
     return {"current": cur, "title": title, "snaps": list(reversed(snaps))}
 
 
-def _parse_sets(sets):
+def _parse_sets(sets: list[str]) -> dict:
     cfg = _cfg()
     out, errors = {}, []
     for it in sets or []:
@@ -172,7 +178,7 @@ def _parse_sets(sets):
     return out
 
 
-def _validate_or_raise(fields):
+def _validate_or_raise(fields: dict) -> dict:
     cleaned, errors = _db.validate_snapshot_fields(fields)
     if errors:
         raise BenchError("输入校验未通过：\n- " + "\n- ".join(errors))
@@ -183,7 +189,8 @@ def _validate_or_raise(fields):
     return cleaned
 
 
-def cmd_new(db, sets, note=None):
+def cmd_new(db: "_db.Database", sets: list[str],
+            note: str | None = None) -> tuple[int, object]:
     cfg = _cfg()
     given = _parse_sets(sets)
     if note and "followup_note" in cfg.names:
@@ -204,14 +211,15 @@ def cmd_new(db, sets, note=None):
     return pid, db.get_project(pid)["title"]
 
 
-def cmd_follow(db, pid, sets, note=None):
+def cmd_follow(db: "_db.Database", pid: int, sets: list[str],
+               note: str | None = None) -> tuple[int, object]:
     cfg = _cfg()
     _require_project(db, pid)
     given = _parse_sets(sets)
     if note and "followup_note" in cfg.names:
         given.setdefault("followup_note", note)
     cur = db.get_current(pid)
-    fields = {f: ("" if cur[f] is None else str(cur[f]))
+    fields = {f: ("" if cur is None or cur[f] is None else str(cur[f]))
               for f in cfg.names}
     fields.update(given)
     cleaned = _validate_or_raise(fields)
@@ -224,7 +232,8 @@ def cmd_follow(db, pid, sets, note=None):
 
 # ---------- import / export / weekly ----------
 
-def _find_template(name, for_weekly=False):
+def _find_template(name: str | None,
+                   for_weekly: bool = False) -> dict | None:
     cfg = _cfg()
     if name is None:
         tpls = [t for t in cfg.templates
@@ -242,7 +251,9 @@ def _find_template(name, for_weekly=False):
     raise BenchError(f"模板不存在：{name}")
 
 
-def cmd_import(db, path, template=None, csv=False):
+def cmd_import(db: "_db.Database", path: str,
+               template: str | None = None,
+               csv: bool = False) -> tuple[int, list[int], list[str]]:
     tpl = _find_template(template)
     if not os.path.exists(path):
         raise BenchError(f"文件不存在：{path}")
@@ -257,13 +268,13 @@ def cmd_import(db, path, template=None, csv=False):
 
 # ---------- 导出路径自动命名（v3.9.0：接口仿照 db_analysis） ----------
 
-def _safe(s):
+def _safe(s: str) -> str:
     for ch in '<>:"/\\|?*':
         s = s.replace(ch, "_")
     return s.strip(" .") or "x"
 
 
-def _resolve_out_dir(base, cmd="export"):
+def _resolve_out_dir(base: str, cmd: str = "export") -> Path:
     if base is None:
         dest = Path(_config.BASE_DIR) / "exports"
     else:
@@ -278,7 +289,8 @@ def _resolve_out_dir(base, cmd="export"):
     return dest
 
 
-def _cond_summary(closed=False, search=None, where=None):
+def _cond_summary(closed: bool = False, search: str | None = None,
+                  where: list[str] | None = None) -> str:
     parts = list(where or [])
     if search:
         kw = ",".join(search) if isinstance(search, (list, tuple)) \
@@ -289,20 +301,24 @@ def _cond_summary(closed=False, search=None, where=None):
     return _safe("_".join(parts)) if parts else "全量"
 
 
-def _sort_seg(sort, desc=False):
+def _sort_seg(sort: str | None, desc: bool = False) -> str:
     if not sort:
         return ""
     return _safe("sort-" + sort + ("_desc" if desc else ""))
 
 
-def _export_path(dest, stem, conds, sort, desc, ext):
+def _export_path(dest: Path, stem: str, conds: str,
+                 sort: str | None, desc: bool, ext: str) -> Path:
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     segs = [s for s in (stem, conds, _sort_seg(sort, desc), ts) if s]
     return dest / ("_".join(segs) + ext)
 
 
-def cmd_export(db, out_dir, template=None, closed=False, search=None,
-               where=None, sort=None, desc=False, csv=False):
+def cmd_export(db: "_db.Database", out_dir: str,
+               template: str | None = None, closed: bool = False,
+               search: str | None = None, where: list[str] | None = None,
+               sort: str | None = None, desc: bool = False,
+               csv: bool = False) -> tuple[int, str]:
     dest = _resolve_out_dir(out_dir)
     rows, _ = cmd_list(db, closed=closed, search=search, where=where,
                        sort=sort, desc=desc, limit=None)
@@ -321,7 +337,7 @@ def cmd_export(db, out_dir, template=None, closed=False, search=None,
     return n, str(path)
 
 
-def _default_week_bounds():
+def _default_week_bounds() -> tuple[str, str, str, str]:
     today = date.today()
     mon = today - timedelta(days=today.weekday())
     d = lambda x: x.strftime("%Y-%m-%d")      # noqa: E731
@@ -329,7 +345,10 @@ def _default_week_bounds():
         d(mon + timedelta(days=7)), d(mon + timedelta(days=13))
 
 
-def cmd_weekly(db, out_dir, d1=None, d2=None, p1=None, p2=None, csv=False):
+def cmd_weekly(db: "_db.Database", out_dir: str, d1: str | None = None,
+               d2: str | None = None, p1: str | None = None,
+               p2: str | None = None,
+               csv: bool = False) -> tuple[int, int, str]:
     dest = _resolve_out_dir(out_dir, cmd="weekly")
     dd1, dd2, pp1, pp2 = _default_week_bounds()
     d1, d2, p1, p2 = d1 or dd1, d2 or dd2, p1 or pp1, p2 or pp2
@@ -361,13 +380,13 @@ def cmd_weekly(db, out_dir, d1=None, d2=None, p1=None, p2=None, csv=False):
 
 # ---------- backup / notify ----------
 
-def _safe_ident(s):
+def _safe_ident(s: str) -> str:
     for ch in '<>:"/\\|?*':
         s = s.replace(ch, "_")
     return s.strip(" .") or "备份"
 
 
-def backup_database(db, db_path):
+def backup_database(db: "_db.Database", db_path: str) -> tuple[str, str | None]:
     import shutil
     import sys
     cfg = _cfg()
@@ -398,7 +417,7 @@ def backup_database(db, db_path):
     return str(target), (str(json_target) if json_target else None)
 
 
-def today_notify_text(db):
+def today_notify_text(db: "_db.Database") -> str:
     t = date.today()
     entries = [e for e in db.calendar_entries(t.year, t.month)
                if e["date"] == t.isoformat()]
@@ -411,41 +430,41 @@ def today_notify_text(db):
 
 # ---------- 收藏夹 ----------
 
-def _find_collection(db, name):
+def _find_collection(db: "_db.Database", name: str) -> int:
     for cid, cname, _n in db.list_collections():
         if cname == name:
             return cid
     raise BenchError(f"收藏夹不存在：{name}")
 
 
-def cmd_fav_list(db):
+def cmd_fav_list(db: "_db.Database") -> list[tuple]:
     return [(name, n, [r[0] for r in db.collection_items_detail(cid)])
             for cid, name, n in db.list_collections()]
 
 
-def cmd_fav_new(db, name):
+def cmd_fav_new(db: "_db.Database", name: str) -> int:
     for _cid, cname, _n in db.list_collections():
         if cname == name:
             raise BenchError(f"收藏夹已存在：{name}")
     return db.create_collection(name)
 
 
-def cmd_fav_rename(db, old, new):
+def cmd_fav_rename(db: "_db.Database", old: str, new: str) -> None:
     db.collection_rename(_find_collection(db, old), new)
 
 
-def cmd_fav_delete(db, name):
+def cmd_fav_delete(db: "_db.Database", name: str) -> None:
     db.delete_collection(_find_collection(db, name))
 
 
-def cmd_fav_add(db, name, ids):
+def cmd_fav_add(db: "_db.Database", name: str, ids: list[int]) -> None:
     cid = _find_collection(db, name)
     for pid in ids:
         _require_project(db, pid)
     db.collection_add(cid, ids)
 
 
-def cmd_fav_remove(db, name, ids):
+def cmd_fav_remove(db: "_db.Database", name: str, ids: list[int]) -> None:
     cid = _find_collection(db, name)
     for pid in ids:
         db.collection_remove(cid, pid)
@@ -453,7 +472,8 @@ def cmd_fav_remove(db, name, ids):
 
 # ---------- cal（只读打印） ----------
 
-def cmd_cal(db, year, month=None, day=None):
+def cmd_cal(db: "_db.Database", year: int, month: int | None = None,
+            day: int | None = None) -> list[tuple]:
     cfg = _cfg()
     labels = {k: l for k, _f, l, _c in cfg.calendar_dates}
     months = [month] if month else range(1, 13)
@@ -470,16 +490,17 @@ def cmd_cal(db, year, month=None, day=None):
 
 # ---------- 输出格式 ----------
 
-def _disp_w(s):
+def _disp_w(s: str) -> int:
     return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
                for ch in s)
 
 
-def _pad(s, w):
+def _pad(s: str, w: int) -> str:
     return s + " " * max(0, w - _disp_w(s))
 
 
-def format_table(rows, cols, heads):
+def format_table(rows: list, cols: list[str],
+                 heads: dict[str, str]) -> str:
     matrix = [["" if r.get(c) is None else str(r.get(c, ""))
                for c in cols] for r in rows]
     widths = [_disp_w(heads[c]) for c in cols]
@@ -495,7 +516,7 @@ def format_table(rows, cols, heads):
     return "\n".join(lines)
 
 
-def format_csv(rows, cols, heads):
+def format_csv(rows: list, cols: list[str], heads: dict[str, str]) -> str:
     import io as _io
     buf = _io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")

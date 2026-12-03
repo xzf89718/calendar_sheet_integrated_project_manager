@@ -12,13 +12,16 @@ import os
 import sys
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
-from typing import TYPE_CHECKING
+from datetime import date
+from functools import partial
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from config import Config
 
-# fields.json 损坏时 CFG 为 None（见下面的 except 分支），类型上必须允许 None
-CFG: "Config | None"
+# fields.json 损坏时 CFG 为 None（见下面的 except 分支）。这里用 Any：
+# GUI 里 CFG 用得极密，逐处收窄只会制造大量无用分支，运行时由 _CFG_ERR 兜底。
+CFG: Any
 _CFG_ERR: str | None
 
 try:
@@ -50,7 +53,7 @@ VIEWS = ("aggregate", "calendar", "table")
 # （_date_watch_loop / _notify_now）、各弹窗入口（搜索 / 筛选 / 模板 / 收藏夹）。
 # 用法：main() 里实例化后 mainloop()；退出即进程结束，没有恢复流程。
 class MainApp(tk.Tk):
-    def __init__(self, db_path=None, view=None):
+    def __init__(self, db_path: str | None = None, view: str | None = None)-> None:
         super().__init__()
         if db_path is None:
             # 数据库锚定基础目录（开发=代码目录；打包=exe 目录）
@@ -92,10 +95,10 @@ class MainApp(tk.Tk):
         # 收藏夹模式（v2.7.0）：fav_ids=None 未开启；否则为当前收藏夹的
         # 项目 id 集合。纯视图筛选 —— 数据模型不知道它的存在，
         # 只是 _query_kwargs 给现有筛选接口多传一组 id。
-        self.fav_ids = None
-        self.fav_coll = None          # (collection_id, name)
+        self.fav_ids: set[int] | None = None
+        self.fav_coll: tuple | None = None   # (collection_id, name)
         # ---- 上半：通用日历（v3.2.0 仅表格模式不创建） ----
-        self.cal = None
+        self.cal: CalendarWidget | None = None
         if self.view != "table":
             self.cal = CalendarWidget(
                 self,
@@ -119,6 +122,7 @@ class MainApp(tk.Tk):
             cal_bar.pack(side="bottom", fill="x", padx=8, pady=8)
             tk.Button(cal_bar, text="新建项目",
                       command=self._new_project).pack(side="left", padx=4)
+            assert self.cal is not None
             self.cal.pack(fill="both", expand=True, padx=8, pady=8)
         elif self.cal is not None:
             self.cal.pack(fill="x", padx=8, pady=8)
@@ -128,10 +132,10 @@ class MainApp(tk.Tk):
             self._build_list()      # 列表区（cols/tree/滚动条/启动加载/通知）
         else:
             # 仅日历模式：无表格无按钮行，只需日期哨兵（日历开着过夜自动翻新）
-            self._last_seen_date = None
+            self._last_seen_date: "date | None" = None
             self.after(60 * 1000, self._date_watch_loop)
 
-    def _build_buttons(self):
+    def _build_buttons(self) -> None:
         # ---- 按钮行：先于列表打包，保证任何情况下底部按钮都在 ----
         btns = tk.Frame(self)
         btns.pack(fill="x", padx=8, pady=(0, 8))
@@ -182,8 +186,8 @@ class MainApp(tk.Tk):
         self.search_var = tk.StringVar()
         # 防抖：停手 300ms 后才过滤。输入法合成期间界面不动，
         # 避免 Tk+中文IME 的合成串被重绘打断（按"-"吐出旧文字的病根）
-        self._search_after = None
-        self._search_popup = None
+        self._search_after: str | None = None
+        self._search_popup: "SearchPopup | None" = None
         self.search_var.trace_add("write", self._search_changed)
         # 提示单独一行，放在按钮行下方（保留引用：收藏夹横幅要插在
         # 它前面，保证小窗口下横幅不被挤出可视区——v2.7.2 修复）
@@ -194,17 +198,17 @@ class MainApp(tk.Tk):
         self.hint_lbl.pack(fill="x", padx=12)
 
 
-    def _search_changed(self, *_a):
+    def _search_changed(self, *_a: object)-> None:
         if self._search_after is not None:
             self.after_cancel(self._search_after)
         self._search_after = self.after(300, self._do_search)
 
-    def _do_search(self):
+    def _do_search(self)-> None:
         self._search_after = None
         self.reload()
         self._update_search_btn()
 
-    def _open_search(self):
+    def _open_search(self)-> None:
         if self._search_popup is not None and \
                 self._search_popup.winfo_exists():
             self._search_popup.lift()
@@ -213,11 +217,11 @@ class MainApp(tk.Tk):
                                          self.search_var)
         self._update_search_btn()
 
-    def _update_search_btn(self):
+    def _update_search_btn(self)-> None:
         term = self.search_var.get().strip()
         self.search_btn.config(text=f"搜索:{term}" if term else "搜索")
 
-    def _build_list(self):
+    def _build_list(self) -> None:
         # ---- 下半：项目列表（最后打包，吃掉剩余全部空间） ----
         bottom = tk.Frame(self)
         bottom.pack(fill="both", expand=True, padx=8, pady=(0, 8))
@@ -226,7 +230,8 @@ class MainApp(tk.Tk):
         self.cols = tuple(n for n, _h in CFG.display_cols)
         self.heads = {n: h for n, h in CFG.display_cols}
         # Excel 式筛选状态：每列一个选中值集合，None = 该列不筛选
-        self.col_filters = {c: None for c in self.cols}
+        self.col_filters: dict[str, set[str] | None] = {
+            c: None for c in self.cols}
         # 表格区：纵横向滚动条，列宽固定不压缩
         area = tk.Frame(bottom)
         self.tree = ttk.Treeview(area, columns=self.cols, show="headings",
@@ -236,7 +241,7 @@ class MainApp(tk.Tk):
         # 选中项（_selected_id）
         for c in self.cols:
             self.tree.heading(c, text=self.heads[c],
-                              command=lambda cc=c: self._sort(cc))
+                              command=partial(self._sort, c))
             self.tree.column(c, width=110, minwidth=60, stretch=False)
         ysb = ttk.Scrollbar(area, orient="vertical",
                             command=self.tree.yview)
@@ -292,7 +297,7 @@ class MainApp(tk.Tk):
         self.reload()          # 启动即加载数据
 
         # Windows 通知：启动后推一次当天事项，之后每 30 分钟检查跨天
-        self._last_notify_date = None
+        self._last_notify_date: "date | None" = None
         # 日期哨兵（主程序自带，独立于通知）：每分钟检查今天是否变化，
         # 变了就翻新日历——开着过夜也能自动翻到新日期
         self._last_seen_date = None
@@ -301,31 +306,31 @@ class MainApp(tk.Tk):
         self.after(30 * 60 * 1000, self._notify_loop)
 
     # ---------- 通知 ----------
-    def _today_entries(self):
+    def _today_entries(self)-> Any:
         from datetime import date
         t = date.today()
         return [e for e in self.db.calendar_entries(t.year, t.month)
                 if e["date"] == t.isoformat()]
 
-    def _push(self, entries):
+    def _push(self, entries: Any)-> Any:
         import notifier
         if not entries:
             return notifier.notify("今日项目事项", ["今天没有项目时间节点"])
         title, lines = notifier.build_today_message(entries)
         return notifier.notify(title, lines)
 
-    def _notify_today(self):
+    def _notify_today(self)-> None:
         self._push(self._today_entries())
         from datetime import date
         self._last_notify_date = date.today()
 
-    def _notify_loop(self):
+    def _notify_loop(self)-> None:
         from datetime import date
         if date.today() != self._last_notify_date:
             self._notify_today()
         self.after(30 * 60 * 1000, self._notify_loop)
 
-    def _date_watch_loop(self):
+    def _date_watch_loop(self)-> None:
         from datetime import date
         today = date.today()
         if today != self._last_seen_date:
@@ -337,7 +342,7 @@ class MainApp(tk.Tk):
                 cal.refresh()
         self.after(60 * 1000, self._date_watch_loop)
 
-    def _notify_now(self):
+    def _notify_now(self)-> None:
         import notifier
         if not self._push(self._today_entries()):
             messagebox.showinfo(
@@ -348,12 +353,12 @@ class MainApp(tk.Tk):
 
     # ---------- 备份 ----------
     @staticmethod
-    def _safe_ident(s):
+    def _safe_ident(s: Any) -> Any:
         for ch in '<>:"/\\|?*':
             s = s.replace(ch, "_")
         return s.strip(" .") or "备份"
 
-    def _backup(self):
+    def _backup(self) -> None:
         # 备份纯逻辑在 workbench_ui.bench_core（v3.3.0，GUI/CLI 共用一份）
         try:
             from workbench_ui.bench_core import backup_database
@@ -366,7 +371,7 @@ class MainApp(tk.Tk):
             msg += f"\n\nfields.json 已一并备份：\n{json_target}"
         messagebox.showinfo("备份完成", msg, parent=self)
 
-    def _setup_fonts(self):
+    def _setup_fonts(self)-> None:
         from tkinter import font as tkfont
         size = CFG.font.get("default", 12)
         for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont",
@@ -380,17 +385,17 @@ class MainApp(tk.Tk):
                               "bold"))
 
     # ---------- 动作 ----------
-    def _new_project(self):
+    def _new_project(self)-> None:
         SnapshotEditor(self, self.db, on_saved=lambda pid: self.reload())
 
-    def _pick_template(self, title):
+    def _pick_template(self, title: Any)-> Any:
         tpls = [t for t in CFG.templates if t.get("kind") != "weekly"]
         if not tpls:
             return None
         picker = TemplatePicker(self, title, tpls)
         return picker.result
 
-    def _import(self):
+    def _import(self)-> None:
         tpl = self._pick_template("选择导入模板")
         if tpl is None:
             return
@@ -416,7 +421,7 @@ class MainApp(tk.Tk):
         messagebox.showinfo("导入完成", msg, parent=self)
         self.reload()
 
-    def _export(self):
+    def _export(self)-> None:
         tpl = self._pick_template("选择导出模板")
         if tpl is None:
             return
@@ -426,7 +431,7 @@ class MainApp(tk.Tk):
             return
         self._do_export(tpl, CFG.io_format("export_format"), directory)
 
-    def _io_cond_summary(self):
+    def _io_cond_summary(self)-> Any:
         parts = []
         for c, v in self.col_filters.items():
             if v is None:
@@ -441,7 +446,7 @@ class MainApp(tk.Tk):
             parts.append("含归档")
         return _bc._safe("_".join(parts)) if parts else "全量"
 
-    def _do_export(self, tpl, fmt, directory):
+    def _do_export(self, tpl: dict, fmt: str, directory: str)-> None:
         from exporter import export_csv, export_with_template
         rows = self._all_rows()          # 全量匹配，不受渲染截断影响
         try:
@@ -462,7 +467,7 @@ class MainApp(tk.Tk):
                             f"已按模板「{tpl['name']}」导出 {n} 行到：\n{path}",
                             parent=self)
 
-    def _selected_id(self):
+    def _selected_id(self)-> Any:
         sel = self.tree.selection()
         if not sel:
             return None
@@ -471,7 +476,7 @@ class MainApp(tk.Tk):
         return int(self.tree.item(sel[0])["values"][0])
 
     # ---------- 模式切换（v1.4.0 周报） ----------
-    def _toggle_mode(self):
+    def _toggle_mode(self)-> None:
         self.mode = "weekly" if self.mode == "followup" else "followup"
         self._rebuild_cols()
         self.col_filters = {c: None for c in self.cols}
@@ -486,7 +491,7 @@ class MainApp(tk.Tk):
         self._apply_mode()
         self.reload()
 
-    def _rebuild_cols(self):
+    def _rebuild_cols(self)-> None:
         if self.mode == "weekly":
             # 列与顺序由 JSON 的 weekly_sheet.columns 决定
             builtin = {"snapshot_at": "追加时间", "project": "项目",
@@ -494,18 +499,18 @@ class MainApp(tk.Tk):
             self.cols = tuple(c for c in CFG.weekly_cols)
             self.heads = {c: builtin.get(c, LABELS.get(c, c))
                           for c in self.cols}
-            self.widths = {}
+            self.widths: dict[str, int] = {}
         else:
             self.cols = tuple(n for n, _h in CFG.display_cols)
             self.heads = {n: h for n, h in CFG.display_cols}
         self.tree.configure(columns=self.cols)
         for c in self.cols:
             self.tree.heading(c, text=self.heads[c],
-                              command=lambda cc=c: self._sort(cc))
+                              command=partial(self._sort, c))
             self.tree.column(c, width=self.widths.get(c, 140),
                              minwidth=60, stretch=False)
 
-    def _apply_mode(self):
+    def _apply_mode(self)-> None:
         weekly = self.mode == "weekly"
         for b in (self.new_btn, self.import_btn, self.export_btn):
             b.config(state="disabled"
@@ -515,7 +520,7 @@ class MainApp(tk.Tk):
         # v2.7.2：周报模式下"加入/移出"禁用（批量增删索引属于跟进表
         # 模式操作，周报行是快照视角）
         if CFG.favorites_enabled:
-            st = "disabled" if weekly else "normal"
+            st: Any = "disabled" if weekly else "normal"
             self.fav_remove_btn.config(state=st)
             dlg = getattr(self, "_fav_dialog", None)
             if dlg is not None and dlg.winfo_exists():
@@ -525,7 +530,7 @@ class MainApp(tk.Tk):
         self.mode_btn.config(text="跟进表模式" if weekly else "周报模式")
 
     # ---------- 日历供给（按模式分流） ----------
-    def _cal_entries(self, year, month):
+    def _cal_entries(self, year: int, month: int)-> Any:
         if self.view == "calendar":
             # 仅日历模式（v3.2.0）没有表格筛选/搜索/收藏夹：日历恒
             # 显示全部时间节点；filtered 分支会牵扯不存在的筛选状态
@@ -565,12 +570,12 @@ class MainApp(tk.Tk):
         return self.db.calendar_entries(year, month)
 
     # ---------- 周报导出 ----------
-    def _export_weekly(self):
+    def _export_weekly(self)-> None:
         if self.mode != "weekly":
             return
         WeeklyReportDialog(self, on_ok=self._do_export_weekly)
 
-    def _do_export_weekly(self, d1, d2, p1, p2):
+    def _do_export_weekly(self, d1: str, d2: str, p1: str, p2: str)-> None:
         tpl = next((t for t in CFG.templates
                     if t.get("kind") == "weekly"), None)
         if tpl is None:
@@ -589,7 +594,16 @@ class MainApp(tk.Tk):
         self._do_export_weekly2(tpl, d1, d2, p1, p2,
                                 CFG.io_format("weekly_format"), directory)
 
-    def _do_export_weekly2(self, tpl, d1, d2, p1, p2, fmt, directory):
+    def _do_export_weekly2(
+            self,
+            tpl: dict,
+            d1: str,
+            d2: str,
+            p1: str,
+            p2: str,
+            fmt: str,
+            directory: str
+            )-> None:
         try:
             rows_f = self.db.snapshots_between(d1, d2)
             rows_p = self.db.weekly_plan(p1, p2, self.show_closed)
@@ -616,28 +630,28 @@ class MainApp(tk.Tk):
             "周报已导出",
             f"本周跟进 {nf} 条 / 下周计划 {np_} 条\n\n{path}", parent=self)
 
-    def _open_selected(self):
+    def _open_selected(self)-> None:
         pid = self._selected_id()
         if pid:
             self._open_project({"project_id": pid})
 
-    def _open_project(self, payload):
+    def _open_project(self, payload: Any)-> Any:
         return ProjectReader(self, self.db, payload["project_id"],
                              on_changed=self.reload)
 
-    def _open_day(self, date_str):
+    def _open_day(self, date_str: str)-> None:
         y, m = int(date_str[:4]), int(date_str[5:7])
         provider = lambda: [e for e in self._cal_entries(y, m)
                             if e["date"] == date_str]
         DayWindow(self, date_str, provider, self._open_project)
 
-    def _toggle_closed(self):
+    def _toggle_closed(self)-> None:
         self.show_closed = not self.show_closed
         self.closed_btn.config(text="隐藏已关闭" if self.show_closed
                                else "显示已关闭")
         self.reload()
 
-    def _sort(self, col):
+    def _sort(self, col: str)-> None:
         if self.sort_col == col:
             self.sort_reverse = not self.sort_reverse
         else:
@@ -645,7 +659,7 @@ class MainApp(tk.Tk):
         self._refresh_headings()
         self.reload()
 
-    def _refresh_headings(self):
+    def _refresh_headings(self)-> None:
         for c in self.cols:
             mark = ""
             if c == self.sort_col:
@@ -653,16 +667,16 @@ class MainApp(tk.Tk):
             if self.col_filters.get(c) is not None:
                 mark += " 🔽"
             self.tree.heading(c, text=self.heads[c] + mark,
-                              command=lambda cc=c: self._sort(cc))
+                              command=partial(self._sort, c))
 
-    def _filter_type(self, col):
+    def _filter_type(self, col: Any)-> Any:
         if col in CFG.col_filter_type:
             return CFG.col_filter_type[col]
         if col == "snapshot_at" or col in CFG.date_fields:
             return "range"
         return "list"
 
-    def _header_menu(self, ev):
+    def _header_menu(self, ev: tk.Event)-> None:
         if self.tree.identify_region(ev.x, ev.y) != "heading":
             return
         col_id = self.tree.identify_column(ev.x)      # "#3" 形式
@@ -671,7 +685,7 @@ class MainApp(tk.Tk):
         title = self.heads[col] + ("（收藏夹内）" if self.fav_ids is not None
                                    else "")
         if self._filter_type(col) == "range":
-            def apply_range(rng):
+            def apply_range(rng: Any)-> None:
                 self.col_filters[col] = rng   # (d1, d2) 或 None
                 self._refresh_headings()
                 self.reload()
@@ -690,7 +704,7 @@ class MainApp(tk.Tk):
         values = sorted({str(p[col] if p[col] is not None else "")
                          for p in pool})
 
-        def apply(selected):
+        def apply(selected: set[str]) -> None:
             # 空集 = 该列全不显示，不能当成"无筛选"
             self.col_filters[col] = selected if selected else set()
             self._refresh_headings()
@@ -699,12 +713,12 @@ class MainApp(tk.Tk):
         FilterPopup(self, title, values,
                     self.col_filters[col], apply)
 
-    def _clear_filters(self):
+    def _clear_filters(self)-> None:
         self.col_filters = {c: None for c in self.cols}
         self._refresh_headings()
         self.reload()
 
-    def _selected_ids(self):
+    def _selected_ids(self)-> Any:
         sel = self.tree.selection()
         if not sel:
             return []
@@ -726,7 +740,7 @@ class MainApp(tk.Tk):
         return out
 
     # ---------- 收藏夹模式（v2.7.0） ----------
-    def _open_favorites(self):
+    def _open_favorites(self)-> None:
         dlg = getattr(self, "_fav_dialog", None)
         if dlg is not None and dlg.winfo_exists():
             dlg.lift()
@@ -735,9 +749,9 @@ class MainApp(tk.Tk):
             self, self.db, on_enter=self._enter_favorites,
             on_changed=self._fav_changed)
 
-    def _fav_chrome(self):
-        st = "disabled" if (self.fav_coll is not None
-                            or self.mode == "weekly") else "normal"
+    def _fav_chrome(self)-> None:
+        st: Any = "disabled" if (self.fav_coll is not None
+                                or self.mode == "weekly") else "normal"
         self.import_btn.config(state=st)
         self.export_btn.config(state=st)
         if self.fav_coll is None:
@@ -751,7 +765,7 @@ class MainApp(tk.Tk):
         self.title(f"{self._base_title} —— "
                    f"[{CFG.favorites_label}：{name}]")
 
-    def _enter_favorites(self, coll_id, name):
+    def _enter_favorites(self, coll_id: Any, name: Any)-> None:
         ids = self.db.collection_projects(coll_id)
         if not ids:
             messagebox.showinfo(
@@ -773,14 +787,14 @@ class MainApp(tk.Tk):
         self._fav_chrome()
         self.reload()
 
-    def _exit_favorites(self):
+    def _exit_favorites(self)-> None:
         self.fav_ids = None
         self.fav_coll = None
         self.fav_banner.pack_forget()
         self._fav_chrome()
         self.reload()
 
-    def _fav_remove_selected(self):
+    def _fav_remove_selected(self)-> None:
         if self.fav_coll is None or self.mode == "weekly":
             return
         ids = self._selected_ids()
@@ -795,7 +809,7 @@ class MainApp(tk.Tk):
             self.db.collection_remove(cid, pid)
         self._fav_changed()
 
-    def _fav_changed(self):
+    def _fav_changed(self)-> None:
         if self.fav_coll is None:
             return
         cid, name = self.fav_coll
@@ -816,7 +830,7 @@ class MainApp(tk.Tk):
         self._fav_chrome()
         self.reload()
 
-    def _fav_hotkey(self, ev):
+    def _fav_hotkey(self, ev: tk.Event)-> None:
         keysym = getattr(ev, "keysym", "")
         if not keysym.isdigit():
             return
@@ -836,7 +850,7 @@ class MainApp(tk.Tk):
             self._enter_favorites(cid, name)
 
     # ---------- 数据 ----------
-    def _filtered_rows(self):
+    def _filtered_rows(self)-> Any:
         if self.mode == "weekly":
             rows = self._weekly_base_rows()
         else:                                  # 兼容兜底，正常不会走到
@@ -848,7 +862,7 @@ class MainApp(tk.Tk):
                 continue
             if isinstance(sel, tuple):        # 区间 (d1, d2)，空串=不限
                 d1, d2 = sel
-                def in_range(r, c=c, d1=d1, d2=d2):
+                def in_range(r: Any, c: Any = c, d1: Any = d1, d2: Any = d2) -> Any:
                     v = str(r[c])[:10]        # 只比日期部分
                     if not v:
                         return False
@@ -871,7 +885,7 @@ class MainApp(tk.Tk):
                 fields.append("project")
             if not fields:
                 fields = list(self.cols)
-            def hit(r, kw):
+            def hit(r: Any, kw: Any) -> Any:
                 return any(kw in str(r[f]).casefold() for f in fields)
             for kw in keywords:
                 k = kw.casefold()
@@ -879,7 +893,7 @@ class MainApp(tk.Tk):
         # 排序：数字列按数值，其余按文本
         #（周报模式的行可能没有排序列，如默认的 start_date，此时跳过）
         if self.sort_col and rows and self.sort_col in rows[0]:
-            def key(r):
+            def key(r: Any) -> Any:
                 v = r[self.sort_col]
                 try:
                     return (0, float(v))
@@ -888,7 +902,8 @@ class MainApp(tk.Tk):
             rows.sort(key=key, reverse=self.sort_reverse)
         return rows
 
-    def _weekly_base_rows(self):
+    def _weekly_base_rows(self)-> Any:
+        assert self.cal is not None
         base = self.cal.year * 12 + (self.cal.month - 1)
         sy, sm0 = divmod(base - 1, 12)        # 窗口起点 = 查看月-1 的1号
         ey, em0 = divmod(base + 2, 12)        # 窗口终点(不含) = 查看月+2 的1号
@@ -921,7 +936,7 @@ class MainApp(tk.Tk):
             rows = [r for r in rows if r["project_id"] in self.fav_ids]
         return rows
 
-    def _display(self, r, c):
+    def _display(self, r: Any, c: Any)-> Any:
         v = str(r[c])
         kws = [k.casefold() for k in self.search_var.get().split()]
         if kws and c in CFG.search_fields and \
@@ -929,18 +944,18 @@ class MainApp(tk.Tk):
             return "🔴 " + v
         return v
 
-    def reload(self):
+    def reload(self)-> None:
         if self.view != "calendar":       # 仅日历模式无表格（v3.2.0）
             self.render_offset = 0        # 任何数据变化回到第一页
             self._render_rows()
-        if getattr(self, "cal", None) is not None:
+        if self.cal is not None:
             self.cal.refresh()
 
-    def _query_kwargs(self, favorites=True):
-        filters = {c: s for c, s in self.col_filters.items()
-                   if s is not None}
+    def _query_kwargs(self, favorites: Any = True)-> Any:
+        filters: dict[str, Any] = {c: s for c, s in self.col_filters.items()
+                                  if s is not None}
         if favorites and self.fav_ids is not None:
-            filters["id"] = set(self.fav_ids)
+            filters["id"] = {int(x) for x in (self.fav_ids or ())}
         kws = self.search_var.get().split()
         sf = []
         if kws:
@@ -949,7 +964,7 @@ class MainApp(tk.Tk):
         return {"filters": filters, "keywords": kws,
                 "search_fields": sf}
 
-    def _page_rows(self):
+    def _page_rows(self)-> Any:
         if self.mode == "weekly":
             rows = self._filtered_rows()          # 周报：原有 SQL 窗口
             total = len(rows)
@@ -963,7 +978,7 @@ class MainApp(tk.Tk):
             offset=self.render_offset,      # 翻页式：恒定每页 render_limit 行
             limit=CFG.render_limit)
 
-    def _all_rows(self):
+    def _all_rows(self)-> Any:
         if self.mode == "weekly":
             return self._filtered_rows()
         rows, _ = self.db.query_projects(
@@ -972,7 +987,7 @@ class MainApp(tk.Tk):
             include_closed=self.show_closed)
         return rows
 
-    def _render_rows(self):
+    def _render_rows(self)-> None:
         rows, total = self._page_rows()
         self._fit_columns(rows)
         self.tree.delete(*self.tree.get_children())
@@ -990,7 +1005,7 @@ class MainApp(tk.Tk):
                              values=[self._display(r, c) for c in self.cols])
         self._update_limit_bar(len(rows), total)
 
-    def _update_limit_bar(self, shown, total):
+    def _update_limit_bar(self, shown: Any, total: Any)-> None:
         start = self.render_offset + (1 if shown else 0)
         end = self.render_offset + shown
         if total > shown or self.render_offset > 0:
@@ -1004,19 +1019,19 @@ class MainApp(tk.Tk):
         self.next_btn.config(
             state="normal" if end < total else "disabled")
 
-    def _load_more(self):
+    def _load_more(self)-> None:
         self.render_offset += CFG.render_limit
         self._render_rows()
 
-    def _load_prev(self):
+    def _load_prev(self)-> None:
         self.render_offset = max(0, self.render_offset - CFG.render_limit)
         self._render_rows()
 
     @staticmethod
-    def _est_px(text):
+    def _est_px(text: Any) -> Any:
         return sum(17 if ord(ch) > 127 else 9 for ch in str(text)) + 24
 
-    def _fit_columns(self, rows):
+    def _fit_columns(self, rows: Any)-> None:
         lo = CFG.col_ui.get("min_width", 70)
         hi = CFG.col_ui.get("max_width", 360)
         for c in self.cols:
@@ -1030,7 +1045,8 @@ class MainApp(tk.Tk):
                     if len(cell) > len(longest):
                         longest = cell
                 want = self._est_px(longest)
-            cur = self.tree.column(c)["width"]
+            col_cfg: dict = dict(self.tree.column(c) or {})
+            cur = col_cfg["width"]
             w = max(cur, lo, min(hi, want))          # 关键：与现宽取 max，只增不减
             self.tree.column(c, width=w, stretch=False)
 
@@ -1040,7 +1056,7 @@ class MainApp(tk.Tk):
 # 关掉弹框搜索条件保留（按钮上会显示当前关键词）；
 # 点"清空"恢复全部并关闭。
 class SearchPopup(tk.Toplevel):
-    def __init__(self, master, anchor_btn, var):
+    def __init__(self, master: Any, anchor_btn: Any, var: Any)-> None:
         super().__init__(master)
         self.var = var
         self.withdraw()                     # 先定位再显示，避免闪位置
@@ -1072,7 +1088,7 @@ class SearchPopup(tk.Toplevel):
         e.focus_set()
         self.bind("<Escape>", lambda e_: self.destroy())
 
-    def _clear(self):
+    def _clear(self)-> None:
         self.var.set("")
         self.destroy()
 
@@ -1082,7 +1098,7 @@ class SearchPopup(tk.Toplevel):
 # 默认：本周 = 本周一~本周日；下周 = 下周一~下周日。
 # on_ok(d1, d2, p1, p2) 由调用方执行导出。
 class WeeklyReportDialog(tk.Toplevel):
-    def __init__(self, master, on_ok):
+    def __init__(self, master: Any, on_ok: Any)-> None:
         super().__init__(master)
         self.on_ok = on_ok
         self.title("导出周报")
@@ -1124,7 +1140,7 @@ class WeeklyReportDialog(tk.Toplevel):
         self.grab_set()
         self.lift()
 
-    def _ok(self):
+    def _ok(self)-> None:
         for v in (self.d1, self.d2, self.p1, self.p2):
             s = v.get().strip()
             if len(s) != 10 or s[4] != "-" or s[7] != "-":
@@ -1140,7 +1156,7 @@ class WeeklyReportDialog(tk.Toplevel):
 #
 # result 为选中的模板或 None。
 class TemplatePicker(tk.Toplevel):
-    def __init__(self, master, title, templates):
+    def __init__(self, master: Any, title: Any, templates: Any)-> None:
         super().__init__(master)
         self.title(title)
         self.result = None
@@ -1153,7 +1169,7 @@ class TemplatePicker(tk.Toplevel):
             # 大按钮：整行可点，点即选中并继续
             tk.Button(frm, text=t["name"], anchor="w",
                       font=("", 14), padx=20, pady=14,
-                      command=lambda tt=t: self._pick(tt)).pack(
+                      command=partial(self._pick, t)).pack(
                 fill="x", pady=5)
         tk.Button(frm, text="取消", font=("", 11),
                   command=self.destroy).pack(pady=(12, 0))
@@ -1165,7 +1181,7 @@ class TemplatePicker(tk.Toplevel):
         self.lift()
         self.wait_window()
 
-    def _pick(self, template):
+    def _pick(self, template: Any)-> None:
         self.result = template
         self.destroy()
 
@@ -1174,7 +1190,7 @@ class TemplatePicker(tk.Toplevel):
 #
 # on_apply((d1, d2) 或 None)。d1/d2 为 YYYY-MM-DD；都空 = 清除筛选。
 class RangeFilterPopup(tk.Toplevel):
-    def __init__(self, master, col_name, current, on_apply):
+    def __init__(self, master: Any, col_name: Any, current: Any, on_apply: Any)-> None:
         super().__init__(master)
         self.on_apply = on_apply
         self.title(f"筛选 - {col_name}")
@@ -1210,11 +1226,11 @@ class RangeFilterPopup(tk.Toplevel):
         self.grab_set()
         self.lift()
 
-    def _clear(self):
+    def _clear(self)-> None:
         self.on_apply(None)
         self.destroy()
 
-    def _ok(self):
+    def _ok(self)-> None:
         from db import normalize_date
         a = self.v1.get().strip()
         b = self.v2.get().strip()
@@ -1227,7 +1243,7 @@ class RangeFilterPopup(tk.Toplevel):
                     w.destroy()
             err = tk.Label(self, text="日期无法识别，应为 YYYY-MM-DD",
                            fg="#C62828")
-            err._err = True
+            err._err = True   # type: ignore[attr-defined]
             err.pack()
             return
         self.on_apply((na, nb) if (na or nb) else None)
@@ -1236,7 +1252,14 @@ class RangeFilterPopup(tk.Toplevel):
 
 # Excel 式筛选弹窗：勾选该列要显示的值。
 class FilterPopup(tk.Toplevel):
-    def __init__(self, master, col_name, values, selected, on_apply):
+    def __init__(
+            self,
+            master: Any,
+            col_name: Any,
+            values: Any,
+            selected: Any,
+            on_apply: Any
+            )-> None:
         super().__init__(master)
         self.title(f"筛选 - {col_name}")
         self.on_apply = on_apply
@@ -1279,11 +1302,11 @@ class FilterPopup(tk.Toplevel):
                   command=self.destroy).pack(side="right")
         self.grab_set()
 
-    def _set_all(self, b):
+    def _set_all(self, b: Any)-> None:
         for v in self.vars.values():
             v.set(b)
 
-    def _ok(self):
+    def _ok(self)-> None:
         checked = {v for v, var in self.vars.items() if var.get()}
         self.on_apply(checked)
         self.destroy()
@@ -1305,7 +1328,7 @@ class FilterPopup(tk.Toplevel):
 # 恢复单选——多选仅为加入收藏夹服务；
 # - 任何增删操作后保持当前夹的选中态。
 class FavoritesDialog(tk.Toplevel):
-    def __init__(self, app, db, on_enter, on_changed):
+    def __init__(self, app: Any, db: Any, on_enter: Any, on_changed: Any)-> None:
         super().__init__(app)
         self.app = app
         self.db = db
@@ -1361,12 +1384,12 @@ class FavoritesDialog(tk.Toplevel):
         self._reload()
 
     # ---- 列表维护 ----
-    def _reload(self, keep_cid=None):
+    def _reload(self, keep_cid: Any = None)-> None:
         if keep_cid is None:
             sel = self.listbox.curselection()
             if sel:
                 keep_cid = self._rows[sel[0]][0]
-        self._rows = self.db.list_collections()
+        self._rows: list = self.db.list_collections()
         self.listbox.delete(0, "end")
         for _cid, name, n in self._rows:
             self.listbox.insert("end", f"{name}（{n} 个项目）")
@@ -1376,7 +1399,7 @@ class FavoritesDialog(tk.Toplevel):
                     self.listbox.selection_set(i)
                     break
 
-    def _pick(self, silent=False):
+    def _pick(self, silent: Any = False)-> Any:
         sel = self.listbox.curselection()
         if not sel:
             if not silent:
@@ -1385,12 +1408,12 @@ class FavoritesDialog(tk.Toplevel):
             return None
         return self._rows[sel[0]]
 
-    def _selected_cid(self):
+    def _selected_cid(self)-> Any:
         row = self._pick(silent=True)
         return row[0] if row else None
 
     # ---- 操作 ----
-    def _enter(self):
+    def _enter(self)-> None:
         row = self._pick()
         if row is None:
             return
@@ -1399,7 +1422,7 @@ class FavoritesDialog(tk.Toplevel):
         # 空夹会被弹框拒绝，模式状态不变。
         self.on_enter(cid, name)
 
-    def _new(self):
+    def _new(self)-> None:
         name = simpledialog.askstring(
             CFG.favorites_label, "新收藏夹名称：", parent=self)
         if name and name.strip():
@@ -1407,7 +1430,7 @@ class FavoritesDialog(tk.Toplevel):
             self._reload(keep_cid=cid)
             self.on_changed()
 
-    def _rename(self):
+    def _rename(self)-> None:
         row = self._pick()
         if row is None:
             return
@@ -1420,7 +1443,7 @@ class FavoritesDialog(tk.Toplevel):
             self._reload(keep_cid=cid)
             self.on_changed()      # 若重命名的是当前模式夹，主窗口标题同步
 
-    def _delete(self):
+    def _delete(self)-> None:
         row = self._pick()
         if row is None:
             return
@@ -1434,7 +1457,7 @@ class FavoritesDialog(tk.Toplevel):
         self._reload()
         self.on_changed()      # 删的若是当前模式夹，主窗口会退出模式
 
-    def _add_selected(self):
+    def _add_selected(self)-> None:
         cid = self._selected_cid()
         if cid is None:
             messagebox.showinfo(CFG.favorites_label, "请先选一个收藏夹",
@@ -1451,28 +1474,28 @@ class FavoritesDialog(tk.Toplevel):
         self._reload(keep_cid=cid)
         self.on_changed()
 
-    def _lift_me(self, event=None):
+    def _lift_me(self, event: tk.Event | None = None)-> None:
         if self.winfo_exists():
             self.lift()
 
-    def _hotkey(self, ev):
+    def _hotkey(self, ev: tk.Event)-> None:
         w = self.focus_get()
         if w is not None and w.winfo_class() in (
                 "Entry", "TEntry", "Text", "Spinbox", "TSpinbox"):
             return
         self.app._fav_hotkey(ev)
 
-    def _on_close(self):
+    def _on_close(self) -> None:
         # 恢复主表格单选（多选只是本面板打开期间的服务）
         self.app.tree.configure(selectmode=self._prev_selectmode)
         self.app.unbind("<Button-1>", self._lift_id)
         self.destroy()
 
 
-def _kind_labels():
+def _kind_labels() -> Any:
     return {k: l for k, _f, l, _c in CFG.calendar_dates}
 
-def _kind_colors():
+def _kind_colors() -> Any:
     return {k: c for k, _f, _l, c in CFG.calendar_dates}
 
 
@@ -1482,7 +1505,13 @@ def _kind_colors():
 # 从项目详情返回时重新调用 provider 刷新——刚完成的跟进会把项目
 # 移到别的日期，旧列表不能继续显示（v2.1.7 修复）。
 class DayWindow(tk.Toplevel):
-    def __init__(self, master, date_str, items_provider, on_open):
+    def __init__(
+            self,
+            master: Any,
+            date_str: Any,
+            items_provider: Any,
+            on_open: Any
+            )-> None:
         super().__init__(master)
         self.title(f"{date_str} 的时间节点")
         self.transient(master)      # 依附主窗口
@@ -1498,7 +1527,7 @@ class DayWindow(tk.Toplevel):
         self.grab_set()             # 强制前置，点不到别处
         self.lift()
 
-    def _load(self):
+    def _load(self)-> None:
         for w in self.items_frame.winfo_children():
             w.destroy()
         items = self.provider()
@@ -1509,10 +1538,10 @@ class DayWindow(tk.Toplevel):
         for e in items:
             tk.Button(self.items_frame, text=e["text"],
                       anchor="w", justify="left",
-                      command=lambda p=e: self._open(p)
+                      command=partial(self._open, e)
                       ).pack(fill="x", padx=12, pady=2)
 
-    def _open(self, payload):
+    def _open(self, payload: Any)-> None:
         self.withdraw()
         reader = self.on_open(payload)
         if reader is None:
@@ -1522,13 +1551,13 @@ class DayWindow(tk.Toplevel):
                     lambda e: self._refresh_back()
                     if e.widget is reader else None, add="+")
 
-    def _refresh_back(self):
+    def _refresh_back(self)-> None:
         self._load()                # 数据可能已变（跟进完成/项目移动）
         self.deiconify()
 
 
 # ---------- 命令行入口（v3.2.0） ----------
-def _resolve_view(cli_view):
+def _resolve_view(cli_view: Any) -> Any:
     if cli_view:
         return cli_view
     if CFG is not None:
@@ -1536,7 +1565,7 @@ def _resolve_view(cli_view):
     return "aggregate"
 
 
-def _print_cfg_summary(out):
+def _print_cfg_summary(out: Any)-> None:
     print("生效配置摘要：", file=out)
     print(f"  产品名: {CFG.product_name}", file=out)
     print(f"  数据库: {CFG.db_name}（fields.json 同目录）", file=out)
@@ -1550,7 +1579,7 @@ def _print_cfg_summary(out):
     print(f"  缺省视图: {CFG.default_view}", file=out)
 
 
-def _run_check_config(path=None, out=None):
+def _run_check_config(path: Any = None, out: Any = None) -> Any:
     import json as _json
     out = out or sys.stdout
     if path is None:
@@ -1588,12 +1617,12 @@ def _run_check_config(path=None, out=None):
     return 0
 
 
-def _show_icon_splash(ms=3000):
+def _show_icon_splash(ms: Any = 3000)-> None:
     from show_icon import gui_splash
     gui_splash(ms=ms)
 
 
-def main(argv=None):
+def main(argv: Any = None)-> None:
     import argparse
     parser = argparse.ArgumentParser(
         prog="main.py",

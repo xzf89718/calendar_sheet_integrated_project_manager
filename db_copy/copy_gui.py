@@ -13,6 +13,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 import tkinter as tk
+from typing import Any
 from typing import Any, Callable
 from tkinter import ttk, filedialog, messagebox
 
@@ -22,8 +23,9 @@ import gui_fonts                 # noqa: E402                        # noqa: E40
 import db_copy.copy_core as core              # noqa: E402
 
 
-def _build_cols() -> list[tuple[str, str]]:
-    cols = [("id", "ID", 60), ("title", "项目", 260)]
+def _build_cols() -> list[tuple[str, str, int]]:
+    cols: list[tuple[str, str, int]] = [("id", "ID", 60),
+                                        ("title", "项目", 260)]
     for name, head in CFG.display_cols:
         if name in ("id", "title"):
             continue
@@ -37,7 +39,7 @@ def _build_cols() -> list[tuple[str, str]]:
 COLS = _build_cols()
 
 
-def rowdict(r: "object") -> dict:
+def rowdict(r: Any) -> dict:
     d = {c: ("" if r[c] is None else str(r[c])) for c, _h, _w in COLS}
     d["id"] = r["id"]
     d["snaps"] = r["snap_count"]
@@ -82,14 +84,14 @@ class FilterPopup(tk.Toplevel):
 
     def _ok(self) -> None:
         checked = {v for v, var in self.vars.items() if var.get()}
-        self.on_apply(checked if checked else set())   # 空集=全不显示
+        self.on_apply(sorted(checked) if checked else [])   # 空集=全不显示
         self.destroy()
 
 
 # 日期区间筛选（工具内表格用）：从 ~ 到，留空=不限。
 class RangePopup(tk.Toplevel):
     def __init__(self, master: tk.Toplevel, col_name: str, current: str,
-                 on_apply: "Callable[[str], None]") -> None:
+                 on_apply: "Callable[[object], None]") -> None:
         super().__init__(master)
         self.on_apply = on_apply
         self.title(f"筛选 - {col_name}")
@@ -119,7 +121,7 @@ class RangePopup(tk.Toplevel):
         self.transient(master)
 
     def _clear(self) -> None:
-        self.on_apply(None)
+        self.on_apply("")
         self.destroy()
 
     def _ok(self) -> None:
@@ -135,8 +137,9 @@ class RangePopup(tk.Toplevel):
 class SidePanel(tk.LabelFrame):
     def __init__(self, master: tk.Toplevel, title: str) -> None:
         super().__init__(master, text=title, padx=6, pady=6)
-        self.rows_all = []
-        self.filters = {c: None for c, _h, _w in COLS}
+        self.rows_all: list = []
+        self.filters: dict[str, object] = {
+            c: None for c, _h, _w in COLS}
         self.sort_col = None
         self.sort_rev = False
         srow = tk.Frame(self)
@@ -179,7 +182,8 @@ class SidePanel(tk.LabelFrame):
     def load(self, db: Database) -> None:
         self.rows_all = [rowdict(r) for r in core.list_projects(db)]
         self.sort_col = None
-        self.filters = {c: None for c, _h, _w in COLS}
+        self.filters: dict[str, object] = {
+            c: None for c, _h, _w in COLS}
         self.offset = 0
         self.refill()
 
@@ -286,7 +290,8 @@ class SidePanel(tk.LabelFrame):
                     self.filters[col], apply)
 
     def clear_filters(self) -> None:
-        self.filters = {c: None for c, _h, _w in COLS}
+        self.filters: dict[str, object] = {
+            c: None for c, _h, _w in COLS}
         self.search_var.set("")
         self.offset = 0
         self._refresh_headings()
