@@ -24,7 +24,7 @@ import db_split.split_core as core            # noqa: E402
 # 成员分组：源库选择、拆分列与文件名配方、预览、执行。
 # 用法：python -m db_split gui 启动；拆分逻辑全在 split_core.py。
 class SplitApp(tk.Tk):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         gui_fonts.apply(self, "db_split")
         self.title("按键分拆器 v1.0.0")
@@ -32,8 +32,8 @@ class SplitApp(tk.Tk):
         self.db = None
         self._build()
 
-    def _build(self):
-        pad = {"padx": 10, "pady": 6}
+    def _build(self) -> None:
+        pad: dict = {"padx": 10, "pady": 6}
         frm = tk.Frame(self, padx=6, pady=6)
         frm.pack(fill="both", expand=True)
         r0 = tk.Frame(frm); r0.pack(fill="x", **pad)
@@ -72,19 +72,19 @@ class SplitApp(tk.Tk):
                                     "｜目标已存在则拒绝", fg="#666666")
         self.stat.pack(side="left", padx=8)
 
-    def _pick_src(self):
+    def _pick_src(self) -> None:
         p = filedialog.askopenfilename(
             parent=self,
             filetypes=[("SQLite 数据库", "*.db"), ("所有", "*.*")])
         if p:
             self.src_var.set(p)
 
-    def _pick_dir(self):
+    def _pick_dir(self) -> None:
         d = filedialog.askdirectory(parent=self)
         if d:
             self.dir_var.set(d)
 
-    def _load(self):
+    def _load(self) -> None:
         p = self.src_var.get().strip()
         if not p or not os.path.exists(p):
             messagebox.showwarning("提示", "请选择源库", parent=self)
@@ -100,12 +100,12 @@ class SplitApp(tk.Tk):
             self.key_box.current(0)
         self.stat.config(text="源库已加载，选键列后点「预览」")
 
-    def _key_field(self):
+    def _key_field(self) -> str:
         label = self.key_var.get()
         return next((c for c, _h in CFG.display_cols
                      if c != "id" and CFG.labels.get(c, c) == label), None)
 
-    def _preview(self):
+    def _preview(self) -> None:
         if self.db is None or self._key_field() is None:
             return
         from datetime import datetime
@@ -118,7 +118,7 @@ class SplitApp(tk.Tk):
             self.preview_box.insert("end", f"{fname}：{n} 个项目")
         self.stat.config(text=f"将生成 {len(counts)} 个文件（时间以执行时为准）")
 
-    def _run(self):
+    def _run(self) -> None:
         if self.db is None:
             return
         field = self._key_field()
@@ -156,7 +156,7 @@ class SplitApp(tk.Tk):
         messagebox.showinfo("完成", msg, parent=self)
 
 
-def run_gui():
+def run_gui() -> int:
     SplitApp().mainloop()
     return 0
 

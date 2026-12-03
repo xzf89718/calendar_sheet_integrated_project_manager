@@ -33,7 +33,7 @@ class CliError(Exception):
     pass
 
 
-def _load(path):
+def _load(path: str) -> tuple[list[str], list, int]:
     if not path.lower().endswith(".xlsx"):
         raise CliError("只支持 .xlsx 文件")
     if not os.path.exists(path):
@@ -47,25 +47,25 @@ def _load(path):
         raise CliError(f"读取失败：{e}")
     if not headers:
         raise CliError("文件没有数据行")
-    prefer = weekly_note_label(CFG.templates)
+    prefer = weekly_note_label(CFG.templates) or ""
     note_idx = find_note_idx(headers, prefer)
     return headers, rows, note_idx
 
 
-def _note_idx_or_die(note_idx, headers):
+def _note_idx_or_die(note_idx: int | None, headers: list[str]) -> str:
     if note_idx is None:
         raise CliError("找不到「跟进记录」列（表头需含'跟进'或匹配"
                        "周报模板标签）")
     return headers[note_idx]
 
 
-def _fmt_cell(v, width=28):
+def _fmt_cell(v: object, width: int = 28) -> str:
     s = "" if v is None else str(v)
     s = s.replace("\n", " ").replace("\r", " ")
     return s[:width]
 
 
-def cmd_preview(args):
+def cmd_preview(args: argparse.Namespace) -> int:
     from show_icon import tty_if_wanted
     tty_if_wanted(args.show_icon, args.no_show_icon)
     headers, rows, note_idx = _load(args.file)
@@ -85,7 +85,7 @@ def cmd_preview(args):
     return 0
 
 
-def cmd_clean(args):
+def cmd_clean(args: argparse.Namespace) -> int:
     from show_icon import tty_if_wanted
     tty_if_wanted(args.show_icon, args.no_show_icon)
     headers, rows, note_idx = _load(args.file)
@@ -117,7 +117,7 @@ def cmd_clean(args):
     return 0
 
 
-def cmd_gui(args):
+def cmd_gui(args: argparse.Namespace) -> int:
     from show_icon import splash_if_wanted
     splash_if_wanted(args.show_icon, args.no_show_icon)
     from .clean_gui import CleanApp
@@ -125,7 +125,7 @@ def cmd_gui(args):
     return 0
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="weekreport_clean",
         description="周报清洗：同一天匹配，去掉非真实当日跟进的行")

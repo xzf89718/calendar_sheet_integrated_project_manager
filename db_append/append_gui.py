@@ -23,15 +23,15 @@ import db_append.append_core as core          # noqa: E402
 # 成员分组：文件选择、预览、执行与结果列表。
 # 用法：python -m db_append gui 启动；逻辑全在 append_core.py。
 class AppendApp(tk.Tk):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         gui_fonts.apply(self, "db_append")
         self.title("多库追加器 v1.0.0")
         gui_fonts.apply_window(self, "db_append", 1020, 740)
         self._build()
 
-    def _build(self):
-        pad = {"padx": 8, "pady": 4}
+    def _build(self) -> None:
+        pad: dict = {"padx": 8, "pady": 4}
         # 目标库
         top = tk.Frame(self)
         top.pack(fill="x", **pad)
@@ -68,20 +68,20 @@ class AppendApp(tk.Tk):
         self.log.pack(fill="both", expand=True, **pad)
 
     # ---------- 工具 ----------
-    def _say(self, s):
+    def _say(self, s: str) -> None:
         self.log.configure(state="normal")
         self.log.insert("end", s + "\n")
         self.log.see("end")
         self.log.configure(state="disabled")
 
-    def _pick(self, var):
+    def _pick(self, var: str) -> None:
         p = filedialog.askopenfilename(
             parent=self,
             filetypes=[("SQLite 数据库", "*.db"), ("所有", "*.*")])
         if p:
             var.set(p)
 
-    def _add_src(self):
+    def _add_src(self) -> None:
         ps = filedialog.askopenfilenames(
             parent=self,
             filetypes=[("SQLite 数据库", "*.db"), ("所有", "*.*")])
@@ -89,11 +89,11 @@ class AppendApp(tk.Tk):
             if p and p not in self.src_list.get(0, "end"):
                 self.src_list.insert("end", p)
 
-    def _remove_src(self):
+    def _remove_src(self) -> None:
         for i in reversed(self.src_list.curselection()):
             self.src_list.delete(i)
 
-    def _open_dbs(self):
+    def _open_dbs(self) -> None:
         pt = self.path_t.get().strip()
         srcs = list(self.src_list.get(0, "end"))
         if not pt:
@@ -122,7 +122,7 @@ class AppendApp(tk.Tk):
             messagebox.showerror("打开失败", str(e), parent=self)
             return None
 
-    def _preview(self):
+    def _preview(self) -> None:
         opened = self._open_dbs()
         if not opened:
             return
@@ -139,7 +139,7 @@ class AppendApp(tk.Tk):
             d.close()
         t.close()
 
-    def _append(self):
+    def _append(self) -> None:
         opened = self._open_dbs()
         if not opened:
             return
@@ -172,7 +172,7 @@ class AppendApp(tk.Tk):
         t.close()
 
 
-def run_gui():
+def run_gui() -> int:
     AppendApp().mainloop()
     return 0
 
