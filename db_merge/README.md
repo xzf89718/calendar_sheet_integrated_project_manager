@@ -1,21 +1,22 @@
-# db_merge —— 跨库合并（target 权威，source 被覆盖）
+# db_merge —— 跨库合并（三方合并：快进 / 合并快照 / 回写同步）
 
 > **合并规则（务必先读）**
 >
-> 1. `target` 是权威方：`source` 的最新快照若更新，会先写入 `target` 一条；
-> 2. 随后 `target` 的**整段历史覆盖** `source` —— source 独有的历史会被丢弃；
-> 3. `source` 里的删除会被**撤销**（target 还存活的项目会复活）；
-> 4. 删除相关动作一律列为**冲突**，必须逐条审批；
-> 5. 执行前自动备份两边：`<库>.backup_YYYYMMDD_HHMMSS.db`。
->
-> **forking 可以合并，但会丢失历史，谨慎使用。**
+> 1. 先按快照的父子关系判断：一边落后就**快进**，不产生合并快照；
+> 2. 两边都改过（分叉）就生成**合并快照**，它有两个父：
+>    第一父 = `target` 原 HEAD，第二父 = `source` 原 HEAD；
+> 3. 随后两个库**同步成一致**（`target` 的历史回写进 `source`）；
+> 4. **历史不会丢**：`source` 独有的进展作为合并快照的第二父保留下来；
+> 5. **删除一律算冲突**，必须逐条裁决（数据安全第一）；
+> 6. 字段冲突**逐字段**裁决：取 target / 取 source / 手工填第三值；
+> 7. 执行前自动备份两个库：`<库>.backup_YYYYMMDD_HHMMSS.db`。
 
 ## 三个阶段
 
 ```
 ① plan    只读：比对两个库 -> 生成 <target>.merge_plan_<时间>.json + 同名 .md
-② review  人看 .md / 终端；人或机器改 approve 字段（或 approve 命令）
-③ apply   校验状态指纹与动作指纹 -> 备份两边 -> 按审批执行 -> 写 .result.json
+② review  人看 .md / 终端；人或机器写裁决（approve / --take-* / --set）
+③ apply   校验状态指纹与动作指纹 -> 备份两边 -> 快进/合并/同步 -> 写 .result.json
 ```
 
 **plan 绝不写库**——你只有看过计划才可能 apply。
@@ -27,11 +28,14 @@
 python -m db_merge plan --target A.db --source B.db
 #    -> A.db.merge_plan_20261203_173000.json / .md
 
-# ② 看与批
+# ② 看与裁决（可组合使用）
 python -m db_merge review A.db.merge_plan_20261203_173000.json
-python -m db_merge approve A.db.merge_plan_...json --all
-python -m db_merge approve A.db.merge_plan_...json --skip A03,A05
-python -m db_merge approve A.db.merge_plan_...json --only A01,A02
+python -m db_merge approve A.db.merge_plan_...json --all              # 同意所有删除冲突
+python -m db_merge approve A.db.merge_plan_...json --skip A03,A05      # 跳过
+python -m db_merge approve A.db.merge_plan_...json --only A01,A02      # 同意
+python -m db_merge approve A.db.merge_plan_...json --take-target A05   # 字段冲突取 target
+python -m db_merge approve A.db.merge_plan_...json --take-source A06   # 取 source
+python -m db_merge approve A.db.merge_plan_...json --set A07=135       # 手填第三值
 
 # ③ 执行
 python -m db_merge apply A.db.merge_plan_20261203_173000.json
@@ -40,6 +44,10 @@ python -m db_merge apply A.db.merge_plan_20261203_173000.json
 # 图形界面
 python -m db_merge gui [--target A.db]
 ```
+
+`--all` **只同意删除/不相干这类冲突，不替人决定字段值**——字段冲突必须逐条
+`--take-*` 或 `--set`。`--set` 的值按字段类型转换（`135` 落到 float 字段就是
+`135.0`），不合法当场报错。
 
 退出码：`0` 成功 / `1` 业务错误（原因进 stderr）/ `2` 参数错误。
 
@@ -51,36 +59,43 @@ JSON 给机器，同名 `.md` 给人。要点：
 |---|---|
 | `summary` | 大白话摘要（丢弃多少条、多少条删除冲突），先看这个 |
 | `preconditions` | 两个库的状态指纹；apply 前重算，不一致就拒绝（防止按过期计划动手） |
-| `actions` | 动作清单；每条的 `approve` 就是审批位：`null` 未审 / `true` 同意 / `false` 跳过 |
+| `actions` | 动作清单；`auto` 为真的直接执行，其余靠 `approve`（`null`/`true`/`false`）或字段冲突的 `resolution` 裁决 |
 | `actions_fp` | 动作内容指纹（不含审批状态，所以审批不会让它失效） |
 
-三种审批方式等价（都写同一份 JSON）：改字段、`approve` 命令、GUI 勾选。
+三种裁决方式等价（都写同一份 JSON）：改字段、`approve` 命令、GUI 勾选和下拉。
 
 ## 动作类型
 
 | 类型 | 含义 | 默认 |
 |---|---|---|
-| `import_project` | source 独有的项目并入 target（整段历史） | 需审批 |
-| `append_latest_snapshot` | source 有更新的快照 → 先追加到 target 一条 | 需审批 |
-| `overwrite_source_history` | 用 target 的历史覆盖 source（会丢弃 source 独有的中间快照） | 需审批 |
-| `import_to_source` | target 独有的项目补进 source | 需审批 |
-| `deletion_conflict` | 一侧删除、另一侧存活。`target_deleted` = 批准则删掉 source 里该项目；`source_deleted` = 批准则覆盖（撤销删除，连回收站里的副本一起清掉），不批准则跳过 | **必须人工裁决** |
+| `import_project` | source 独有的项目并入 target（整段历史） | 自动 |
+| `import_to_source` | target 独有的项目补进 source | 自动 |
+| `fast_forward_source` | target 领先，source 快进（不产生合并快照） | 自动 |
+| `fast_forward_target` | source 领先，target 快进 | 自动 |
+| `merge_project` | 两边都改过：生成两个父的合并快照，再回写同步 source | 自动（字段冲突另算） |
+| `field_conflict` | 某个字段两边改得不一样，逐字段裁决 | **必须裁决** |
+| `deletion_conflict` | 一侧删除、另一侧存活。`target_deleted` = 同意则删掉 source 那份；`source_deleted` = 同意则用 target 历史复活（清墓碑 + 清回收站副本） | **必须裁决** |
+| `unrelated_project` | 同一个项目 id 却是两棵不相干的树（理论上不该出现）；同意则字段以 target 为准，source 历史留作第二父 | **必须裁决** |
 
-> `source_deleted` 批准的语义是"复活"：清墓碑 → 清回收站里的副本（开着回收站时
-> 删除是"搬进回收站"，不清会同时活在主表与回收站）→ 用 target 的历史重写该项目。
-> v5.5.0 这里只有说明没有实现，批准是空操作，v5.7.0 补上并加了回归测试。
+> `field_conflict` 带 `base` / `target` / `source` 三列值与 `resolution`：
+> `null` 未裁决 / `"target"` / `"source"` / 手填字面值；`of` 指向它所属的
+> `merge_project`。裁决结果**不参与动作指纹**——裁决不让计划失效，改内容才该。
 
 ## 安全设计
 
 - `plan` 只读，不改任何库；
 - `apply` 前校验：动作指纹没被改、两个库状态没变、没有未审动作；
 - 执行前 **强制备份** target 与 source（备份失败即中止）；
-- 所有动作默认 `approve: null`，必须逐条或 `--all` 明确批准；
+- **自动动作不需要裁决**：快进、干净三方合并、并入独有项目直接执行；
+- **冲突必须逐条裁决**：删除一律算冲突（数据安全第一），字段冲突逐字段取值；
+  还有未裁决的动作时 `apply` 直接拒绝；
 - 两边 `fields.json` 的**数据定义段**（`fields` 的 name + type 集合）必须一致，否则直接拒绝；
   `ui` / `io` / `templates` / `split` 等使用相关段不一致不影响合并。
 
 ## 与其它模块的关系
 
 - 主键 UUID 与快照内容寻址（v5.2.0）是合并的地基：同一条跟进跨库是同一个 ID；
+- 快照父指针（v5.7.0 的 `parent_id` + v5.8.0 的 `snapshot_parents`）让"共同祖先"
+  可算：这就是"快进 vs 分叉"判定与合并快照两个父的地基；
 - 删除墓碑（v5.4.0 的 `deletions` 表）让"删了"能和"没有"区分开；
 - 本模块只读写库文件和计划文件，不联网。
