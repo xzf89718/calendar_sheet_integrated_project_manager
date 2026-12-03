@@ -50,9 +50,11 @@ def test_roundtrip_dates_survive(seeded, tmp_path):
     db2 = db_mod.Database(str(db2_path))
     try:
         import_file(db2, str(path))
-        rows2, _ = db2.query_projects(include_closed=True, sort="id")
-        assert [r["start_date"] for r in rows2] == \
-               [r["start_date"] for r in sorted(rows, key=lambda r: r["id"])]
+        # v5.2.0：id 是 uuid，"按 id 排序"没有意义；比对日期多重集合
+        got = sorted(r["start_date"] for r in
+                     db2.query_projects(include_closed=True)[0])
+        want = sorted(r["start_date"] for r in rows)
+        assert got == want
     finally:
         db2.close()
 
