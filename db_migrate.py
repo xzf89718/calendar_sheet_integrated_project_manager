@@ -317,6 +317,11 @@ def migrate(conn: sqlite3.Connection, db_path: str,
             f"{CURRENT_VERSION} 更新；请升级程序再打开。")
     if not _table_exists(conn, "projects"):
         return []                      # 空库：由 db.py 建表后 mark_current
+    if version == 0 and not _is_legacy(conn):
+        # v5.3.0：.dump 恢复/手工建的"当前结构"库会丢掉 user_version。
+        # 结构特征已是 uuid 主键 -> 直接盖章，不跑迁移（不会误伤数据）
+        mark_current(conn)
+        return []
     todo = _pending(conn, version)
     if not todo:
         mark_current(conn)             # 已是当前结构：幂等盖章

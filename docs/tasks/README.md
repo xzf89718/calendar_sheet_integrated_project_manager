@@ -10,6 +10,7 @@
 | 文件 | 覆盖范围 |
 |------|----------|
 | [task_data_model.md](task_data_model.md) | 表结构、快照语义、零值 / 空串 / None 红线、回收站、库路径锚定 |
+| [task_db_migrations.md](task_db_migrations.md) | 库结构版本账本、加迁移步骤的规矩、golden 库 |
 | [task_fields_config.md](task_fields_config.md) | `fields.json` 结构、`CFG` 派生视图、import 时冻结绑定、配置校验 |
 | [task_cli.md](task_cli.md) | 九个子命令集、参数约定、退出码、字段名、图标开关 |
 | [task_testing.md](task_testing.md) | 测试分层、`conftest` 打桩、GUI 用例规矩、双平台、已知失败 |
