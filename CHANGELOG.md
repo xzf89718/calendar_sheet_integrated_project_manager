@@ -2,6 +2,16 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.1.2**（2026-12-03，阶段一 3.6：timeline 命名口径统一）
+  - 仓库里已没有甘特图代码（timeline 就是本项目自己的模块），残留的只是
+    三处"不叫甘特图"的否定式说明。按"模块就叫 timeline"统一成正面的
+    模块定义，同时保留原来的语义边界：画离散时间点 + 类别，不画持续
+    时间条 / 完成百分比 / 依赖关系，不做进度评估
+  - `db_analysis/algo_timeline.py` 文件头、`db_analysis/README.md` 的
+    timeline 一节、`db_analysis/__main__.py` 的 `--help` 文案三处改写
+  - 验收：`grep -rniI "gantt\|甘特"`（排除 CHANGELOG 历史条目）零命中
+  - 312 测试通过 / 2 skipped，mypy 全绿（代码零逻辑改动）
+
 - **v5.1.1**（2026-12-03，阶段一 3.4：README 双远程描述对齐实际）
   - README 原来把 Gitee 与 GitHub 写成并列关系（"Gitee 或 GitHub"），实际是
     **主库 + 镜像**：Gitee 收 PR/issue，GitHub 只同步 `main` 与 tag

@@ -51,7 +51,7 @@ from . import algo_chi2                     # noqa: E402
 # 算法表：子命令名 → (内核函数, 一句话说明)。GUI 预留数据源。
 ALGOS = {
     "pie": (algo_pie.cmd_pies, "选定字段取值分布饼图 + 计数（可多字段）"),
-    "timeline": (None, "项目分类时间点可视化（HTML 整页，非甘特图；"
+    "timeline": (None, "项目分类时间点可视化（HTML 整页，离散时间点 + 类别；"
                  "v3.8.13 起只出 HTML）"),
     "chi2": (algo_chi2.cmd_chi2, "两分类变量卡方列联表独立性检验"
              "（HTML 整页；v3.17.0）"),
