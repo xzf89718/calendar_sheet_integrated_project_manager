@@ -2,6 +2,24 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.8.0**（2026-12-03，三方合并 S1：`snapshot_parents` 全量父指针表）
+  - 按方案 [docs/merge-3way-plan.md](docs/merge-3way-plan.md) 的 S1 落地：合并快照
+    需要两个父（第一父 = target 原 HEAD，第二父 = source 原 HEAD），单列装不下
+  - 新增 `snapshot_parents(snapshot_id, parent_id, seq)`，主键 `(snapshot_id, seq)`；
+    **`seq=0` 与 `snapshots.parent_id` 同值（冗余）**，所以链遍历继续读 `parent_id`
+    列，`snapshot_ancestors()` 一行没改
+  - 读接口 `db.parents_of(sid)`（按 seq 排，根为空列表）
+  - 写入：所有单父路径（新建 / 跟进 / 复制 / 追加 / 回收站恢复 / 跨库合并）统一走
+    `db.record_parents()`；删快照前走 `db.forget_parents()` 清索引（回收站里的快照
+    不留索引，恢复时按 `recycled_snapshots.parent_id` 重建）
+  - 迁移 **v4**：建表 + 把现有 `parent_id` 抄成 `seq=0`；`.dump` 丢版本号的库现在
+    要同时看 `parent_id` 与 `snapshot_parents` 在不在，缺哪个从哪一版起跑
+  - golden 夹具加 `db_v3.db`（v5.7.0 结构：有 `parent_id`、无该表），参数化升级用例
+    自动带上
+  - 新增 5 个测试：表与 `parent_id` 同值、回收+恢复后重建、物理删除不留孤儿、
+    复制/追加都记父、迁移 v4 回填
+  - mypy 全绿
+
 - **v5.7.0**（2026-12-03，快照父指针 parent_id）
   - 用户定：每条快照（首条除外）记下它的父快照，为后续的合并历史、跨库
     时间线、两版 diff、分叉可视化留地基

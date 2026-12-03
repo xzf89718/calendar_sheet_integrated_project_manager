@@ -1,6 +1,6 @@
 # 任务：库结构迁移（版本账本）
 
-> 最后核对：2026-12-03（v5.7.0）
+> 最后核对：2026-12-03（v5.8.0）
 > 验证方式：`uv run python -m pytest tests/test_db_migrate.py -q`（期望全绿）+ 本文表格与
 >   `db_migrate.MIGRATIONS` 的守门测试
 > 用途：动数据库结构、加迁移步骤时必读。改字段配置（加字段）不用走这里，见
@@ -14,6 +14,7 @@
 | 1 | 2026-12-03 | 整数主键 → uuid 内容寻址（项目随机、快照 sha256 前 32 位） | v5.3.0 |
 | 2 | 2026-12-03 | 新增删除墓碑表 `deletions`，并回填回收站里的历史删除 | v5.4.0 |
 | 3 | 2026-12-03 | 快照加 `parent_id` 父指针（首条为 NULL），按 (snapshot_at, rowid) 回填历史链 | v5.7.0 |
+| 4 | 2026-12-03 | 新增 `snapshot_parents(snapshot_id, parent_id, seq)` 全量父指针表，`seq=0` 回填自 `parent_id` | v5.8.0 |
 
 > 加新步骤时必须同时改这张表和 `db_migrate.MIGRATIONS`，守门测试会双向对账。
 
