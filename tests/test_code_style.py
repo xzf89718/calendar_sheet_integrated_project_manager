@@ -67,3 +67,25 @@ def test_no_lint_suppressions_in_source():
                 bad.append(f"{path.relative_to(PROJECT_ROOT)}:{tok.start[0]}")
     assert bad == [], "仓库里不应有 # noqa（项目无 lint 工具）：" + \
         "；".join(bad)
+
+
+def test_agents_framework_lists_all_subpackages():
+    """AGENTS ③ 的子包清单必须与真实目录一一对应（加子包要一起改文档）。
+
+    判定"子包"的标准：根目录下同时有 `__init__.py` 与 `__main__.py` 的目录
+    ——这正是 AGENTS ③ 约定的 `<name>/{__init__.py, *_core.py, __main__.py, README.md}`
+    形态。
+    """
+    agents = (PROJECT_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    section = agents.split("## ③ 项目框架")[1].split("## ④")[0]
+    real = sorted(
+        p.name for p in PROJECT_ROOT.iterdir()
+        if p.is_dir() and (p / "__init__.py").exists()
+        and (p / "__main__.py").exists()
+        and p.name not in SKIP_TOP)
+    assert real, "应该至少有一个子包"
+    missing = [n for n in real if f"`{n}`" not in section]
+    stale = [n for n in ("workbench_ui", "db_merge", "config_human")
+             if f"`{n}`" in section and n not in real]
+    assert missing == [], "AGENTS ③ 的子包清单漏了：" + "、".join(missing)
+    assert stale == [], "AGENTS ③ 列了不存在的子包：" + "、".join(stale)

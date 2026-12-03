@@ -59,26 +59,48 @@
 日历类别、模板、界面尺寸）全部由根目录 `fields.json` 驱动——换一份 JSON
 就是另一个产品（`example/` 里有求职、实验两个形态）。
 
-**数据怎么流**：`fields.json` → `config.CFG`（import 时派生的只读视图）→
-`db.Database`（单文件 SQLite，按配置自动补列）→ GUI（`main.py` 等）与 CLI
-（`workbench_ui`、各 `db_*` 子包）读写 → 导出 / 周报 / 只读分析。
+**数据怎么流**：`fields.json` → `config.CFG`（import 时冻结的只读视图）→
+`db.Database`（单文件 SQLite，按配置自动补列、按版本阶梯迁移）→ 四类消费方：
 
-**分几层**：GUI 层不写数据逻辑，数据层不认识 GUI；校验函数
-（`db.validate_field_input` / `db.validate_snapshot_fields` /
-`db.check_date_bounds`）在数据层，GUI 与 CLI 共用同一份实现。
+- 主程序 GUI：`main.py` / `editor.py` / `reader.py` / `calendar_gui.py`
+- 主程序 CLI：`workbench_ui`
+- 跨库工具：`db_copy` / `db_append` / `db_split` / `db_assign` /
+  `db_recycled` / `db_merge`
+- 只读与搬数据：`db_analysis` / `importer` / `exporter` / `weekreport_clean`
 
-**数据模型**：`projects`（项目主表，只存当前指针与开关状态）+ `snapshots`
-（**一次跟进 = 一条完整快照，只增不改**，业务字段平铺便于外部工具与 diff）+
-回收站三张同构表（`recycled_projects` / `recycled_snapshots` /
-`recycled_collection_items`）。
+**分几层（谁不许做什么）**：
+
+| 层 | 文件 | 硬约束 |
+|---|---|---|
+| 配置 | `config.py`（规则 + 视图）、`config_human/`（只读诊断） | 不 import tkinter；`config_human` 只读，绝不写配置 |
+| 数据 | `db.py` / `db_migrate.py` | 不认识 GUI；空串 / 0 / NULL 三语义永不相混 |
+| 业务与界面 | GUI 与各工具子包 | GUI 不写数据逻辑；校验函数在数据层、GUI 与 CLI 共用 |
+
+**数据模型（表 → 用途 → 谁维护）**：
+
+| 表 | 用途 |
+|---|---|
+| `projects` | 项目主表：标题、开关状态、`current_id`（当前快照指针） |
+| `snapshots` | **一次跟进 = 一条完整快照，只增不改**；业务字段平铺便于外部工具与 diff；`parent_id` 指上一条（NULL = 根） |
+| `snapshot_parents` | 快照的**全部**父指针：`seq=0` 与 `parent_id` 同值，`seq=1..` 是合并快照的第二父 |
+| `deletions` | 删除墓碑：有记录 = 该项目被删过（先落墓碑，再物理删或搬进回收站） |
+| `recycled_projects` / `recycled_snapshots` / `recycled_collection_items` | 回收站的三张同构副本：删除 = 搬进去，恢复 = 搬回来 |
+| `collections` / `collection_items` | 收藏夹 = **纯索引**，指向 `projects.id`；属于**本机状态**，合并时不跨库搬 |
+
+三条不变式：① 快照只增不改（改数据 = 写新快照）；② 空串 / 0 / NULL 三语义永不
+相混；③ 删除先落墓碑。跨库合并（`db_merge`）在"快照父指针"上做三方合并：能快进
+就快进，两边都改过才生成**两个父**的合并快照，随后两个库同步成一致。
 
 **目录约定**：根目录平铺核心模块（`main.py` / `config.py` / `db.py` /
-`editor.py` / `reader.py` / `importer.py` / `exporter.py` / `calendar_gui.py` …），
-工具是自成一体的子包 `<name>/{__init__.py, *_core.py, *_gui.py, __main__.py, README.md}`
-（`db_copy` / `db_append` / `db_split` / `db_assign` / `db_recycled` /
-`weekreport_clean` / `db_analysis` / `workbench_ui`）。运行期目录锚定
-`BASE_DIR`（源码运行 = 代码目录，冻结后 = exe 目录）：`fields.json`、数据库、
-`backups/`、`exports/` 都在它下面。
+`db_migrate.py` / `editor.py` / `reader.py` / `importer.py` / `exporter.py` /
+`calendar_gui.py` …）；工具是自成一体的子包
+`<name>/{__init__.py, *_core.py, *_gui.py, __main__.py, README.md}`，现有
+`workbench_ui` / `db_analysis` / `db_copy` / `db_append` / `db_split` /
+`db_assign` / `db_recycled` / `db_merge` / `weekreport_clean` / `config_human`
+（这张清单有守门测试 `tests/test_code_style.py` 对账，加子包要一起改）。
+运行期目录锚定 `BASE_DIR`（源码运行 = 代码目录，冻结后 = exe 目录）：
+`fields.json`、数据库、`backups/`、`exports/` 都在它下面。**计划与方案**：
+路线图 `docs/roadmap.md`，实施前评估 `docs/*-plan.md`，任务手册 `docs/tasks/`。
 
 ## ④ 任务与技能（场景 → 该读的文件）
 
