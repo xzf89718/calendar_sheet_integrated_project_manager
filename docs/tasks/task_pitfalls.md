@@ -1,0 +1,62 @@
+# 任务：已知的坑与排查顺序
+
+> 最后核对：2026-12-03（v4.0.0）
+> 验证方式：人工核对物——按"排查顺序"跑对应只读命令，看期望输出
+> 用途：遇到"看着没问题但行为不对"时先查这里。改数据语义去
+> [task_data_model.md](task_data_model.md)，测试相关去 [task_testing.md](task_testing.md)。
+> 相关红线：AGENTS.md ①-3（uv run）、①-7（不碰真实库）
+
+## 适用 / 不适用
+
+- 适用：症状诡异、报错文案与原因不匹配、跨平台差异、测试莫名失败。
+- 不适用：明确的功能需求（直接按 ④ 的索引找对应任务文件）。
+
+## 变量
+
+- 〔库〕：出问题的 `.db` 路径。
+- 〔配置〕：出问题的 `fields.json` 路径。
+
+## 排查顺序
+
+1. 先确认跑的是 uv 环境，不是系统 Python：
+
+```bash
+uv run python -c "import sys; print(sys.executable)"
+```
+
+> 期望：路径里含仓库根 `.venv`；不是则命令漏了 `uv run`。
+
+2. 再确认配置本身合法：
+
+```bash
+uv run python main.py --check-config
+```
+
+> 期望：退出码 `0`，打印字段数 / 数据库名 / 日历模式摘要。
+
+3. 最后才看代码。下面是踩过的坑，按症状查：
+
+| 症状 | 原因 | 处理 |
+|------|------|------|
+| 改了 `fields.json` 但行为没变 | 配置只在启动时读一次；或测试里有模块级冻结量没进 `_patch_cfg` | 重启软件；测试里重新构造 `Config` 并补 `_patch_cfg` |
+| 界面某行跑到错误位置 / 横幅错位 | Tkinter `pack` 顺序有历史 BUG | 分页行必须 `pack(side="bottom")`，收藏夹横幅用 `before=` 钉位；`test_gui_layout.py` 钉死了布局，动前先看它 |
+| `2026-13-01` 这类假日期混进查询、结果静默为空 | `normalize_date` 只做正则归一，不校验日历 | 需要真实日期时补 `date.fromisoformat`（参考 `db_analysis/__main__._norm_date`） |
+| 周报里出现不该有的行 | 周报口径是"写入时间落在本周"，导入 / 补录会污染 | 用 `weekreport_clean` 按"写入日期是否出现在跟进记录里"过滤 |
+| 空串 / 0 / 缺失三者行为混同 | 用了 truthiness 判断"有值" | 写库走 `db._db_value`，比较走 `db._cmp_value` |
+| 字段参数报错说找不到字段 | 填了中文 label | 改填 `fields.json` 的英文 `name` |
+| `uv sync` 后手装的包消失 | `uv sync` 按锁文件修剪 `.venv` | 缺依赖改 `pyproject.toml` 再 `uv lock` |
+| `uv lock` 报"无解" | `requires-python >= 3.8` 做全区间解析，新依赖不支持 3.8 | 给该依赖加 `python_version` / `sys_platform` marker |
+| 跑完测试 `scripts/show_icon.*` 变 modified | 测试把它重写成 CRLF | `git checkout HEAD -- scripts/show_icon.ps1 scripts/show_icon.sh` |
+| `db_analysis chi2` 拒跑 | 只有一个分类字段，或行列同字段 | 加分类字段 / 换 `example/` 形态 / 用不同字段 |
+| 通知静默不弹 | 非 Windows、或 Python 3.8 上 `windows-toasts` 按 marker 未装 | 看 `notifier._load_backends()` 返回；3.8 属设计降级 |
+
+## 验收
+
+- [ ] 症状与上表某行对得上，且按"处理"列验证过。
+- [ ] 若是新坑：把它补进本表（一行一症状），不要写进 `AGENTS.md`。
+
+## 失败与例外
+
+- 表里没有的新症状：先在 `tests/` 里写最小复现用例，再改代码；修完把
+  一行症状补进本表。
+- 涉及数据损坏的排查：**先复制一份 `.db` 再动**，不要在原库上试。

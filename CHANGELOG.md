@@ -34,6 +34,19 @@
     `uv run --group exe pyinstaller`
   - 顺手补 `.gitignore` 漏掉的 `db_analysis/chi2/`（v3.17.0 起的
     卡方输出目录）与 `.venv/`
+  - 新增 `AGENTS.md`：AI 编码代理的最小约束集，只放六类内容
+    （① 每轮准则 / ② 危险动作 / ③ 项目框架 / ④ 任务索引 /
+    ⑤ 环境与部署 / ⑥ 本文件维护）；其余细节全部下沉 `docs/tasks/`
+    （`task_data_model` / `task_fields_config` / `task_cli` /
+    `task_testing` / `task_docs` / `task_release` / `task_pitfalls`）
+  - 明确产品定位：**交付目标是客户能独立使用的桌面软件**，挂到
+    agent 或 AI 对话里是可选添头——改动不得只对 agent 友好而让
+    没有 AI 的客户装不上、排不了障
+  - 新增两条红线：①-11 **只读写仓库目录内的文件**（临时文件 / 日志 /
+    草稿一律放仓库根 `.tmp/`，已 gitignore）；②**提交 >1 MiB 的文件前
+    必须停下交用户审核**，不得直接 commit、更不得 push
+  - 配套 `scripts/check_big_files.py`：默认查暂存区、`--all` 查已跟踪
+    文件、`--limit` 改阈值，超限退出码 1（让红线可核对而不是靠记性）
   - 297 测试通过 / 2 skipped（与迁移前同一基线），check_docs 全绿
 
 - **v3.17.2**（2026-11-23，校验顺序修正）
