@@ -451,3 +451,41 @@ def test_validate_snapshot_collects_all_errors(cfg):
     assert any("数量" in e for e in errs)
     assert any("开始日期" in e for e in errs)
     assert any("阶段" in e for e in errs)
+
+
+# ---------- v5.2.0：主键改 UUID（内容寻址） ----------
+
+def test_new_id_shape(cfg):
+    """项目 ID 是 32 位小写十六进制，且每次都不同。"""
+    from db import new_id
+    a, b = new_id(), new_id()
+    assert len(a) == 32 and a.islower()
+    int(a, 16)                      # 能当十六进制解析
+    assert a != b
+
+
+def test_fingerprint_field_order_irrelevant(cfg):
+    """字段顺序不影响快照 ID（配置顺序变了 ID 不该变）。"""
+    from db import snapshot_fingerprint as fp
+    a = fp("p1", "2026-01-01 10:00:00.000000", {"b": 0, "a": "x"})
+    b = fp("p1", "2026-01-01 10:00:00.000000", {"a": "x", "b": 0})
+    assert a == b
+
+
+def test_fingerprint_distinguishes_null_empty_zero(cfg):
+    """v3.13.0 红线：None / "" / 0 必须是三个不同的 ID。"""
+    from db import snapshot_fingerprint as fp
+    base = "2026-01-01 10:00:00.000000"
+    zero = fp("p1", base, {"a": "x", "b": 0})
+    empty = fp("p1", base, {"a": "x", "b": ""})
+    none = fp("p1", base, {"a": "x", "b": None})
+    assert len({zero, empty, none}) == 3
+
+
+def test_fingerprint_time_and_project_matter(cfg):
+    """微秒不同 / 项目不同 -> ID 不同（同项目同内容同时间才算重复）。"""
+    from db import snapshot_fingerprint as fp
+    a = fp("p1", "2026-01-01 10:00:00.000000", {"a": "x"})
+    b = fp("p1", "2026-01-01 10:00:00.000001", {"a": "x"})
+    c = fp("p2", "2026-01-01 10:00:00.000000", {"a": "x"})
+    assert a != b and a != c and b != c

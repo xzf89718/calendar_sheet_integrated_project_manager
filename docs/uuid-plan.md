@@ -29,12 +29,30 @@
 | 1 | UUID 形式 | `uuid.uuid4().hex`（32 位小写十六进制，无横线） | 带横线 36 位（可读性好一点，占宽多 4 字符） |
 | 2 | 列类型 | `TEXT`（SQLite 无原生 uuid） | BLOB（省 4 字节，调试不可读，不建议） |
 | 3 | 排序依据 | 用 `created_at` / `snapshot_at` 排序，`id` 不再承担"天然有序"的职责 | 保留一个内部自增 `seq` 列做排序（多一列，迁移更复杂） |
-| 4 | 是否留自增兜底 | **不留**：`id` 就是 TEXT uuid，没有第二套编号 | 双列（id 整数 + uuid 列）过渡（迁移简单，但要改的地方更多） |
+| 4 | 主键形状 | **已定：方案 B** —— `project_id` 拌进快照哈希，`id` 保持全局唯一，主键形状不动 | 方案 A 复合主键 `(project_id, id)`（要给 `current_id` 的 13 处 join 全加条件，放弃）；方案 C 内部自增 seq + 哈希列（多一套标识，放弃） |
 | 5 | 旧库打不开期间的体验 | `Database` 探测到"整数主键的旧库"时**直接报明确错误**（"此库是旧版本结构，需要迁移"），不静默写坏 | 自动就地升级（那就是把迁移脚本提前，与你的排期相反） |
 
 > 第 5 条决定了中间态：合了 UUID 之后、迁移脚本合入之前，**旧库打不开**（有明确报错，不损坏）。
 > 开发期只有一个本地 `sales_pm.db`（你刚删掉），所以风险可控；如果你希望这段时间旧库仍能读，
 > 我可以把"只读打开"作为降级路径，但会多一层分支。
+
+## 3.1 已定案的实现口径（v5.2.0）
+
+```python
+def new_id() -> str:                     # 项目 ID：随机
+    return uuid.uuid4().hex              # 32 位小写 hex
+
+def snapshot_fingerprint(project_id, snapshot_at, fields) -> str:
+    # sha256(project_id  snapshot_at  按字段名排序的 name=typed_repr)
+    return sha256(...).hexdigest()[:32]
+```
+
+- `snapshot_at` 由 Python 生成，**微秒精度**（`isoformat(sep=" ", timespec="microseconds")`），
+  因为它进哈希必须可复现；
+- `_typed_repr` 带类型标签：`<null>` / `<s>`（空串）/ `<n>0` / `<f>1.5` / `<t>文本`，
+  保证 v3.13.0 的 None / "" / 0 三者不撞；
+- `changed_by` / `change_summary` **不参与哈希**；
+- 写入时若算出同 ID → 报错"这条跟进与已有快照完全相同"，不静默写第二条。
 
 ## 4. 改动点清单
 
