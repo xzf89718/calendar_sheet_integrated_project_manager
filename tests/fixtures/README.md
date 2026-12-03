@@ -8,7 +8,8 @@
 |---|---|---|---|
 | `db_v0_legacy.db` | 0 | 整数主键（v5.2.0 之前），无 `parent_id`、无 `deletions` | 完整阶梯 1→2→3：uuid 化 + 墓碑回填 + 父链回填 |
 | `db_v1.db` | 1 | uuid 主键（v5.3.0），有 `deletions`，无 `parent_id` | 早期手工产物，v5.3.0 那次迁移的落地形态 |
-| `db_v2.db` | 2 | uuid 主键（v5.4.0 ~ v5.6.0），有 `deletions`，无 `parent_id` | 只跑 v3：补 `parent_id` 并回填链 |
+| `db_v2.db` | 2 | uuid 主键（v5.4.0 ~ v5.6.0），有 `deletions`，无 `parent_id` | 跑 v3+v4：补 `parent_id` 并回填链，再建父指针表 |
+| `db_v3.db` | 3 | uuid 主键（v5.7.0），有 `parent_id`，无 `snapshot_parents` | 只跑 v4：建 `snapshot_parents` 并把 `parent_id` 抄成 `seq=0` |
 
 三个库装着**同一批业务数据**，便于横向比较：
 

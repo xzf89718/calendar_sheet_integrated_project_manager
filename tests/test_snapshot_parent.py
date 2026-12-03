@@ -223,3 +223,105 @@ def test_migration_v3_backfills_chain(tmp_path):
         assert d.get_current(pid)["parent_id"] == ids[1]
     finally:
         d.close()
+
+
+# ---------- v5.8.0：snapshot_parents 全量父指针表 ----------
+
+def test_parents_table_mirrors_first_parent(cfg, tmp_path):
+    """单父快照：表里 seq=0 那一行必须与 snapshots.parent_id 同值；根没有行。"""
+    d = db_mod.Database(str(tmp_path / "p.db"))
+    try:
+        pid = d.create_project(customer="甲")
+        d.add_snapshot(pid, note="二")
+        d.add_snapshot(pid, note="三")
+        snaps = d.get_snapshots(pid)
+        assert d.parents_of(snaps[0]["id"]) == []          # 根：没有父
+        for prev, cur in zip(snaps, snaps[1:]):
+            assert d.parents_of(cur["id"]) == [prev["id"]]
+            assert d.parents_of(cur["id"])[0] == cur["parent_id"]
+        # 表里没有多余的行
+        assert d.conn.execute(
+            "SELECT COUNT(*) FROM snapshot_parents").fetchone()[0] == 2
+    finally:
+        d.close()
+
+
+def test_parents_table_survives_recycle_and_restore(cfg_rec, tmp_path):
+    """回收（快照搬到回收表）再到恢复（重编 id）：父指针表要跟着重建。"""
+    d = db_mod.Database(str(tmp_path / "rec.db"))
+    try:
+        pid = d.create_project(customer="甲")
+        d.add_snapshot(pid, note="二")
+        d.add_snapshot(pid, note="三")
+        old_ids = [s["id"] for s in d.get_snapshots(pid)]
+
+        d.delete_project(pid)
+        # 回收期间这些快照不在活表里，索引也不该留着
+        assert d.conn.execute(
+            "SELECT COUNT(*) FROM snapshot_parents WHERE snapshot_id IN "
+            "(?,?,?)", old_ids).fetchone()[0] == 0
+
+        new_pid, _changed = recycled_core.restore_project(d, pid)
+        snaps = d.get_snapshots(new_pid)
+        assert d.parents_of(snaps[0]["id"]) == []
+        assert d.parents_of(snaps[1]["id"]) == [snaps[0]["id"]]
+        assert d.parents_of(snaps[2]["id"]) == [snaps[1]["id"]]
+    finally:
+        d.close()
+
+
+def test_parents_table_cleaned_on_physical_delete(cfg, tmp_path):
+    """回收站关闭时删除是物理删除：父指针表不许留下指向已删快照的行。"""
+    d = db_mod.Database(str(tmp_path / "p.db"))
+    try:
+        pid = d.create_project(customer="甲")
+        d.add_snapshot(pid, note="二")
+        d.delete_project(pid)
+        assert d.conn.execute(
+            "SELECT COUNT(*) FROM snapshot_parents").fetchone()[0] == 0
+    finally:
+        d.close()
+
+
+def test_copy_and_append_record_parents(cfg, tmp_path):
+    src = db_mod.Database(str(tmp_path / "s.db"))
+    tgt = db_mod.Database(str(tmp_path / "t.db"))
+    copy = db_mod.Database(str(tmp_path / "c.db"))
+    try:
+        pid = src.create_project(customer="甲")
+        src.add_snapshot(pid, note="二")
+        for fn, dst in ((copy_core.copy_projects, copy),
+                        (append_core.copy_projects, tgt)):
+            fn(src, dst, [pid])
+            new_pid = dst.list_projects()[0]["id"]
+            snaps = dst.get_snapshots(new_pid)
+            assert dst.parents_of(snaps[0]["id"]) == []
+            assert dst.parents_of(snaps[1]["id"]) == [snaps[0]["id"]]
+    finally:
+        for x in (src, tgt, copy):
+            x.close()
+
+
+def test_migration_v4_backfills_parents_table(tmp_path):
+    """v5.7.0 的库（有 parent_id、没有 snapshot_parents）升上来后表要补齐。"""
+    path = tmp_path / "old.db"
+    d = db_mod.Database(str(path))
+    pid = d.create_project(customer="甲")
+    d.add_snapshot(pid, note="二")
+    ids = [s["id"] for s in d.get_snapshots(pid)]
+    d.close()
+
+    conn = sqlite3.connect(str(path))
+    with conn:
+        conn.execute("DROP TABLE snapshot_parents")
+        conn.execute("PRAGMA user_version=3")
+    conn.close()
+
+    d = db_mod.Database(str(path))
+    try:
+        assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
+            db_migrate.CURRENT_VERSION
+        assert d.parents_of(ids[0]) == []
+        assert d.parents_of(ids[1]) == [ids[0]]
+    finally:
+        d.close()

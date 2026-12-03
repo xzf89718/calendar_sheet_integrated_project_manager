@@ -73,11 +73,18 @@ def _v2_schema() -> str:
     return _drop_parent(db_mod._SCHEMA)
 
 
-def _side_sql(text_ids: bool) -> str:
+def _v3_schema() -> str:
+    """v5.7.0：有 parent_id，但还没有 snapshot_parents 全量父指针表。"""
+    return db_mod._SCHEMA          # 表 snapshot_parents 在 _PARENTS_SQL 里，不在这里
+
+
+def _side_sql(text_ids: bool, with_parent: bool = False) -> str:
     """回收站三表 + 收藏夹两表（它们不在主 schema 里，由配置决定是否创建）。"""
     ptype = "TEXT PRIMARY KEY" if text_ids else "INTEGER PRIMARY KEY"
     pid = "TEXT NOT NULL" if text_ids else "INTEGER NOT NULL"
     cur = "TEXT" if text_ids else "INTEGER"
+    # 只有 v5.7.0 起的库才有 parent_id；不加时保持与老版本逐字节一致的 DDL
+    snap_parent = "    parent_id TEXT," + chr(10) if with_parent else ""
     return f"""
 CREATE TABLE recycled_projects (
     id {ptype}, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
@@ -85,7 +92,7 @@ CREATE TABLE recycled_projects (
     recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime')));
 CREATE TABLE recycled_snapshots (
     id {ptype}, project_id {pid}, snapshot_at TEXT NOT NULL,
-    {_cols_sql()}, changed_by TEXT, change_summary TEXT,
+{snap_parent}    {_cols_sql()}, changed_by TEXT, change_summary TEXT,
     recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime')));
 CREATE TABLE recycled_collection_items (
     collection_id INTEGER NOT NULL, project_id {pid},
@@ -201,9 +208,45 @@ def build_v2(path: str) -> None:
         conn.close()
 
 
+def build_v3(path: str) -> None:
+    conn = sqlite3.connect(path)
+    try:
+        conn.executescript(_v3_schema())
+        conn.executescript(_side_sql(text_ids=True, with_parent=True))
+        conn.executescript(db_mod._DELETIONS_SQL)
+        _insert_common(conn, text_ids=True)
+        # v5.7.0 的形态：每条快照都有 parent_id（首条为 NULL），按时间序串好
+        for pid in (P1, P2, P3):
+            prev = None
+            for row in conn.execute(
+                    "SELECT id FROM snapshots WHERE project_id=? "
+                    "ORDER BY snapshot_at, rowid", (pid,)).fetchall():
+                conn.execute("UPDATE snapshots SET parent_id=? WHERE id=?",
+                             (prev, row[0]))
+                prev = row[0]
+        for pid in (RP,):
+            prev = None
+            for row in conn.execute(
+                    "SELECT id FROM recycled_snapshots WHERE project_id=? "
+                    "ORDER BY snapshot_at, rowid", (pid,)).fetchall():
+                conn.execute(
+                    "UPDATE recycled_snapshots SET parent_id=? WHERE id=?",
+                    (prev, row[0]))
+                prev = row[0]
+        conn.execute(
+            "INSERT INTO deletions(project_id, deleted_at, deleted_by,"
+            " reason) VALUES (?, '2026-03-05 10:00:00', '测试', '回收站')",
+            (RP,))
+        conn.execute("PRAGMA user_version=3")
+        conn.commit()
+    finally:
+        conn.close()
+
+
 BUILDERS = {
     "db_v0_legacy.db": build_v0,
     "db_v2.db": build_v2,
+    "db_v3.db": build_v3,
 }
 
 
