@@ -14,6 +14,8 @@ from datetime import datetime
 import sqlite3
 import uuid
 
+import db_migrate
+
 from config import CFG
 
 # 快照中的业务字段（平铺，便于外部工具阅读和 diff）——由 fields.json 配置驱动
@@ -307,38 +309,42 @@ def diff_summary(old: "sqlite3.Row | dict | None", new: dict) -> str:
 # 持有 sqlite3 连接（Row 工厂），对外提供项目/快照写入、
 # 列表查询引擎、收藏夹、回收站搬运、日历与周报取数。
 class Database:
-    LEGACY_READONLY_MSG = (
-        "这个库是旧版本结构（主键还是整数），当前以只读方式打开。"
-        "请先用迁移脚本升级后再写入。")
+    def __init__(self, path: str = "sales_pm.db") -> None:
+        self.db_path = path                  # v3.3.0：备份等场景要用
+        self.conn = sqlite3.connect(path)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA foreign_keys=ON")
+        # v5.3.0：先跑版本迁移（旧库在这里就地升级），再建表/补列
+        db_migrate.migrate(self.conn, path, {
+            "schema": _SCHEMA,
+            "new_id": new_id,
+            "fingerprint": snapshot_fingerprint,
+            "snapshot_fields": SNAPSHOT_FIELDS,
+        })
+        self.conn.executescript(_SCHEMA)
+        db_migrate.mark_current(self.conn)   # 空库/已升级库幂等盖章
+        self._reconcile_columns()
+        self._ensure_fav_tables()
+        self._ensure_recycled_tables()
+        # _migrate 已于 v1.5.5 停用（见下方注释），保留调用点仅作记录。
+        # self._migrate()
 
-    @staticmethod
-    def _is_legacy_file(path: str) -> bool:
-        """判断库文件是否是"整数主键"的旧结构（v5.2.0 之前建的）。
-
-        只读探测：文件不存在 / 没有 projects 表 -> 不是旧库（交给正常
-        建表流程）；projects.id 的类型是 INTEGER -> 旧库，只读打开。
-
-        :param path: 库文件路径。
-        :type path: str
-        :return: True 表示旧结构库，应以只读方式打开。
-        :rtype: bool
-        """
-        if not os.path.exists(path):
-            return False
-        try:
-            probe = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-            try:
-                rows = probe.execute("PRAGMA table_info(projects)").fetchall()
-            finally:
-                probe.close()
-        except sqlite3.DatabaseError:
-            return False
-        if not rows:
-            return False
-        for row in rows:
-            if row[1] == "id":
-                return str(row[2]).upper().startswith("INT")
-        return False
+    def _reconcile_columns(self) -> None:
+        existing = {r[1] for r in self.conn.execute(
+            "PRAGMA table_info(snapshots)")}
+        rexisting = {r[1] for r in self.conn.execute(
+            "PRAGMA table_info(recycled_snapshots)")} \
+            if self._table_exists("recycled_snapshots") else set()
+        with self.conn:
+            for f in CFG.fields:
+                if f["name"] not in existing:
+                    self.conn.execute(
+                        f"ALTER TABLE snapshots ADD COLUMN "
+                        f"{f['name']} {_SQL_TYPES[f['type']]}")
+                if rexisting and f["name"] not in rexisting:
+                    self.conn.execute(
+                        f"ALTER TABLE recycled_snapshots ADD COLUMN "
+                        f"{f['name']} {_SQL_TYPES[f['type']]}")
 
     def resolve_project_id(self, prefix: str) -> str:
         """把"id 或其前缀"解析成完整项目 id（CLI 只写前 8 位也能用）。
@@ -371,52 +377,6 @@ class Database:
             raise ValueError(
                 f"前缀 {text} 命中 {len(rows)} 个项目，请写长一点：{cands}")
         return rows[0]
-
-    def require_writable(self) -> None:
-        """写操作前的守卫：旧库只读打开时抛业务错误。
-
-        :raises ValueError: 库以只读方式打开（旧结构库）。
-        :return: 可写时无返回。
-        :rtype: None
-        """
-        if self.readonly:
-            raise ValueError(self.LEGACY_READONLY_MSG)
-
-    def __init__(self, path: str = "sales_pm.db") -> None:
-        self.db_path = path                  # v3.3.0：备份等场景要用
-        # v5.2.0：旧库（整数主键）只读打开——先探测再决定连接方式，
-        # 探测本身用只读连接，避免对旧库产生任何写入
-        self.readonly = self._is_legacy_file(path)
-        if self.readonly:
-            self.conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-            self.conn.row_factory = sqlite3.Row
-            return                            # 不建表、不补列、不升级
-        self.conn = sqlite3.connect(path)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA foreign_keys=ON")
-        self.conn.executescript(_SCHEMA)
-        self._reconcile_columns()
-        self._ensure_fav_tables()
-        self._ensure_recycled_tables()
-        # _migrate 已于 v1.5.5 停用（见下方注释），保留调用点仅作记录。
-        # self._migrate()
-
-    def _reconcile_columns(self) -> None:
-        existing = {r[1] for r in self.conn.execute(
-            "PRAGMA table_info(snapshots)")}
-        rexisting = {r[1] for r in self.conn.execute(
-            "PRAGMA table_info(recycled_snapshots)")} \
-            if self._table_exists("recycled_snapshots") else set()
-        with self.conn:
-            for f in CFG.fields:
-                if f["name"] not in existing:
-                    self.conn.execute(
-                        f"ALTER TABLE snapshots ADD COLUMN "
-                        f"{f['name']} {_SQL_TYPES[f['type']]}")
-                if rexisting and f["name"] not in rexisting:
-                    self.conn.execute(
-                        f"ALTER TABLE recycled_snapshots ADD COLUMN "
-                        f"{f['name']} {_SQL_TYPES[f['type']]}")
 
     def _table_exists(self, name: str) -> bool:
         return self.conn.execute(
@@ -494,7 +454,6 @@ class Database:
     # ---------- 项目 ----------
     def create_project(self, changed_by: str = "", change_summary: str = "",
                        **fields: object) -> str:
-        self.require_writable()
         fields = {**CFG.field_defaults, **fields}
         pid = new_id()
         with self.conn:
@@ -528,13 +487,11 @@ class Database:
                WHERE p.id=?""", (project_id,)).fetchone()
 
     def set_status(self, project_id: str, status: str) -> None:
-        self.require_writable()
         with self.conn:
             self.conn.execute("UPDATE projects SET status=? WHERE id=?",
                               (status, project_id))
 
     def delete_project(self, project_id: str) -> None:
-        self.require_writable()
         if CFG.recycle_bin_enabled:
             self._recycle_project(project_id)
             return
@@ -717,7 +674,6 @@ class Database:
             "GROUP BY c.id ORDER BY c.id").fetchall()
 
     def create_collection(self, name: str) -> int:
-        self.require_writable()
         with self.conn:
             cur = self.conn.execute(
                 "INSERT INTO collections(name) VALUES(?)", (name,))
@@ -752,7 +708,6 @@ class Database:
             "WHERE i.collection_id=? ORDER BY i.position, i.rowid", (cid,))]
 
     def collection_add(self, cid: int, project_ids: list[str]) -> None:
-        self.require_writable()
         with self.conn:
             for pid in project_ids:
                 self.conn.execute(
@@ -760,7 +715,6 @@ class Database:
                     "(collection_id, project_id) VALUES(?, ?)", (cid, pid))
 
     def collection_remove(self, cid: int, project_id: str) -> None:
-        self.require_writable()
         with self.conn:
             self.conn.execute(
                 "DELETE FROM collection_items WHERE collection_id=? "
@@ -838,7 +792,6 @@ class Database:
     # ---------- 快照 ----------
     def _insert_snapshot(self, project_id: str, changed_by: str,
                          summary: str, fields: dict) -> str:
-        self.require_writable()
         old = self.get_current(project_id)   # 联动判定基准（None=新建首快照）
         snapped = [_db_value(fields.get(f)) for f in SNAPSHOT_FIELDS]
         # 快照时间由 Python 生成（微秒精度）：它进哈希，必须可复现

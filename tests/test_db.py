@@ -533,28 +533,42 @@ def _make_legacy_db(path):
     conn.close()
 
 
-def test_legacy_db_opens_readonly(tmp_path, cfg):
-    """旧结构库：能读、不能写、文件不被改动。"""
-    import hashlib as _h
+def test_legacy_db_is_migrated(tmp_path, cfg):
+    """v5.3.0：旧库（整数主键）打开时就地迁移成 uuid，数据不丢、有备份。"""
     path = tmp_path / "legacy.db"
     _make_legacy_db(path)
-    before = _h.sha256(path.read_bytes()).hexdigest()
 
     from db import Database as _Db
     d = _Db(str(path))
     try:
-        assert d.readonly is True
-        proj = d.get_project("1")
-        assert proj is not None and proj["title"] == "老项目"
-        assert len(d.get_snapshots("1")) == 1          # 整数 id 按字符串查也能读
-        with pytest.raises(ValueError) as ei:
-            d.create_project(customer="新项目")
-        assert "只读" in str(ei.value) and "迁移" in str(ei.value)
-        with pytest.raises(ValueError):
-            d.add_snapshot("1", note="补一句")
+        rows = d.conn.execute("SELECT * FROM projects").fetchall()
+        assert len(rows) == 1
+        pid = rows[0]["id"]
+        assert len(pid) == 32 and pid.islower()      # 已换成 uuid
+        snaps = d.get_snapshots(pid)
+        assert len(snaps) == 1
+        assert snaps[0]["manufacturer"] == "甲"       # 数据原样保留
+        assert d.get_project(pid)["title"] == "老项目"
+        # 版本号已升到当前版本
+        ver = d.conn.execute("PRAGMA user_version").fetchone()[0]
+        assert ver >= 1
     finally:
         d.close()
-    assert _h.sha256(path.read_bytes()).hexdigest() == before  # 一个字节都没动
+    backups = list(tmp_path.glob("legacy.db.backup_*.db"))
+    assert len(backups) == 1                      # 迁移前留了备份
+
+
+def test_legacy_migration_is_idempotent(tmp_path, cfg):
+    """再开一次：不再迁移、不再产生新备份。"""
+    from db import Database as _Db
+    path = tmp_path / "legacy.db"
+    _make_legacy_db(path)
+    d = _Db(str(path))
+    d.close()
+    first = len(list(tmp_path.glob("legacy.db.backup_*.db")))
+    d = _Db(str(path))
+    d.close()
+    assert len(list(tmp_path.glob("legacy.db.backup_*.db"))) == first
 
 
 def test_new_db_is_writable(tmp_path, cfg):
@@ -562,7 +576,6 @@ def test_new_db_is_writable(tmp_path, cfg):
     from db import Database as _Db
     d = _Db(str(tmp_path / "new.db"))
     try:
-        assert d.readonly is False
         pid = d.create_project(customer="甲")
         assert len(pid) == 32
         assert len(d.list_projects()) == 1

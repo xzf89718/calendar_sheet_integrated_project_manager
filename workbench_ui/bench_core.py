@@ -45,7 +45,11 @@ def _rg(row: Any, key: str, default: Any = "") -> Any:
 
 
 def open_db() -> "_db.Database":
-    return _db.Database(os.path.join(_config.BASE_DIR, _cfg().db_name))
+    import db_migrate
+    try:
+        return _db.Database(os.path.join(_config.BASE_DIR, _cfg().db_name))
+    except db_migrate.MigrationError as e:
+        raise BenchError(str(e)) from None
 
 
 # ---------- where / 筛选 ----------
