@@ -2,6 +2,25 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.9.0**（2026-12-03，三方合并 S2：判定内核）
+  - 新增 `db_merge/judge_core.py`：**纯函数**，只读库不算钱，不碰 GUI/CLI
+  - `classify()` 六种判定：`same` / `ff_to_source` / `ff_to_target` / `diverged` /
+    `unrelated` / 两边缺项目；快进与分叉靠 `parent_id` 算，**不认时间戳**
+    （"谁更晚"不等于"谁更新过"）
+  - `ancestors()` 沿父指针 BFS，**合并快照的两个父都会走到**（为 S4 的多父铺路）
+  - `common_ancestor()` = 两条链上最近的共同快照（BFS 由近到远取第一个命中）
+  - `effective_values()`：每个字段沿链找**最近一次非 NULL**。历史快照允许部分
+    字段为 NULL（"没传"不等于"改成空"），不先求有效值会把没动过的字段误判成冲突
+    ——原型阶段真踩过这个坑
+  - `three_way()` 四类决策：`same` / `take_target` / `take_source` / `conflict`；
+    比较一律走 `db._cmp_value`（空串与 NULL 同义，**0 是合法值**，实测过
+    100→0 必须判成"改过"）
+  - `judge_project()` 把上面拼成一个项目的完整判定（关系 + base + 逐字段决策）
+  - 新增 10 个测试（`tests/test_merge_judge.py`）：五类关系、缺项目、共同祖先、
+    部分快照 NULL 的有效值、四类字段决策、0 与空串语义、分叉项目的完整判定
+  - 纯地基：还没有任何 CLI/GUI 用到它，行为零变化
+  - mypy 全绿（51 个文件）
+
 - **v5.8.0**（2026-12-03，三方合并 S1：`snapshot_parents` 全量父指针表）
   - 按方案 [docs/merge-3way-plan.md](docs/merge-3way-plan.md) 的 S1 落地：合并快照
     需要两个父（第一父 = target 原 HEAD，第二父 = source 原 HEAD），单列装不下
