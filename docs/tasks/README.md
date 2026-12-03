@@ -13,7 +13,7 @@
 | [task_fields_config.md](task_fields_config.md) | `fields.json` 结构、`CFG` 派生视图、import 时冻结绑定、配置校验 |
 | [task_cli.md](task_cli.md) | 九个子命令集、参数约定、退出码、字段名、图标开关 |
 | [task_testing.md](task_testing.md) | 测试分层、`conftest` 打桩、GUI 用例规矩、双平台、已知失败 |
-| [task_docs.md](task_docs.md) | docstring 规范、`check_docs`、Sphinx 构建、版本三处 |
+| [task_docs.md](task_docs.md) | 注释三层（文件 / class / 函数）、版本两处 |
 | [task_release.md](task_release.md) | 版本规则、CHANGELOG 写法、打包与部署 |
 | [task_pitfalls.md](task_pitfalls.md) | 历史 BUG、踩过的坑、排查顺序 |
 

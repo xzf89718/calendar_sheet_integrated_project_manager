@@ -2,6 +2,25 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.0.0**（2026-12-03，弃用 Sphinx 与函数 docstring，注释改三层）
+  - 工程结构变更（按规则动第一位）：删除 Sphinx 文档子系统——
+    `docs/*.rst`（20 页）、`docs/conf.py`、`scripts/build_docs.ps1`、
+    `scripts/check_docs.py`、`pyproject.toml` 的 `docs` 依赖组；
+    `docs/build/` 从 `.gitignore` 移除。`docs/` 只保留 `docs/tasks/`
+    （任务文档不是 API 文档）
+  - 注释约定改为三层：**文件级**（职责 / 对外入口 / 上下游依赖 /
+    约束）、**class 级**（用途 / 构造 / 方法分组概览 / 典型用法）、
+    函数级**不写 docstring**，只在有坑、有用户决策、有历史 BUG 时写
+    行内 `#`；`scripts/` 与 `tests/` 例外，docstring 保留（人机接口、
+    用例意图）
+  - 门禁只保留 `uv run python -m pytest tests/ -q`（`check_docs` 随
+    Sphinx 一起退役）
+  - 版本同步从三处减到两处：`README.md` 标题 + `pyproject.toml` 的
+    `version`（`uv.lock` 由 `uv lock` 同步）
+  - 本版先落地文档子系统删除与约定改写；源文件函数 docstring 清理、
+    文件级与 class 级注释补齐在紧随其后的提交里完成
+  - 302 测试通过 / 2 skipped
+
 - **v4.0.1**（2026-12-03，timeline 测试去掉日期炸弹 + 测试沙箱不再拷 .venv）
   - 5 个 timeline 用例把 rolling 窗口月份、日差符号、四章归属写死在
     2026-11：跑到 12 月就全红（`26-05` 已滑出窗口、"下一个跟进"过期

@@ -1,10 +1,10 @@
 # 任务：发版本与打包
 
 > 最后核对：2026-12-03（v4.0.0）
-> 验证方式：人工核对三处版本号 + `uv run python -m pytest tests/ -q` 基线
+> 验证方式：人工核对两处版本号 + `uv run python -m pytest tests/ -q` 基线
 > 用途：发版、写 CHANGELOG、打包 exe 前必读。
-> 改 docstring / 文档构建时去 [task_docs.md](task_docs.md)。
-> 相关红线：AGENTS.md ①-4（版本三处同步）、②-5（PR 而非直推 main）
+> 写注释 / 改版本号时去 [task_docs.md](task_docs.md)。
+> 相关红线：AGENTS.md ①-4（版本两处同步）、②-5（PR 而非直推 main）
 
 ## 适用 / 不适用
 
@@ -25,31 +25,29 @@
 ```text
 - **vX.Y.Z**（YYYY-MM-DD，一句话主题）
   - 改了什么 + 为什么（能对应到具体文件 / 行为）
-  - 测试结果：NN 测试通过，check_docs 全绿
+  - 测试结果：NN 测试通过 / M skipped
 ```
 
 > 期望：条目里有"为什么"和测试结果，不是纯功能罗列。
 
-3. 三处版本同步：
+3. 两处版本同步：
 
 ```bash
 grep -n "vX.Y.Z" README.md | head -1
-grep -n 'release = "X.Y.Z"' docs/conf.py
 grep -n '^version = "X.Y.Z"' pyproject.toml
 ```
 
-> 期望：三条命令各命中一行，版本号一致。
+> 期望：两条命令各命中一行，版本号一致；再跑 `uv lock` 让 `uv.lock` 里的
+> `pm-workbench` 版本跟上。
 
 4. 验证（交付前全量）：
 
 ```bash
 uv run python -m pytest tests/ -q
-uv run python scripts/check_docs.py
 uv run python main.py --check-config
 ```
 
-> 期望：pytest 末行与基线一致（5 个 timeline 失败属既有）；check_docs 全绿；
-> `--check-config` 退出码 `0`。
+> 期望：pytest 末行 `302 passed / 2 skipped`；`--check-config` 退出码 `0`。
 
 5. 打包（可选）：
 
@@ -75,4 +73,4 @@ pwsh ./build_exe.ps1
 
 - 打包报 `ModuleNotFoundError: windows_toasts`：`uv sync --group exe` 后再打包。
 - 打包报权限 / 被杀软拦截：把 `dist/` 加入白名单后重跑（`build_exe.ps1` 尾部有提示）。
-- 版本只改了一处：README 头 / conf.py / pyproject 三处必须同步（AGENTS.md ①-4）。
+- 版本只改了一处：README 头与 pyproject 两处必须同步（AGENTS.md ①-4）。

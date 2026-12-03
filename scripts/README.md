@@ -5,11 +5,9 @@
 
 | 文件 | 作用 | 用法 |
 |------|------|------|
-| `check_docs.py` | 全仓库 docstring 体检：缺 docstring、`:return:` 标注与函数体不符两类问题，退出码 0=全绿 1=有问题（可接 CI） | `python scripts/check_docs.py [文件...]`；不带参数扫全仓库（跳过 tests/docs/build 等） |
-| `build_docs.ps1` | 先跑 check_docs，再 sphinx-build 生成 HTML 文档到 `docs/_build` | `powershell -File scripts/build_docs.ps1`（首次自动建 `.docs-venv` 并装依赖） |
-| `runmyanalysis.py` | 本地一键分析：四张任务清单（导出/周报/饼图/时间线），每行一个任务，参数全在行上，支持 `@today` / `@today-1m` 日期令牌；改文件头参数区即可 | `python scripts/runmyanalysis.py`（先跑 `setup.ps1` / `setup.sh` 生成 shim 后有短命令） |
+| `runmyanalysis.py` | 本地一键分析：四张任务清单（导出/周报/饼图/时间线），每行一个任务，参数全在行上，支持 `@today` / `@today-1m` 日期令牌；改文件头参数区即可 | `uv run python scripts/runmyanalysis.py`（先跑 `setup.ps1` / `setup.sh` 生成 shim 后有短命令） |
 | `myanalysis/` | runmyanalysis 的任务执行内核（common 工具 + export_all / pie / timeline / weekly 四个执行器），被 runmyanalysis.py 调用，一般不直接运行 | — |
-| `show_icon.py` | 品牌图标字符画重采样：把 `icon/pm_workbench_icon.png` 转成终端字符画，写回 show_icon.ps1 / show_icon.sh 薄脚本 | `python show_icon.py [--cols 48]` |
+| `show_icon.py` | 品牌图标字符画重采样：把 `icon/pm_workbench_icon.png` 转成终端字符画，写回 show_icon.ps1 / show_icon.sh 薄脚本 | `uv run python scripts/show_icon.py [--cols 48]` |
 | `show_icon.ps1` / `show_icon.sh` | 重采样产物：纯薄脚本（ps1 走 [Console] 颜色 / sh 走 ANSI），CLI 启动时 `--show-icon` 只执行它们、零 PNG 解码 | 由 CLI 自动调用，也可手动运行看效果 |
 
 注意：
