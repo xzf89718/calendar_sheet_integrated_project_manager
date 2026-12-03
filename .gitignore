@@ -13,3 +13,6 @@ exports/
 backups/
 build/
 dist/
+
+# 配置编辑器的自动备份（config_human edit 写在配置文件旁边）
+fields.json.bak_*

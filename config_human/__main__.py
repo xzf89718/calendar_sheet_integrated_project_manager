@@ -177,7 +177,12 @@ def cmd_edit(args: argparse.Namespace) -> int:
     except ImportError as e:              # 无 tkinter 的精简环境
         print(f"打不开图形界面（缺 tkinter）：{e}", file=sys.stderr)
         return 1
-    return edit_gui.run_editor(path)
+    try:
+        return edit_gui.run_editor(path)
+    except Exception as e:                # TclError 等：别把 traceback 甩给客户
+        print(f"图形界面打不开：{e}", file=sys.stderr)
+        print("（没有桌面环境时只能用 check / explain 两条命令）", file=sys.stderr)
+        return 1
 
 
 def cmd_init(args: argparse.Namespace) -> int:

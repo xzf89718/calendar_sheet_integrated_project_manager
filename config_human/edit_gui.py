@@ -9,6 +9,7 @@
 #   什么；③ 写前自动备份。写失败/校验失败都不会动原文件。
 
 import os
+import sys
 import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Any
@@ -75,7 +76,15 @@ class EditorApp(tk.Tk):
         self.field_vars: list = []
         self.cal_vars: list = []
         self.new_fields: list = []
+        self.failed = False
         self._build()
+        try:
+            self.lift()
+            self.attributes("-topmost", True)     # 抢到前台，免得被终端挡住
+            self.after(600, lambda: self.attributes("-topmost", False))
+            self.focus_force()
+        except tk.TclError:                       # 某些窗口管理器不认，忽略
+            pass
         self._load()
 
     # ---------- 界面骨架 ----------
@@ -109,7 +118,11 @@ class EditorApp(tk.Tk):
             text = open(self.cfg_path, encoding="utf-8").read()
             self.model = edit_core.build_model(text, self.cfg_path)
         except (OSError, ValueError) as e:
-            messagebox.showerror("读不了配置", str(e), parent=self)
+            # 这里**不能**用模态弹窗：此时 mainloop 还没跑起来，弹框会挡在
+            # 终端后面，用户看到的就是"命令卡死了"。打印到 stderr，由
+            # run_editor 决定退出码。
+            print(f"读不了配置：{e}", file=sys.stderr)
+            self.failed = True
             return
         self.new_fields = []
         self._fill_top()
@@ -393,6 +406,11 @@ class EditorApp(tk.Tk):
 
 
 def run_editor(path: str) -> int:
+    print(f"正在打开配置编辑器：{path}", flush=True)
+    print("（窗口关闭后命令才返回；改了要保存才会写盘）", flush=True)
     app = EditorApp(path)
+    if app.failed:                       # 载入就失败：不进 mainloop，直接退出
+        app.destroy()
+        return 1
     app.mainloop()
     return 0

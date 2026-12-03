@@ -151,3 +151,37 @@ def test_save_multiline_and_missing_switch(app, cfg_file):
     text = cfg_file.read_text(encoding="utf-8")
     assert '"default_view": "calendar"' in text
     assert '"max_lines": 8' in text
+
+
+def test_run_editor_tells_the_user_it_is_opening(tmp_path, capsys,
+                                                 monkeypatch):
+    """启动前先打一行提示——否则命令阻塞在 mainloop 里，看起来像卡死。"""
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(BASE, ensure_ascii=False, indent=1) + "\n",
+                 encoding="utf-8")
+
+    class _FakeApp:
+        failed = False
+
+        def __init__(self, path):
+            self.path = path
+
+        def mainloop(self):
+            return None
+
+    monkeypatch.setattr(edit_gui, "EditorApp", _FakeApp)
+    assert edit_gui.run_editor(str(p)) == 0
+    out = capsys.readouterr().out
+    assert "正在打开配置编辑器" in out
+    assert "窗口关闭后命令才返回" in out
+
+
+def test_broken_config_prints_instead_of_modal_dialog(tmp_path, capsys):
+    """载入失败不能弹模态框（mainloop 之前弹框 = 用户看到"命令卡死"）。"""
+    p = tmp_path / "fields.json"
+    p.write_text("{ 坏掉", encoding="utf-8")
+    app = edit_gui.EditorApp(str(p))
+    err = capsys.readouterr().err
+    assert "读不了配置" in err
+    assert app.failed is True
+    app.destroy()
