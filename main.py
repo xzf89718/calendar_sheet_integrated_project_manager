@@ -12,6 +12,14 @@ import os
 import sys
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from config import Config
+
+# fields.json 损坏时 CFG 为 None（见下面的 except 分支），类型上必须允许 None
+CFG: "Config | None"
+_CFG_ERR: str | None
 
 try:
     from db import Database, SNAPSHOT_FIELDS
@@ -1571,8 +1579,8 @@ def _run_check_config(path=None, out=None):
         return 1
     if errors:
         print(f"配置校验未通过：{len(errors)} 处错误", file=out)
-        for e in errors:
-            print(f"  - {e}", file=out)
+        for msg in errors:
+            print(f"  - {msg}", file=out)
         return 1
     print("配置校验通过：fields.json 无错误", file=out)
     if CFG is not None:

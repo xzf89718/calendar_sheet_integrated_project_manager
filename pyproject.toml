@@ -17,7 +17,7 @@ dependencies = [
 plot = ["matplotlib>=3.8"]
 
 [dependency-groups]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "mypy>=1.11"]
 exe = ["pyinstaller>=6.0"]
 
 [tool.uv]
@@ -31,3 +31,15 @@ package = false
 name = "tuna"
 url = "https://pypi.tuna.tsinghua.edu.cn/simple"
 default = true
+
+[tool.mypy]
+# 类型注解门禁（v5.0.0 起）：只要求"每个 def 都有参数与返回注解"，
+# 不追求 strict——tkinter 回调、*args、动态属性宁可空着也不写 cast 硬凑。
+python_version = "3.9"
+files = ["."]
+exclude = '(^|/)(\.venv|\.tmp|build|dist|docs|scripts|tests)/'
+disallow_untyped_defs = true
+warn_unused_ignores = true
+warn_return_any = true
+no_implicit_optional = true
+ignore_missing_imports = true
