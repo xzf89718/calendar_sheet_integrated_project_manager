@@ -2,7 +2,7 @@
 # setup.sh - create one-word command shims for the db_* submodules (Linux/macOS).
 #
 # After running this script you can type, from any directory:
-#   db_split <args>        (instead of: python3 -m db_split <args>)
+#   db_split <args>        (instead of: uv run python -m db_split <args>)
 #   db_copy / db_append / db_assign / db_recycled / db_analysis work the same.
 #
 # What it does:
@@ -10,6 +10,9 @@
 #   2. Writes one small bash shim per submodule into that folder.
 #   3. Symlinks them into ~/.local/bin (creating it if needed) so they
 #      land on PATH in most distributions.
+#
+# Requirements: uv on PATH (https://docs.astral.sh/uv/) and one `uv sync`
+# in this repo so the .venv exists; shims run `uv run --project <root>`.
 #
 # Usage (run once, from the project root):
 #   bash setup.sh
@@ -25,11 +28,11 @@ for m in $MODULES; do
     shim="$BIN/$m"
     cat > "$shim" <<EOF
 #!/usr/bin/env bash
-# One-word shim for: python3 -m $m
+# One-word shim for: uv run python -m $m
 SELF="\$(readlink -f "\${BASH_SOURCE[0]}")"
 PKG_ROOT="\$(cd "\$(dirname "\$SELF")/.." && pwd)"
 export PYTHONPATH="\$PKG_ROOT\${PYTHONPATH:+:\$PYTHONPATH}"
-exec python3 -m $m "\$@"
+exec uv run --project "\$PKG_ROOT" python -m $m "\$@"
 EOF
     chmod +x "$shim"
     echo "created $shim"
