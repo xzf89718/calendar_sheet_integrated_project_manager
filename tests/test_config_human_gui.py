@@ -1,0 +1,131 @@
+# -*- coding: utf-8 -*-
+"""配置编辑器的图形界面（方案 B）：只改值、保存前校验、写前备份。
+
+这些用例真的建 Tk 窗口（不 mainloop），改控件变量后走一遍保存流程——因为
+"界面上的值真的进了文件"是唯一值得断言的东西。无显示环境自动跳过。
+"""
+import json
+import os
+
+import pytest
+
+tk = pytest.importorskip("tkinter")
+
+from config_human import edit_gui
+
+BASE = {
+    "product_name": "旧产品",
+    "db_name": "old.db",
+    "_product_name说明": "注释要活下来",
+    "fields": [
+        {"name": "customer", "label": "客户", "type": "text"},
+        {"name": "start_date", "label": "开始日期", "type": "date"},
+        {"name": "status", "label": "状态", "type": "status",
+         "choices": ["进行中", "赢单"]},
+    ],
+    "status_closed": ["赢单"],
+    "calendar_dates": [
+        {"key": "start", "field": "start_date", "label": "开始",
+         "color": "#2e7d32", "show_calendar": True},
+        {"key": "followup", "field": "start_date", "label": "跟进",
+         "color": "#1565c0"},
+        {"key": "close", "field": "start_date", "label": "关闭",
+         "color": "#c62828"},
+        {"key": "append", "label": "追加", "color": "#6a1b9a"},
+    ],
+    "ui": {"show_icon": False, "default_view": "aggregate",
+           "calendar": {"max_per_day": 1, "max_per_day_view": 3}},
+}
+
+
+@pytest.fixture()
+def cfg_file(tmp_path):
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(BASE, ensure_ascii=False, indent=1) + "\n",
+                 encoding="utf-8")
+    return p
+
+
+@pytest.fixture()
+def app(cfg_file, monkeypatch):
+    """建窗口；把确认框打成"总是同意"，否则测试会卡在弹窗上。"""
+    monkeypatch.setattr(edit_gui.messagebox, "askyesno",
+                        lambda *a, **k: True)
+    monkeypatch.setattr(edit_gui.messagebox, "showerror",
+                        lambda *a, **k: None)
+    a = edit_gui.EditorApp(str(cfg_file))
+    yield a
+    a.destroy()
+
+
+def _close(app):
+    app.update_idletasks()
+
+
+def test_window_loads_all_sections(app):
+    _close(app)
+    tabs = [app.nb.tab(i, "text") for i in range(app.nb.index("end"))]
+    assert tabs == ["基本信息", "字段", "日历类别", "开关与界面"]
+    assert len(app.field_vars) == len(BASE["fields"])
+    assert len(app.cal_vars) == len(BASE["calendar_dates"])
+    assert len(app.switch_vars) == len(edit_gui.edit_core.EDITABLE_SWITCHES)
+
+
+def test_status_field_is_readonly_in_ui(app):
+    _close(app)
+    status_row = [r for r in app.field_vars if r["index"] == 2][0]
+    assert status_row["editable"] is False
+
+
+def test_collect_reports_only_changes(app):
+    _close(app)
+    assert app._collect()["top"] == {}
+    app.top_vars["product_name"].set("新产品")
+    changes = app._collect()
+    assert changes["top"] == {"product_name": "新产品"}
+
+
+def test_save_writes_file_and_backs_up(app, cfg_file):
+    _close(app)
+    app.top_vars["product_name"].set("编辑器改的")
+    app.field_vars[0]["label"].set("客户名")
+    app.cal_vars[0]["label"].set("立项")
+    app.new_fields.append({"name": "budget", "label": "预算",
+                           "type": "float"})
+    app._save()
+    text = cfg_file.read_text(encoding="utf-8")
+    assert "编辑器改的" in text
+    assert '"客户名"' in text
+    assert '"立项"' in text
+    assert '"budget"' in text
+    assert "_product_name说明" in text          # 注释没被吃掉
+    assert [f for f in os.listdir(cfg_file.parent) if ".bak_" in f]
+
+
+def test_save_rejects_invalid_choice_value(app, cfg_file):
+    """下拉框被赋了非法值（模拟异常输入）：保存要拒绝，文件不动。"""
+    _close(app)
+    before = cfg_file.read_text(encoding="utf-8")
+    app.switch_vars["ui.default_view"].set("不存在的视图")
+    app._save()
+    assert cfg_file.read_text(encoding="utf-8") == before
+
+
+def test_new_field_duplicate_name_is_reported(app):
+    """走界面上的"新增字段"通道时，重名应当被挡住（不写进待新增清单）。"""
+    _close(app)
+    dlg_result = {"name": "customer", "label": "重复", "type": "text",
+                  "choices": ""}
+
+    class _FakeDialog:
+        def __init__(self, master):
+            self.result = dlg_result
+
+    orig = edit_gui.NewFieldDialog
+    edit_gui.NewFieldDialog = _FakeDialog
+    try:
+        app.wait_window = lambda *a, **k: None
+        app._add_field()
+    finally:
+        edit_gui.NewFieldDialog = orig
+    assert app.new_fields == []
