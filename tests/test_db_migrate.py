@@ -321,86 +321,65 @@ def test_migration_v1_backfills_tombstones(tmp_path):
         d.close()
 
 
-# ---------- v5.7.0：旧库带回收站 / 收藏夹数据时必须能升上来 ----------
+# ---------- v5.7.0：golden 库参数化——从每个历史版本升到当前 ----------
 
-def _make_legacy_with_side_tables(path):
-    """整数主键的旧库，且**回收站与收藏夹里都有数据**（v3.1.0 ~ v5.1.x 的形态）。
+GOLDEN = sorted(FIXTURES.glob("db_v*.db"))
 
-    这两类表不在主 schema 里（分别由 _ensure_recycled_tables /
-    _ensure_fav_tables 按配置创建），v1 迁移曾经因此炸"no such table"。
+
+@pytest.mark.parametrize("fixture", GOLDEN, ids=lambda p: p.stem)
+def test_upgrade_from_each_golden_fixture(fixture, tmp_path):
+    """每个历史结构的 golden 库都能升到当前版本，且一条数据都不丢。
+
+    断言口径只认**行数**与**链的完整性**，不认具体 id：v0 走 uuid 化会重编
+    项目 id，这是设计。
     """
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.executescript(_legacy_schema())
-        conn.executescript("""
-        CREATE TABLE recycled_projects (
-            id INTEGER PRIMARY KEY, title TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'open', current_id INTEGER,
-            created_at TEXT NOT NULL,
-            recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime')));
-        CREATE TABLE recycled_snapshots (
-            id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL,
-            snapshot_at TEXT NOT NULL, customer TEXT, city TEXT,
-            product TEXT, start_date TEXT, followup_note TEXT, status TEXT,
-            amount REAL, changed_by TEXT, change_summary TEXT,
-            recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime')));
-        CREATE TABLE recycled_collection_items (
-            collection_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
-            position INTEGER NOT NULL DEFAULT 0,
-            recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime')));
-        CREATE TABLE collections (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-            created_at TEXT NOT NULL);
-        CREATE TABLE collection_items (
-            collection_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
-            position INTEGER NOT NULL DEFAULT 0,
-            UNIQUE(collection_id, project_id));
-        """)
-        conn.execute("INSERT INTO projects(id, title, created_at)"
-                     " VALUES (1, '活着的项目', '2026-01-01 00:00:00')")
-        conn.execute("INSERT INTO snapshots(project_id, snapshot_at, customer)"
-                     " VALUES (1, '2026-01-01 00:00:00', '甲')")
-        conn.execute("INSERT INTO snapshots(project_id, snapshot_at, customer)"
-                     " VALUES (1, '2026-02-01 00:00:00', '甲')")
-        conn.execute("UPDATE projects SET current_id=2 WHERE id=1")
-        conn.execute("INSERT INTO collections(id, name, created_at)"
-                     " VALUES (1, '重点', '2026-01-01 00:00:00')")
-        conn.execute("INSERT INTO collection_items VALUES (1, 1, 0)")
-        conn.execute("INSERT INTO recycled_projects(id, title, created_at,"
-                     " current_id, recycled_at) VALUES (9, '删掉的项目',"
-                     " '2026-01-03 00:00:00', 11, '2026-03-01 00:00:00')")
-        conn.execute("INSERT INTO recycled_snapshots(id, project_id,"
-                     " snapshot_at, customer, recycled_at) VALUES"
-                     " (10, 9, '2026-01-03 00:00:00', '乙', '2026-03-01 00:00:00')")
-        conn.execute("INSERT INTO recycled_snapshots(id, project_id,"
-                     " snapshot_at, customer, recycled_at) VALUES"
-                     " (11, 9, '2026-01-04 00:00:00', '乙', '2026-03-01 00:00:00')")
-        conn.commit()
-    finally:
-        conn.close()
+    import shutil
+    dst = tmp_path / fixture.name
+    shutil.copy2(fixture, dst)
 
+    conn = sqlite3.connect(str(dst))
+    tables = ("projects", "snapshots", "recycled_projects",
+              "recycled_snapshots", "collections", "collection_items")
+    before = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+              for t in tables}
+    ver_before = conn.execute("PRAGMA user_version").fetchone()[0]
+    conn.close()
 
-def test_legacy_db_with_recycle_and_favorites_migrates(tmp_path):
-    """回收站 / 收藏夹里有数据的远古库能升到最新，数据与父链都不丢。"""
-    path = tmp_path / "legacy.db"
-    _make_legacy_with_side_tables(path)
-
-    d = db_mod.Database(str(path))
+    d = db_mod.Database(str(dst))
     try:
         assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
-            db_migrate.CURRENT_VERSION
-        pid = d.list_projects()[0]["id"]
-        snaps = d.get_snapshots(pid)
-        assert len(snaps) == 2
-        assert [s["parent_id"] for s in snaps] == [None, snaps[0]["id"]]
-        assert len(d.list_collections()) == 1
-        assert d.collection_projects(d.list_collections()[0]["id"])
-        assert d.conn.execute(
-            "SELECT COUNT(*) FROM recycled_snapshots").fetchone()[0] == 2
-        rc = d.conn.execute(
-            "SELECT id, parent_id FROM recycled_snapshots "
-            "ORDER BY snapshot_at").fetchall()
-        assert rc[0]["parent_id"] is None
-        assert rc[1]["parent_id"] == rc[0]["id"]
+            db_migrate.CURRENT_VERSION, f"{fixture.stem} 版本不对"
+        after = {t: d.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                 for t in tables}
+        assert after == before, f"{fixture.stem} 迁移后行数变了"
+
+        # 主表与回收表的父链：首条 NULL，其余逐条相扣
+        for table, getter in (("snapshots", d.get_snapshots),
+                              ("recycled_snapshots", None)):
+            if table == "snapshots":
+                for r in d.list_projects(include_closed=True):
+                    snaps = getter(r["id"])
+                    ids = [s["id"] for s in snaps]
+                    assert [s["parent_id"] for s in snaps] == \
+                        [None] + ids[:-1], f"{fixture.stem} 链断了"
+            else:
+                for row in d.conn.execute(
+                        "SELECT DISTINCT project_id FROM recycled_snapshots"):
+                    rows = d.conn.execute(
+                        "SELECT id, parent_id FROM recycled_snapshots "
+                        "WHERE project_id=? ORDER BY snapshot_at, rowid",
+                        (row[0],)).fetchall()
+                    ids = [x["id"] for x in rows]
+                    assert [x["parent_id"] for x in rows] == [None] + ids[:-1], \
+                        f"{fixture.stem} 回收表链断了"
+
+        # 每个项目都有当前快照可读（迁移最怕 current_id 指丢）
+        for r in d.list_projects(include_closed=True):
+            assert d.get_current(r["id"]) is not None
     finally:
         d.close()
+
+    # 真的动过结构就要留备份
+    if ver_before != db_migrate.CURRENT_VERSION:
+        assert list(tmp_path.glob(f"{fixture.name}.backup_*.db")), \
+            f"{fixture.stem} 迁移前应留备份"
