@@ -1,6 +1,6 @@
 [project]
 name = "pm-workbench"
-version = "4.0.1"
+version = "5.0.0"
 description = "日历表格聚合项目跟进工作台：Tkinter 桌面端 + 单 SQLite 文件的数据跟进工具"
 readme = "README.md"
 license = "MIT"
@@ -21,7 +21,6 @@ plot = ["matplotlib>=3.8; python_version >= '3.9'"]
 
 [dependency-groups]
 dev = ["pytest>=8.0"]
-docs = ["sphinx>=7.0", "sphinx-rtd-theme>=2.0", "openpyxl>=3.0"]
 exe = ["pyinstaller>=6.0"]
 
 [tool.uv]

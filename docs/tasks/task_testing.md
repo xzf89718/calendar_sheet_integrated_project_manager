@@ -39,10 +39,9 @@
 uv run python -m pytest tests/ -q
 ```
 
-> 期望（2026-12-03 基线，装了 `--extra plot`）：`297 passed / 2 skipped / 5 failed`；
-> 不装 matplotlib 时 `294 passed / 5 skipped`。5 个失败全部在
-> `tests/test_db_analysis.py` 的 timeline 用例（rolling 窗口起止月份写死，
-> 随当月漂移，属既有脆弱性，不是回归）。
+> 期望（2026-12-03 基线，装了 `--extra plot`）：`302 passed / 2 skipped`；
+> 不装 matplotlib 时 `299 passed / 5 skipped`。timeline 的日期脆弱性已在
+> v4.0.1 修掉（数据相对今天构造），此基线应随月份变化保持全绿。
 
 ```bash
 uv run python tests/smoke.py
@@ -60,5 +59,6 @@ uv run python tests/smoke.py
 
 - 跑完 `scripts/show_icon.ps1` / `show_icon.sh` 显示 modified：已知良性（测试
   重写成 CRLF），`git checkout HEAD -- scripts/show_icon.ps1 scripts/show_icon.sh` 还原。
-- timeline 5 个失败：改 timeline 相关代码时顺带修正这些写死月份的断言。
+- timeline 用例再出现跨月失败：说明有用例把月份标签或"今天"写死了，按
+  `_rel()` / `_rolling_labels()` 的写法改（v4.0.1 的修法）。
 - 中文 Windows 收集阶段崩：检查 `tests/pytest.ini` 是否混进了非 ASCII 字节。

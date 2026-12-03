@@ -11,9 +11,9 @@
 | 1 | **交付目标是客户能独立使用的桌面软件**；挂到 agent / AI 对话里是可选添头。任何改动都要让"没有 AI 的用户"能装、能跑、能排障——不能只对 agent 友好 | 人工：按 README「安装与启动」在干净环境走一遍能启动 |
 | 2 | 依赖只经 `pyproject.toml` + `uv.lock` 管理；不新增 `requirements*.txt`，不往 `.venv` 手装包 | 人工：`git status` 无 requirements 文件；`uv sync` 后 `uv run python -c "import openpyxl"` 成功 |
 | 3 | 所有入口用 `uv run python ...` 跑；直接 `python` 视为没验证 | 人工：交付命令里 `uv run` 前缀齐全 |
-| 4 | 改 CLI 参数或行为 ⇒ 同步该子包 `README.md`；改版本 ⇒ README 头 / `docs/conf.py` release / `pyproject.toml` version 三处同步 | 人工：`grep` 三处版本号一致 |
-| 5 | 源码 UTF-8 + 首行 `# -*- coding: utf-8 -*-`；注释、docstring、提交信息、README 用中文；`.ps1` 与 `tests/pytest.ini` 必须纯 ASCII | 自动：`uv run python -m pytest tests/ -q`（test_config 覆盖 ini 编码）；人工：diff 里 `.ps1` 无中文 |
-| 6 | docstring 是硬要求，Sphinx 原生 reST 风格；改过被 `docs/*.rst` 收录的模块必须跑 `check_docs` | 自动：`uv run python scripts/check_docs.py`（期望末行 `all NN files clean`） |
+| 4 | 改 CLI 参数或行为 ⇒ 同步该子包 `README.md`；改版本 ⇒ `README.md` 标题与 `pyproject.toml` 的 `version` 两处同步 | 人工：`grep` 两处版本号一致 |
+| 5 | 源码 UTF-8 + 首行 `# -*- coding: utf-8 -*-`；注释、提交信息、README 用中文；`.ps1` 与 `tests/pytest.ini` 必须纯 ASCII | 自动：`uv run python -m pytest tests/ -q`（test_config 覆盖 ini 编码）；人工：diff 里 `.ps1` 无中文 |
+| 6 | **注释分三层**（v5.0.0 起，不再写函数 docstring）：① 文件级——每个 `.py` 顶部一段 `#` 注释写清职责 / 对外入口 / 依赖 / 约束；② class 级——class 上方 `#` 注释写用途 / 构造 / 方法分组概览 / 典型用法；③ 函数级——**不写 docstring**，只在有坑、有用户决策、有历史 BUG 时写行内 `#`。`scripts/` 与 `tests/` 例外：保留 docstring（人与机器的接口、用例意图） | 人工：改动过的文件三层齐备；`git diff` 里函数体内不出现新的 `"""` |
 | 7 | 测试只读写临时目录，**绝不**读写源码目录的 `fields.json` 或真实 `.db` | 自动：`tests/conftest.py` 构造最小配置；人工：测试后 `git status` 无新 `.db` |
 | 8 | 目标 Python 3.8+：不用 3.9+ 语法（`list[str]` 运行时求值、`match`、`X \| Y` 类型） | 人工：新增代码里无上述语法 |
 | 9 | 面向用户的错误：中文、进 stderr、退出码 1、不打 traceback | 自动：`tests/test_submodule_cli.py` 等断言 stderr 与退出码 |
@@ -69,7 +69,7 @@
 | 动 `fields.json` 相关逻辑、`CFG` | [docs/tasks/task_fields_config.md](docs/tasks/task_fields_config.md) | 配置驱动与 import 时冻结绑定 |
 | 加 / 改 CLI 子命令与参数 | [docs/tasks/task_cli.md](docs/tasks/task_cli.md) | 退出码、字段名、`--db` 有无 |
 | 加 / 改测试 | [docs/tasks/task_testing.md](docs/tasks/task_testing.md) | conftest、GUI 规矩、双平台 |
-| 改文档 / docstring | [docs/tasks/task_docs.md](docs/tasks/task_docs.md) | check_docs、Sphinx、版本三处 |
+| 写注释 / 改版本号 | [docs/tasks/task_docs.md](docs/tasks/task_docs.md) | 注释三层、版本两处 |
 | 发版本 / 打包 exe | [docs/tasks/task_release.md](docs/tasks/task_release.md) | 版本规则与 `dist/` 内容 |
 | 排查诡异行为 | [docs/tasks/task_pitfalls.md](docs/tasks/task_pitfalls.md) | 踩过的坑与历史 BUG |
 | 某个子包的用法与参数 | 该包目录下 `README.md` | 面向用户的用法说明 |
@@ -78,15 +78,12 @@
 ## ⑤ 环境与部署
 
 - **解释器**：Python 3.8~3.14；`.python-version` 钉 3.14（3.15 装不上依赖）。
-- **装依赖**：`uv sync` → 仓库根 `.venv`。非默认组按需：`uv sync --group docs`
-  （Sphinx）、`uv sync --group exe`（PyInstaller）、`uv sync --extra plot`
-  （matplotlib）。
+- **装依赖**：`uv sync` → 仓库根 `.venv`。非默认组按需：`uv sync --group exe`
+  （PyInstaller）、`uv sync --extra plot`（matplotlib）。
 - **启动 / 校验**：`uv run python main.py`；`uv run python main.py --check-config`
   （期望退出码 `0`）。
-- **测试**：`uv run python -m pytest tests/ -q`（期望 `297 passed` 起，
-  5 个 timeline 失败属既有，见 task_testing）。
-- **文档**：`uv run python scripts/check_docs.py`（期望 `all NN files clean`）；
-  `pwsh scripts/build_docs.ps1`（产出 `docs/build/html`）。
+- **测试**：`uv run python -m pytest tests/ -q`（期望 `302 passed / 2 skipped`，
+  见 task_testing）。
 - **打包**：`pwsh ./build_exe.ps1`（先 `uv sync --group exe`），产物平铺在 `dist/`。
 - **环境变量**：运行期软件不读任何环境变量（不联网）。构建侧只有 uv 的
   `UV_DEFAULT_INDEX`（默认已指向清华镜像，见 `pyproject.toml`）。

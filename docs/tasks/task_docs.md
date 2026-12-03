@@ -1,60 +1,58 @@
-# 任务：文档与 docstring
+# 任务：注释与版本号
 
-> 最后核对：2026-12-03（v4.0.0）
-> 验证方式：`uv run python scripts/check_docs.py`（期望末行 `all NN files clean`）
-> 用途：改 docstring、动 Sphinx 配置、加 `docs/*.rst`、改版本号前必读。
-> 只改面向用户的用法说明时去对应包的 `README.md`。
-> 相关红线：AGENTS.md ①-6（docstring 硬要求）、①-4（版本三处同步）
+> 最后核对：2026-12-03（v5.0.0）
+> 验证方式：人工核对物——改动过的文件三层注释齐备；`grep` 两处版本号一致
+> 用途：写注释、改版本号前必读。改 CLI 参数去 [task_cli.md](task_cli.md)，
+> 发版打包去 [task_release.md](task_release.md)。
+> 相关红线：AGENTS.md ①-6（注释三层）、①-4（版本两处同步）、①-10（不写废话注释）
 
 ## 适用 / 不适用
 
-- 适用：写 / 改 docstring，新增被文档化的模块，动 `docs/conf.py`、
-  `scripts/check_docs.py`、`scripts/build_docs.ps1`。
-- 不适用：改 `CHANGELOG.md` 条目内容与发版流程（去 [task_release.md](task_release.md)）。
+- 适用：新增文件、新增 class、动版本号。
+- 不适用：改业务逻辑本身（去对应任务文件）；改 CHANGELOG 条目（去 task_release）。
 
 ## 变量
 
-- 〔模块名〕：被 `docs/<module>.rst` 的 `.. automodule::` 收录的模块。
+- 〔X.Y.Z〕：新版本号。
+- 〔文件名〕：本次新增 / 改动的 `.py`。
 
 ## 步骤
 
-1. docstring 用 **Sphinx 原生 reST 风格**（不用 Napoleon / Google 风格）：
-   `中文摘要 + 说明 + :param: / :type: / :return: / :rtype:`，`:raises:` 按需。
-2. `scripts/check_docs.py` 扫描仓库 `.py`（跳过 tests / docs / build / dist /
-   exports / backups / bin / `__pycache__` / `.venv`），报三件事：缺 docstring；
-   doc 声明 `:return:` 但函数体没有返回值；函数体有返回值但 doc 没 `:return:`。
-3. 新增被文档化模块：写 `docs/<module>.rst`（`.. automodule::`）并登记到
-   `docs/index.rst` 的 toctree。
-4. 改完跑体检：
+1. **文件级注释**：每个 `.py` 在 `# -*- coding: utf-8 -*-` 之后、import 之前，
+   写一段 `#` 注释，固定四段内容：
+   - 职责：这个文件负责什么（一句话）；
+   - 对外入口：别的模块从这里拿什么（函数 / class / 常量）；
+   - 上下游依赖：依赖谁、被谁用；
+   - 约束：不能违反的规则（如"不 import tkinter"、"绝不写库"）。
+2. **class 级注释**：class 上方写 `#` 注释，写四件事：
+   - 用途（一句话）；
+   - 构造参数的含义与副作用；
+   - 成员方法**分组概览**（如 "CRUD / 查询引擎 / 收藏夹 / 日历取数 / 校验"），
+     **不逐方法列举**；
+   - 一段典型用法（`with` / 生命周期 / 何时 close）。
+3. **函数级**：不写 docstring。只在三种情况下写行内 `#`：
+   用户决策与红线（带日期）、非显而易见的设计理由、坑与历史 BUG。
+4. **例外**：`scripts/` 与 `tests/` 的下函数保留 docstring——前者是人和机器的
+   接口（`--help`、参数说明），后者是用例意图与"钉的是哪条用户决策"。
+5. **改版本号**：只改两处——
 
 ```bash
-uv run python scripts/check_docs.py
+grep -n "vX.Y.Z" README.md | head -1
+grep -n '^version = "X.Y.Z"' pyproject.toml
 ```
 
-> 期望：末行 `all NN files clean`，退出码 `0`；有问题的文件会逐行打印
-> `L行号 函数名: 问题描述`。
-
-5. 需要出 HTML 时：
-
-```powershell
-pwsh scripts/build_docs.ps1
-```
-
-> 期望：先打印 `all NN files clean`，再打印 `done: docs/build/html/index.html`，
-> 并自动打开页面（产物在 `docs/build/`，已被 gitignore）。
-
-6. 版本号三处同步：`README.md` 标题、`docs/conf.py` 的 `release`、
-   `pyproject.toml` 的 `version`。改完用
-   `git diff --stat README.md docs/conf.py pyproject.toml` 确认三处都动了。
+> 期望：两条命令各命中一行，版本号一致；`uv lock` 会同步 `uv.lock` 里的
+> `pm-workbench` 版本（改完记得跑一遍并提交）。
 
 ## 验收
 
-- [ ] `check_docs` 全绿。
-- [ ] 新增模块已在 `docs/index.rst` 登记，`build_docs.ps1` 能构建通过。
-- [ ] 若改了版本，三处一致（人工核对 `git diff --stat`）。
+- [ ] 新增 / 改动文件的文件级与 class 级注释齐备，四段内容都有。
+- [ ] 函数体内没有新增 `"""`（`git diff` 自查）。
+- [ ] 改了版本号时两处一致，`uv.lock` 已更新。
 
 ## 失败与例外
 
-- `check_docs` 报 `.venv` 里的文件：说明 `SKIP_DIRS` 丢了 `.venv`，补回即可。
-- 构建报 `ModuleNotFoundError`：先 `uv sync --group docs`（Sphinx 在 docs 组，
-  默认 `uv sync` 不装）。
+- 需要写"为什么这么绕"时，写行内 `#` + 日期 + 决策来源，别写进文件头（文件头
+  只写结构信息）。
+- 觉得某 class 需要逐方法说明时，先问是不是职责太杂：优先拆 class，而不是把
+  成员清单写成注释。
