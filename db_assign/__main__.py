@@ -12,13 +12,14 @@
 # 赋值动作全程可追溯、可对比、可回溯。
 
 import argparse
+from typing import Any
 import sys
 
 from db import Database
 import db_assign.assign_core as core
 
 
-def _resolve_field(name_or_label: str) -> str | None:
+def _resolve_field(name_or_label: str) -> Any:
     from config import CFG
     cols = [c for c, _h in CFG.display_cols if c != "id"]
     if name_or_label in cols:

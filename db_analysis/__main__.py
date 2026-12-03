@@ -300,9 +300,9 @@ def main(argv: list[str] | None = None) -> int:
             results = []                        # [(field, label, segments)]
             for f in a.field:
                 label = label_of.get(f, f)
-                got = fn(db, [f], closed=a.closed, top=a.top,
-                         where=a.where, date_field=date_field,
-                         d1=d1, d2=d2)
+                got = algo_pie.cmd_pies(
+                    db, [f], closed=a.closed, top=a.top,
+                    where=a.where, date_field=date_field, d1=d1, d2=d2)
                 segments = got[0][1] if got else []
                 if segments:
                     results.append((f, label, segments))
@@ -368,15 +368,15 @@ def main(argv: list[str] | None = None) -> int:
                           else "滚动 12 个月（当月-6 至 当月+5）")
             n_proj = sum(len(g) for _n, g in groups)
             chap = "；".join(f"{n} {len(g)}" for n, g in groups)
-            conds = list(a.where or [])
-            conds.append(f"模式{a.mode}")
+            t_conds: list[str] = list(a.where or [])
+            t_conds.append(f"模式{a.mode}")
             if a.split:
-                conds.append("split")
+                t_conds.append("split")
             if adds:
-                conds.append(f"加列{'-'.join(adds)}")
+                t_conds.append(f"加列{'-'.join(adds)}")
             if a.sort:
-                conds.append(f"排序{a.sort}{'降' if a.desc else '升'}")
-            conds = _safe("_".join(conds)) if conds else "全量"
+                t_conds.append(f"排序{a.sort}{'降' if a.desc else '升'}")
+            conds = _safe("_".join(t_conds)) if t_conds else "全量"
             stem = "-".join([tlcfg["start"], tlcfg["next"],
                              tlcfg["close"]] + adds)
             if a.dump:                  # 终端打印 csv，不写文件
@@ -425,9 +425,10 @@ def main(argv: list[str] | None = None) -> int:
                 d1 = _norm_date(win[0], "--from/--last")
                 d2 = _norm_date(win[1], "--to")
                 _check_window_order(d1, d2)
-            res = fn(db, a.row, a.col, closed=a.closed, top=a.top,
-                     where=a.where, date_field=date_field,
-                     d1=d1, d2=d2)
+            chi2_res = algo_chi2.cmd_chi2(
+                db, a.row, a.col, closed=a.closed, top=a.top,
+                where=a.where, date_field=date_field, d1=d1, d2=d2)
+            res = chi2_res
             conds = _cond_summary(a, d1, d2)
             scope = ("open 项目" + ("，含已归档" if a.closed else "")
                      + (f"，日期窗 {a.date_field or '跟进'}"

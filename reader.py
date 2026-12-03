@@ -165,7 +165,7 @@ class ProjectReader(tk.Toplevel):
         # before= 钉在内容区最上方（与 left_wrap 同父，排它前面）
         self.banner.pack(fill="x", pady=(0, 6), before=self.left_wrap)
 
-    def _show_snapshot(self, cur: "sqlite3.Row | dict") -> None:
+    def _show_snapshot(self, cur: "sqlite3.Row | dict | None") -> None:
         for f, lbl in self.cur_labels.items():
             lbl.config(text="" if cur is None or cur[f] is None
                        else str(cur[f]))

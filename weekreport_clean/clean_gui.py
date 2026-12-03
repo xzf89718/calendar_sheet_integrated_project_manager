@@ -98,7 +98,7 @@ class CleanApp(tk.Tk):
             return
         # 跟进记录列：优先周报模板标签，其次包含"跟进"（与 CLI 同源）
         prefer = core.weekly_note_label(CFG.templates)
-        self.note_idx = core.find_note_idx(self.headers, prefer)
+        self.note_idx = core.find_note_idx(self.headers, prefer or "")
         self._fill(self.tree_up, self.rows)
         self.tree_low.delete(*self.tree_low.get_children())
         self.stat.config(

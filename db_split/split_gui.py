@@ -7,6 +7,7 @@
 import os
 import sys
 import tkinter as tk
+from typing import Any
 from tkinter import ttk, filedialog, messagebox
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

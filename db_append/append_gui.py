@@ -12,6 +12,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 import tkinter as tk
+from typing import Any
 from tkinter import filedialog, messagebox
 
 from db import Database                       # noqa: E402

@@ -40,12 +40,14 @@ def load_rows(ws: Any) -> tuple[list[str], list]:
 
 
 def clean_rows(headers: list[str], rows: list,
-               note_idx: int) -> tuple[list, int]:
+               note_idx: int | None) -> tuple[list, int]:
     kept = []
     dropped = 0
     for r in rows:
         d = parse_date(r[0] if len(r) > 0 else None)   # 第一列 -> (y,m,d)
-        note = str(r[note_idx]) if len(r) > note_idx and r[note_idx] else ""
+        note = (str(r[note_idx])
+                if note_idx is not None and len(r) > note_idx
+                and r[note_idx] else "")
         # 按日期三元组匹配：跟进记录里任何写法的同一天都算命中
         if d and d in extract_dates(note):
             kept.append(r)

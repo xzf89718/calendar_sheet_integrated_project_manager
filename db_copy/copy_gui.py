@@ -13,6 +13,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 import tkinter as tk
+from functools import partial
 from typing import Any
 from typing import Any, Callable
 from tkinter import ttk, filedialog, messagebox
@@ -29,7 +30,7 @@ def _build_cols() -> list[tuple[str, str, int]]:
     for name, head in CFG.display_cols:
         if name in ("id", "title"):
             continue
-        cols.append((name, head, 110))
+        cols.append((str(name), str(head), 110))
         if len(cols) >= 5:          # 列太多挤不下，取前几个显示列
             break
     cols += [("snaps", "快照数", 70), ("last_at", "最近更新", 150)]
@@ -48,7 +49,8 @@ def rowdict(r: Any) -> dict:
 
 # 列筛选勾选清单（Excel 式）。on_apply(set 或 None)。
 class FilterPopup(tk.Toplevel):
-    def __init__(self, master: tk.Toplevel, col_name: str, values: list[str],
+    def __init__(self, master: tk.Misc, col_name: str,
+                 values: list[str],
                  selected: set[str],
                  on_apply: "Callable[[list[str]], None]") -> None:
         super().__init__(master)
@@ -76,7 +78,6 @@ class FilterPopup(tk.Toplevel):
         tk.Button(btns, text="取消",
                   command=self.destroy).pack(side="right")
         self.grab_set()
-        self.transient(master)
 
     def _all(self, b: bool) -> None:
         for v in self.vars.values():
@@ -90,7 +91,7 @@ class FilterPopup(tk.Toplevel):
 
 # 日期区间筛选（工具内表格用）：从 ~ 到，留空=不限。
 class RangePopup(tk.Toplevel):
-    def __init__(self, master: tk.Toplevel, col_name: str, current: str,
+    def __init__(self, master: tk.Misc, col_name: str, current: str,
                  on_apply: "Callable[[object], None]") -> None:
         super().__init__(master)
         self.on_apply = on_apply
@@ -118,7 +119,6 @@ class RangePopup(tk.Toplevel):
         tk.Button(btns, text="取消", width=8,
                   command=self.destroy).pack(side="right")
         self.grab_set()
-        self.transient(master)
 
     def _clear(self) -> None:
         self.on_apply("")
@@ -135,12 +135,11 @@ class RangePopup(tk.Toplevel):
 
 # 单侧库的项目表：搜索框 + 可排序/可筛选的 Treeview。
 class SidePanel(tk.LabelFrame):
-    def __init__(self, master: tk.Toplevel, title: str) -> None:
+    def __init__(self, master: tk.Misc, title: str) -> None:
         super().__init__(master, text=title, padx=6, pady=6)
         self.rows_all: list = []
-        self.filters: dict[str, object] = {
-            c: None for c, _h, _w in COLS}
-        self.sort_col = None
+        self.filters: dict[str, Any] = {c: None for c, _h, _w in COLS}
+        self.sort_col: str | None = None
         self.sort_rev = False
         srow = tk.Frame(self)
         srow.pack(fill="x", pady=(0, 4))
@@ -153,7 +152,7 @@ class SidePanel(tk.LabelFrame):
         self.tree = ttk.Treeview(self, columns=cols, show="headings",
                                  selectmode="extended", height=18)
         for c, h, w in COLS:
-            self.tree.heading(c, text=h, command=lambda cc=c: self.sort(cc))
+            self.tree.heading(c, text=h, command=partial(self.sort, c))
             self.tree.column(c, width=w, anchor="w",
                              stretch=(c == "title"))
         self.tree.pack(side="left", fill="both", expand=True)
@@ -182,8 +181,7 @@ class SidePanel(tk.LabelFrame):
     def load(self, db: Database) -> None:
         self.rows_all = [rowdict(r) for r in core.list_projects(db)]
         self.sort_col = None
-        self.filters: dict[str, object] = {
-            c: None for c, _h, _w in COLS}
+        self.filters = {c: None for c, _h, _w in COLS}
         self.offset = 0
         self.refill()
 
@@ -196,9 +194,12 @@ class SidePanel(tk.LabelFrame):
         for c, sel in self.filters.items():
             if sel is None:
                 continue
+            sel = self.filters[c]
             if isinstance(sel, tuple):        # 日期区间
                 d1, d2 = sel
-                def in_range(r, c=c, d1=d1, d2=d2):
+                def in_range(r: dict, c: str = c,
+                             d1: str | None = d1,
+                             d2: str | None = d2) -> bool:
                     v = str(r[c])[:10]
                     return bool(v) and (not d1 or v >= d1) \
                         and (not d2 or v <= d2)
@@ -262,7 +263,7 @@ class SidePanel(tk.LabelFrame):
             if self.filters.get(c) is not None:
                 mark += " 🔽"
             self.tree.heading(c, text=h + mark,
-                              command=lambda cc=c: self.sort(cc))
+                              command=partial(self.sort, c))
 
     def _header_menu(self, ev: tk.Event) -> None:
         if self.tree.identify_region(ev.x, ev.y) != "heading":
@@ -271,27 +272,28 @@ class SidePanel(tk.LabelFrame):
         col = COLS[int(col.lstrip("#")) - 1][0]
         # 日期类列用区间筛选（与主程序一致）
         if col in ("last_at",):
-            def apply_range(rng):
+            def apply_range(rng: object) -> None:
                 self.filters[col] = rng
                 self._refresh_headings()
                 self.refill()
-            RangePopup(self, dict((c, h) for c, h, _w in COLS)[col],
-                       self.filters[col], apply_range)
+            RangePopup(self, str(dict((c, h) for c, h, _w in COLS)[col]),
+                       str(self.filters[col] or ""), apply_range)
             return
         values = sorted({str(r[col]) for r in self.rows_all})
 
-        def apply(sel):
+        def apply(sel: object) -> None:
             self.filters[col] = sel
             self.offset = 0
             self._refresh_headings()
             self.refill()
 
-        FilterPopup(self, dict((c, h) for c, h, _w in COLS)[col], values,
-                    self.filters[col], apply)
+        cur_sel = self.filters[col]
+        FilterPopup(self, str(dict((c, h) for c, h, _w in COLS)[col]), values,
+                    set(cur_sel) if isinstance(cur_sel, (set, list, tuple))
+                    else set(), apply)
 
     def clear_filters(self) -> None:
-        self.filters: dict[str, object] = {
-            c: None for c, _h, _w in COLS}
+        self.filters = {c: None for c, _h, _w in COLS}
         self.search_var.set("")
         self.offset = 0
         self._refresh_headings()
@@ -312,8 +314,8 @@ class CopierApp(tk.Tk):
         gui_fonts.apply(self, "db_copy")
         self.title("项目库复制器 v1.1.0")
         gui_fonts.apply_window(self, "db_copy", 1520, 780)
-        self.db_a = None
-        self.db_b = None
+        self.db_a: "Database | None" = None
+        self.db_b: "Database | None" = None
         self._build()
 
     def _build(self) -> None:
@@ -370,7 +372,7 @@ class CopierApp(tk.Tk):
                                fg="#666666")
         self.status.pack(side="left", padx=12)
 
-    def _pick(self, var: str) -> None:
+    def _pick(self, var: tk.StringVar) -> None:
         p = filedialog.askopenfilename(
             parent=self,
             filetypes=[("SQLite 数据库", "*.db"), ("所有", "*.*")])
@@ -424,6 +426,8 @@ class CopierApp(tk.Tk):
                 f"追加为 B 库的新项目。\n\n"
                 f"B 库已有数据不会被修改或删除。继续？",
                 parent=self):
+            return
+        if self.db_a is None or self.db_b is None:
             return
         try:
             np_, ns = core.copy_projects(self.db_a, self.db_b, pids)

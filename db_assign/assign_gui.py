@@ -231,7 +231,7 @@ class AssignApp(tk.Tk):
         messagebox.showinfo("完成", msg, parent=self)
 
     @staticmethod
-    def _setup(tree: ttk.Treeview, heads: object) -> None:
+    def _setup(tree: ttk.Treeview, heads: Any) -> None:
         tree.delete(*tree.get_children())      # 先清旧行，防换列后残留
         tree.configure(columns=list(range(len(heads))))
         for i, h in enumerate(heads):
