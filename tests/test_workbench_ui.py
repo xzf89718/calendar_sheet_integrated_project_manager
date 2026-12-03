@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from conftest import PROJECT_ROOT, _patch_cfg, minimal_config_data
+from conftest import PROJECT_ROOT, _patch_cfg, minimal_config_data, pid_by_row
 from workbench_ui import bench_core as bc
 
 
@@ -75,17 +75,17 @@ def test_cli_new_follow_show_roundtrip(pkg):
     assert "已创建项目 #1" in r.stdout
 
     # v5.1.0：status 值域开始校验，必须用 fields.json 里的合法值
-    r = run_ui(pkg, "follow", "1", "--set", "status=跟进中")
+    r = run_ui(pkg, "follow", pid_by_row(pkg), "--set", "status=跟进中")
     assert r.returncode == 0
     assert "已追加快照" in r.stdout
 
-    r = run_ui(pkg, "show", "1")
+    r = run_ui(pkg, "show", pid_by_row(pkg))
     assert r.returncode == 0
     assert "项目 #1  厂家A" in r.stdout
     assert "历史（2 条，新在上）" in r.stdout
     assert "创建项目" in r.stdout
 
-    r = run_ui(pkg, "show", "1", "--hist", "2")
+    r = run_ui(pkg, "show", pid_by_row(pkg), "--hist", "2")
     assert r.returncode == 0
     assert "第 2 条历史" in r.stdout
 
@@ -238,7 +238,7 @@ def test_cli_export_and_backup(pkg):
 def test_cli_weekly(pkg):
     """v3.9.0：weekly 裸参数 → exports/ 内自动命名 xlsx。"""
     run_ui(pkg, "new", "--set", "customer=厂家A")
-    run_ui(pkg, "follow", "1", "--note", "本周跟进")
+    run_ui(pkg, "follow", pid_by_row(pkg), "--note", "本周跟进")
     r = run_ui(pkg, "weekly")
     assert r.returncode == 0
     outs = list((pkg / "exports").glob("weekly_*.xlsx"))
@@ -249,7 +249,7 @@ def test_cli_weekly(pkg):
 def test_cli_weekly_csv(pkg):
     """v3.9.0：weekly --csv → 单文件两段 CSV（本周跟进/下周计划）。"""
     run_ui(pkg, "new", "--set", "customer=厂家A")
-    run_ui(pkg, "follow", "1", "--note", "本周跟进")
+    run_ui(pkg, "follow", pid_by_row(pkg), "--note", "本周跟进")
     r = run_ui(pkg, "weekly", "--csv", "--date-from", "2026-01-05",
                "--date-to", "2026-01-11", "--plan-from", "2026-01-12",
                "--plan-to", "2026-01-18")

@@ -212,3 +212,26 @@ def seeded(dbs):
                        product="产品P5", amount=7, qty=7,
                        status="输单", start_date="2026-01-31")
     return dbs
+
+
+def pid_by_row(pkg, n=1):
+    """按创建顺序取第 n 个项目 id（等价于改造前的自增 1、2、3…）。
+
+    v5.2.0 起主键是 uuid，测试不能再写死 "1"；SQLite 仍保留隐式 rowid，
+    用它按创建顺序取。
+
+    :param pkg: 源码树副本目录（其下有 sales_pm.db）。
+    :type pkg: pathlib.Path
+    :param n: 第几个（1 起）。
+    :type n: int
+    :return: 项目 id（uuid 字符串）。
+    :rtype: str
+    """
+    import sqlite3 as _s
+    conn = _s.connect(str(pkg / "sales_pm.db"))
+    try:
+        rows = [r[0] for r in conn.execute(
+            "SELECT id FROM projects ORDER BY rowid")]
+        return rows[n - 1]
+    finally:
+        conn.close()

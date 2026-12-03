@@ -16,7 +16,7 @@ import sys
 
 import pytest
 
-from conftest import PROJECT_ROOT
+from conftest import PROJECT_ROOT, pid_by_row
 from test_workbench_ui import copy_pkg, run_ui
 
 HAS_MPL = importlib.util.find_spec("matplotlib") is not None
@@ -572,14 +572,14 @@ def test_timeline_add_col_line_draws(pkg):
     """--add-col 默认 line 画法：从开始日期连线到该列日期。"""
     import json as _json
     _mk(pkg, "甲", "2026-08-01", "2026-11-20")
-    r0 = run_ui(pkg, "follow", "1", "--set", "accept_date=2026-09-10")
+    r0 = run_ui(pkg, "follow", pid_by_row(pkg), "--set", "accept_date=2026-09-10")
     # 库表还没有该列，先补进配置再跟进
     p = pkg / "fields.json"
     d = _json.loads(p.read_text(encoding="utf-8"))
     d["fields"].append({"name": "accept_date", "label": "验收日期",
                         "type": "date"})
     p.write_text(_json.dumps(d, ensure_ascii=False), encoding="utf-8")
-    r0 = run_ui(pkg, "follow", "1", "--set", "accept_date=2026-09-10")
+    r0 = run_ui(pkg, "follow", pid_by_row(pkg), "--set", "accept_date=2026-09-10")
     assert r0.returncode == 0, r0.stderr
     r = run_ana(pkg, "timeline", "--add-col", "accept_date")
     assert r.returncode == 0, r.stderr
