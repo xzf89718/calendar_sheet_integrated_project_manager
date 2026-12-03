@@ -15,9 +15,11 @@ import sys
 import db_migrate
 from db import Database
 import db_copy.copy_core as core
+import console_io
 
 
 def main(argv: list[str] | None = None) -> int:
+    console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     ap = argparse.ArgumentParser(
         prog="db_copy", description="把源库项目（含全部历史）追加到目标库")
     ap.add_argument("src", nargs="?", help="源库 A 路径")

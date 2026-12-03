@@ -27,6 +27,8 @@ from config import CFG
 from .clean_core import (
     clean_rows, find_note_idx, load_rows, weekly_note_label)
 
+import console_io
+
 
 # 业务错误：消息直接给用户看，不带 traceback。
 class CliError(Exception):
@@ -126,6 +128,7 @@ def cmd_gui(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     ap = argparse.ArgumentParser(
         prog="weekreport_clean",
         description="周报清洗：同一天匹配，去掉非真实当日跟进的行")

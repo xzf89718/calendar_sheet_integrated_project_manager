@@ -13,13 +13,13 @@ import pytest
 
 import db as db_mod
 import db_migrate
-from conftest import PROJECT_ROOT
+from conftest import sub_env, PROJECT_ROOT
 from test_workbench_ui import copy_pkg
 
 
 def _run(mod, *argv, cwd):
     return subprocess.run([sys.executable, "-m", mod, *argv],
-                          capture_output=True, text=True, timeout=120,
+                          capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=120,
                           cwd=str(cwd))
 
 

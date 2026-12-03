@@ -30,6 +30,7 @@ import argparse
 from typing import Callable
 import os
 import sys
+import console_io
 
 # 冻结绑定坑：bench_core 与 __main__ 都以包内绝对导入进入，
 # conftest 对 config/db 等模块量的 patch 才能生效。
@@ -372,6 +373,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> None:
+    console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     av = list(sys.argv[1:] if argv is None else argv)
     # gui 在 argparse 之前拦截透传：argparse 的 REMAINDER 吞不下
     # 选项形参（--view 之类），直接整体转交 main.py 最稳。

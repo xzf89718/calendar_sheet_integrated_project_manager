@@ -9,6 +9,8 @@ import os
 import subprocess
 import sys
 
+from conftest import sub_env
+
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 MODULES = ["db_copy", "db_append", "db_split", "db_assign",
@@ -18,7 +20,7 @@ MODULES = ["db_copy", "db_append", "db_split", "db_assign",
 def _run(args, cwd=PROJECT_ROOT):
     return subprocess.run(
         [sys.executable] + args, cwd=cwd,
-        capture_output=True, text=True, timeout=120)
+        capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=120)
 
 
 def test_all_modules_expose_icon_flags():

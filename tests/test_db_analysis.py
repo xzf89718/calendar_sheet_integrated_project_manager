@@ -16,7 +16,7 @@ import sys
 
 import pytest
 
-from conftest import PROJECT_ROOT, pid_by_row
+from conftest import sub_env, PROJECT_ROOT, pid_by_row
 from test_workbench_ui import copy_pkg, run_ui
 
 HAS_MPL = importlib.util.find_spec("matplotlib") is not None
@@ -77,7 +77,7 @@ def _month_first(index):
 def run_ana(pkg, *argv):
     return subprocess.run(
         [sys.executable, "-m", "db_analysis", *argv],
-        cwd=str(pkg), capture_output=True, text=True, timeout=120)
+        cwd=str(pkg), capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=120)
 
 
 @pytest.fixture()

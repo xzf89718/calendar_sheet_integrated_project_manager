@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from conftest import PROJECT_ROOT, _patch_cfg, minimal_config_data, pid_by_row
+from conftest import sub_env, PROJECT_ROOT, _patch_cfg, minimal_config_data, pid_by_row
 from workbench_ui import bench_core as bc
 
 
@@ -55,7 +55,7 @@ def pkg(tmp_path):
 def run_ui(pkg, *argv):
     return subprocess.run(
         [sys.executable, "-m", "workbench_ui", *argv],
-        cwd=str(pkg), capture_output=True, text=True, timeout=120)
+        cwd=str(pkg), capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=120)
 
 
 # ---------- CLI 全链路 ----------
@@ -315,7 +315,7 @@ def test_cli_gui_passthrough_check_config(pkg):
     env.pop("DISPLAY", None)
     r = subprocess.run(
         [sys.executable, "-m", "workbench_ui", "gui", "--check-config"],
-        cwd=str(pkg), capture_output=True, text=True,
+        cwd=str(pkg), capture_output=True, encoding="utf-8", errors="replace",
         env=env, timeout=120)
     assert r.returncode == 0
     assert "配置校验通过" in r.stdout

@@ -18,7 +18,7 @@ tk = pytest.importorskip("tkinter",
 
 import db_recycled
 from db import Database
-from conftest import PROJECT_ROOT
+from conftest import sub_env, PROJECT_ROOT
 
 
 @pytest.fixture()
@@ -174,7 +174,7 @@ def _run_cli(db_path, *argv):
     return subprocess.run(
         [sys.executable, "-m", "db_recycled",
          str(db_path), *argv],
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=60,
         cwd=str(PROJECT_ROOT))
 
 

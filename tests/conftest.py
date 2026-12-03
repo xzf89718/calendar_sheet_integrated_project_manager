@@ -69,6 +69,16 @@ def minimal_config_data(**over):
     return data
 
 
+# 子进程的统一环境：强制子进程按 UTF-8 输出，父进程也按 UTF-8 解码。
+#
+# 为什么必须显式指定：项目现在会在 Git Bash / MSYS 上下文里把 stdout 切成 UTF-8
+# （见 console_io），而 Windows 上默认是本地代码页。两端各按各的来就会乱码或
+# UnicodeDecodeError，所以测试里把两边钉死成 utf-8。
+def sub_env():
+    import os
+    return {**os.environ, "PYTHONIOENCODING": "utf-8"}
+
+
 def _patch_cfg(monkeypatch, cfg_obj):
     """把 config/db/importer/exporter 四个模块里绑死的 CFG 引用
     及相关冻结量全部指向测试配置。"""
