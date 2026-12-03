@@ -6,11 +6,18 @@
 # 约束：只读——本模块不改配置、不写文件；返回的 issues 里 message 与启动路径
 #   打印的文本完全一致（同一份规则产出）。
 
-import config as _config
 from config_human import parse_core
 
 # 段级问题（缺段、根节点不是对象）没有具体行号，用这句话代替
 _WHOLE_FILE = "（整个文件层面）"
+
+
+# 规则在 config.py 里，但**必须延迟 import**：配置文件坏了的时候，import config
+# 本身就会抛 ValueError（模块级 CFG 实例化失败）——那正是 check 要诊断的场景，
+# 不能让它死在 import 上。
+def _issues_of(data: object) -> list:
+    import config as _config
+    return _config.validate_config_issues(data)
 
 
 # 校验一段文本：先解语法，再跑规则，最后把每条问题补上行号。
@@ -26,7 +33,7 @@ def check_text(text: str, path: str = "fields.json") -> dict:
                         "message": str(e), "hint": ""}],
         }
     issues = []
-    for item in _config.validate_config_issues(data):
+    for item in _issues_of(data):
         line = parse_core.line_of(pos, item["path"]) if item["path"] else None
         issues.append({"path": item["path"], "line": line,
                        "message": item["message"], "hint": item["hint"]})
