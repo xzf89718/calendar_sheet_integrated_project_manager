@@ -59,6 +59,8 @@ def copy_projects(db_src: Database, db_target: Database,
                 "INSERT INTO projects(id, title, status, created_at) "
                 "VALUES (?, ?, ?, ?)",
                 (new_pid, p["title"], p["status"], p["created_at"]))
+            # 父指针按复制顺序重挂：首条落 NULL（= 根），之后指向上一轮的
+            # 新快照 id——旧父 id 在新库里不存在，照抄会指空
             last_sid = None
             for s in snaps:
                 fields = {c: s[c] for c in cols}

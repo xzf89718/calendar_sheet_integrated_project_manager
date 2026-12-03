@@ -390,7 +390,8 @@ def apply_plan(plan: dict, target_db: "_db.Database",
                     _copy_snapshot(target_db, row)
                     # 父快照可能只在 source 里（fork 出来的那条），原样复制会
                     # 在 target 里指空。这种情况下挂到 target 当前状态上——
-                    # 语义也成立：这条就是接在 target 现有历史后面的
+                    # 语义也成立：这条就是接在 target 现有历史后面的。
+                    # target 里该项目还没有任何快照时 cur 为 None，落 NULL（= 根）
                     if row["parent_id"] and \
                             target_db.get_snapshot(row["parent_id"]) is None:
                         cur = target_db.get_current(pid)

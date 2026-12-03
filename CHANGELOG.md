@@ -7,6 +7,11 @@
     时间线、两版 diff、分叉可视化留地基
   - `snapshots` / `recycled_snapshots` 各加一列 `parent_id TEXT`
     （NULL = 首条快照），新建索引 `idx_snap_parent(project_id, parent_id)`
+  - **根用 NULL 表示**（用户定）：不引入 `ROOT` 之类哨兵字符串——与 git 的
+    根提交同构（git 那边是干脆不写 `parent` 行，这边是不存值），一列只有
+    "id 或没有"一种含义，`WHERE parent_id IS NULL` 即可找根；将来要给人看
+    "根"这层皮，放在展示层渲染成 `ROOT`。口径与三条推论写进
+    `docs/tasks/task_data_model.md`
   - 写入时父 = **当时的 `projects.current_id`**，不是"按时间排序的前一条"
     ——真正回答"这条是谁生出来的"
   - **父指针不进内容哈希**：进了会让所有历史快照 id 全变，跨库复制与去重

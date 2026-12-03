@@ -62,7 +62,8 @@ def restore_project(db: "_db.Database",
             fields = {f: s[f] for f in _db.SNAPSHOT_FIELDS}
             sid = _db.snapshot_fingerprint(new_id, s["snapshot_at"], fields)
             # 父指针要跟着换：旧父 id 在新库里不存在，先查映射表；
-            # 查不到（父快照更早被 purge 掉）就落 NULL，不猜
+            # 查不到（父快照更早被 purge 掉）就落 NULL——恢复后这条成了新的根，
+            # 不猜一个错的父挂上
             vals = [sid, new_id, s["snapshot_at"],
                     sid_map.get(s["parent_id"]), s["changed_by"],
                     s["change_summary"]] + [fields[f]

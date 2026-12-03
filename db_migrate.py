@@ -208,7 +208,8 @@ def _step_002_deletions(conn: sqlite3.Connection, ctx: dict) -> None:
                 (str(row["id"]), row["recycled_at"]))
 
 
-# 加 parent_id 列并按时间序把每个项目的快照串成一条链。
+# 加 parent_id 列并按时间序把每个项目的快照串成一条链。父为 NULL 表示"这是
+# 根"（项目第一条），与 git 的根提交同构——这里不写 ROOT 之类哨兵。
 #
 # 历史库里没有真实的"谁生成谁"信息，只能按 (snapshot_at, rowid) 重建：
 # snapshot_at 是微秒级 ISO 文本，字典序即时间序；旧库是秒级精度、同一秒

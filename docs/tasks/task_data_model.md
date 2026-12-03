@@ -1,6 +1,6 @@
 # 任务：数据模型与数据语义
 
-> 最后核对：2026-12-03（v4.0.0）
+> 最后核对：2026-12-03（v5.7.0）
 > 验证方式：`uv run python -m pytest tests/test_db.py -q`（期望末行 `NN passed`）
 > 用途：动表结构、快照、回收站、库路径、备份前必读。只管字段配置时去
 > [task_fields_config.md](task_fields_config.md)。
@@ -46,6 +46,40 @@ uv run python -m pytest tests/test_db.py tests/test_roundtrip.py -q
 ```
 
 > 期望：末行 `NN passed`，无 `F`；耗时秒级（纯逻辑层）。
+
+## 快照的父指针与 NULL 语义（v5.7.0）
+
+### `parent_id` 的取值语义（v5.7.0，用户定）
+
+只有两种值：**父快照的 id**，或者 **NULL**。NULL 的含义是"这是根"——项目的
+第一条快照，它没有父。
+
+> 为什么不用 `'ROOT'` / `'000…0'` 这类哨兵（用户亲自定的口径）：
+>
+> - 跟 **git 的根提交同构**：git 的 commit 对象里 `parent` 是可以有 0 行的，
+>   根提交干脆不写这一行；我们这边就是"不存值"。整个 git 生态都是这么表达
+>   根的（`git rev-list --max-parents=0` 找根），不需要一个 ROOT 常量。
+> - 一列只有一种含义：要么是 id，要么是"没有"。哨兵会让同一列承载两种语义，
+>   以后每处链逻辑、每次 join、每次合并判断都要多记一条特例。
+> - SQL 里已经有现成的写法：`WHERE parent_id IS NULL` 就是找根，索引也能用。
+> - 想给人看"根"这层皮，放在**展示层**（GUI / 导出 / CLI 渲染成 `ROOT`）
+>   即可，不要写进数据。
+
+推论三条，改代码前必须记住：
+
+1. `parent_id` 为空 ⇒ 该快照是所在项目里最早的那条（或恢复/合并时原来那侧
+   的父找不到了，见下条）；
+2. 跨库搬家时父必须重挂：`db_copy` / `db_append` 按复制顺序串链、首条留
+   NULL；`db_recycled` 走 old→new 映射，映射不到就落 NULL（这条成了新根，
+   不猜一个错的父）；`db_merge` 同 id 原样复制，`append_latest_snapshot` 时
+   若父只在 source 里就挂到 target 当前状态，target 没历史则 NULL；
+3. 迁移 v3 回填老库时，每个项目的**第一条落 NULL**，其后按
+   `(snapshot_at, rowid)` 逐条指向上一轮。
+
+> 将来的"真合并"（两条分叉并成一条且不丢历史）里，合并出的快照逻辑上有
+> **两个父**，跟 git 的 merge commit 一样。到那时的做法是：现有 `parent_id`
+> 降级为"第一父"，另建 `snapshot_parents(snapshot_id, parent_id, seq)` 存额外
+> 父——现有数据不用改，这也是当初选"单列 + NULL 表根"而没选复合结构的理由。
 
 ## 库结构升级（v5.3.0）
 

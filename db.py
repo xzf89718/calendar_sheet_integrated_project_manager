@@ -149,6 +149,10 @@ def check_date_bounds(fields: dict) -> list[str]:
     return errors
 
 
+# parent_id 的取值只有两种：父快照的 id，或者 NULL。**NULL 表示"这是根"**
+# ——项目的第一条快照，它没有父。与 git 的根提交同构：那边干脆不写 parent
+# 行，这边是不存值；都不引入 ROOT 之类的哨兵字符串，这样一列只有一种含义
+# （要么是 id，要么是"没有"），`WHERE parent_id IS NULL` 即可找根。
 def _schema_sql() -> str:
     cols = ",\n    ".join(
         f"{f['name']} {_SQL_TYPES[f['type']]}" for f in CFG.fields)
@@ -165,7 +169,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
     id              TEXT PRIMARY KEY,               -- 内容寻址（见 snapshot_fingerprint）
     project_id      TEXT NOT NULL REFERENCES projects(id),
     snapshot_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
-    parent_id       TEXT,                           -- 上一条快照，首条为 NULL（v5.7.0）
+    parent_id       TEXT,                           -- 父快照 id；NULL = 根（首条，v5.7.0）
 {cols},
     changed_by      TEXT,
     change_summary  TEXT
@@ -786,6 +790,8 @@ class Database:
             raise ValueError(
                 "这条跟进与已有快照完全相同（内容与时间都一致），没有写入。"
                 "若确实是新进展，请改动字段或补一句跟进记录。")
+        # 父指针取"写之前 current 指的那条"，不是按时间排的前一条——真正回答
+        # "这条是谁生出来的"。首条快照没有父，落 NULL（= 根，见 _schema_sql）
         cols = (["id", "project_id", "snapshot_at", "parent_id", "changed_by",
                  "change_summary"] + SNAPSHOT_FIELDS)
         vals = [sid, project_id, stamp, old["id"] if old else None,
@@ -838,8 +844,9 @@ class Database:
         return self.conn.execute(
             "SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
 
-    # 沿 parent_id 从这条快照回溯到首条（含自己，自己在前）。迁移前的老库
-    # parent_id 全是 NULL，此时只会返回自己这一条；自带环保护，坏数据不会死循环
+    # 沿 parent_id 从这条快照回溯到首条（含自己，自己在前）。NULL = 根，
+    # 走到它为止；迁移前的老库 parent_id 全是 NULL，此时只返回自己这一条。
+    # 自带 seen 环保护：坏数据（自指或环）不会死循环
     def snapshot_ancestors(self, snapshot_id: str) -> list:
         chain = []
         seen = set()
