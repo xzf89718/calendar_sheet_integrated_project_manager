@@ -235,13 +235,6 @@ class MergeApp(tk.Tk):
 
 
 def run_gui(default_target: str | None = None) -> int:
-    """启动合并界面。
-
-    :param default_target: 默认 target 库路径（可空）。
-    :type default_target: str 或 None
-    :return: 退出码。
-    :rtype: int
-    """
     app = MergeApp(default_target)
     app.mainloop()
     return 0

@@ -37,21 +37,6 @@ def snapshots_of(db: "_db.Database", project_id: str) -> list:
 
 def restore_project(db: "_db.Database",
                     project_id: str) -> tuple[str, bool]:
-    """把回收站里的项目恢复到主表。
-
-    v5.2.0：id 是 uuid，几乎总能原位放回。若目标 id 已被占用（同一项目被
-    恢复过一次又删了新的），按用户定的方案 (a) **重新生成一个新 uuid**，
-    原来的 id 与新 id 的对应关系由调用方打印出来（"由 X 改为 Y"）。
-    快照 id 按新项目 id 重算内容哈希——同一项目内仍然是内容寻址。
-
-    :param db: 数据库连接。
-    :type db: Database
-    :param project_id: 回收站里的项目 id。
-    :type project_id: str
-    :return: (恢复后的项目 id, 是否换了 id)。
-    :rtype: tuple[str, bool]
-    :raises ValueError: 回收站里没有该项目。
-    """
     rp = db.conn.execute(
         "SELECT * FROM recycled_projects WHERE id=?",
         (project_id,)).fetchone()

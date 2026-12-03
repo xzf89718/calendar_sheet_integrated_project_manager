@@ -21,15 +21,6 @@ class MigrationError(RuntimeError):
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    """表是否存在。
-
-    :param conn: SQLite 连接。
-    :type conn: sqlite3.Connection
-    :param name: 表名。
-    :type name: str
-    :return: 存在为 True。
-    :rtype: bool
-    """
     row = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
         (name,)).fetchone()
@@ -37,28 +28,10 @@ def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
-    """表的列名列表（按定义顺序）。
-
-    :param conn: SQLite 连接。
-    :type conn: sqlite3.Connection
-    :param table: 表名。
-    :type table: str
-    :return: 列名列表。
-    :rtype: list[str]
-    """
     return [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
 
 
 def _id_type(conn: sqlite3.Connection, table: str) -> str:
-    """表的主键列类型（大写）；表不存在时返回空串。
-
-    :param conn: SQLite 连接。
-    :type conn: sqlite3.Connection
-    :param table: 表名。
-    :type table: str
-    :return: 形如 ``INTEGER`` / ``TEXT``；没有 id 列返回空串。
-    :rtype: str
-    """
     for row in conn.execute(f"PRAGMA table_info({table})"):
         if row[1] == "id":
             return str(row[2]).upper()
@@ -66,42 +39,18 @@ def _id_type(conn: sqlite3.Connection, table: str) -> str:
 
 
 def _is_legacy(conn: sqlite3.Connection) -> bool:
-    """是不是"整数主键"的旧结构库（v5.2.0 之前）。
-
-    :param conn: SQLite 连接。
-    :type conn: sqlite3.Connection
-    :return: 旧结构返回 True。
-    :rtype: bool
-    """
     if not _table_exists(conn, "projects"):
         return False
     return _id_type(conn, "projects").startswith("INT")
 
 
 def mark_current(conn: sqlite3.Connection) -> None:
-    """把空库/已升级库的 user_version 盖章为当前版本（幂等）。
-
-    :param conn: SQLite 连接。
-    :type conn: sqlite3.Connection
-    :return: 无返回。
-    :rtype: None
-    """
     if conn.execute("PRAGMA user_version").fetchone()[0] != CURRENT_VERSION:
         conn.execute(f"PRAGMA user_version={CURRENT_VERSION}")
         conn.commit()
 
 
 def _backup(conn: sqlite3.Connection, db_path: str) -> str:
-    """迁移前的时间戳备份（WAL 先 checkpoint，再 copy2）。
-
-    :param conn: SQLite 连接。
-    :type conn: sqlite3.Connection
-    :param db_path: 库文件路径。
-    :type db_path: str
-    :return: 备份文件路径。
-    :rtype: str
-    :raises MigrationError: 源文件为空或复制后大小不一致。
-    """
     try:
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     except sqlite3.DatabaseError:
@@ -119,21 +68,6 @@ def _backup(conn: sqlite3.Connection, db_path: str) -> str:
 
 def _copy_table(conn: sqlite3.Connection, old: str, new: str,
                 ctx: dict) -> list[str]:
-    """把旧表数据按同名同序列复制到新表，id 由 ctx 生成的映射决定。
-
-    只做"列名交集"复制：旧表有、新表没有的列丢弃；新表有、旧表没有的列留默认值。
-
-    :param conn: SQLite 连接。
-    :type conn: sqlite3.Connection
-    :param old: 旧表名。
-    :type old: str
-    :param new: 新表名。
-    :type new: str
-    :param ctx: 迁移上下文（含 id_map / sid_map / 生成器）。
-    :type ctx: dict
-    :return: 新表列名与旧表列名的交集列表。
-    :rtype: list[str]
-    """
     new_cols = _columns(conn, new)
     old_cols = _columns(conn, old)
     common = [c for c in new_cols if c in old_cols]
@@ -147,19 +81,6 @@ def _copy_table(conn: sqlite3.Connection, old: str, new: str,
 # ---------- 迁移步骤：每个函数只做一件事 ----------
 
 def _step_001_uuid(conn: sqlite3.Connection, ctx: dict) -> None:
-    """v1：整数主键 -> uuid（项目随机、快照内容寻址）。
-
-    做法：旧表改名 -> 按新 schema 建表 -> 逐行复制并换 id -> 修正
-    projects.current_id 与收藏夹索引 -> 删旧表。整体在迁移事务里，
-    任一步出错由外层回滚。
-
-    :param conn: SQLite 连接。
-    :type conn: sqlite3.Connection
-    :param ctx: 迁移上下文（schema / new_id / fingerprint / snapshot_fields）。
-    :type ctx: dict
-    :return: 无返回。
-    :rtype: None
-    """
     new_id = ctx["new_id"]
     fingerprint = ctx["fingerprint"]
     fields_all = ctx["snapshot_fields"]
@@ -277,18 +198,6 @@ def _step_001_uuid(conn: sqlite3.Connection, ctx: dict) -> None:
 
 
 def _step_002_deletions(conn: sqlite3.Connection, ctx: dict) -> None:
-    """v2：新增删除墓碑表，并把回收站里的历史删除回填成墓碑。
-
-    为什么要墓碑：跨库合并需要知道"这个项目是被删了"而不是"对端没有"。
-    回收站行在 purge 之后会消失，所以墓碑要独立成表、只写不删（恢复时才撤）。
-
-    :param conn: SQLite 连接。
-    :type conn: sqlite3.Connection
-    :param ctx: 迁移上下文（含 schema）。
-    :type ctx: dict
-    :return: 无返回。
-    :rtype: None
-    """
     conn.executescript(ctx["deletions_sql"])   # 只建墓碑表，不动其它表
     if _table_exists(conn, "recycled_projects"):
         for row in conn.execute(
@@ -307,15 +216,6 @@ MIGRATIONS = [
 
 
 def _pending(conn: sqlite3.Connection, version: int) -> list[tuple]:
-    """还需要执行的迁移步骤。
-
-    :param conn: SQLite 连接。
-    :type conn: sqlite3.Connection
-    :param version: 当前 user_version。
-    :type version: int
-    :return: [(目标版本, 说明, 步骤函数), ...]。
-    :rtype: list[tuple]
-    """
     legacy = _is_legacy(conn)
     return [(v, desc, fn) for v, desc, fn in MIGRATIONS
             if (legacy and version < v) or (not legacy and version < v)]
@@ -323,18 +223,6 @@ def _pending(conn: sqlite3.Connection, version: int) -> list[tuple]:
 
 def migrate(conn: sqlite3.Connection, db_path: str,
             ctx: dict) -> list[int]:
-    """按 user_version 执行迁移；必要时先备份，失败回滚并留痕。
-
-    :param conn: SQLite 连接。
-    :type conn: sqlite3.Connection
-    :param db_path: 库文件路径（备份放同目录）。
-    :type db_path: str
-    :param ctx: 迁移上下文（schema / new_id / fingerprint / snapshot_fields）。
-    :type ctx: dict
-    :return: 执行过的版本号列表（没迁移时为 []）。
-    :rtype: list[int]
-    :raises MigrationError: 库版本比程序新，或任一步失败。
-    """
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version > CURRENT_VERSION:
         raise MigrationError(

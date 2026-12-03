@@ -13,7 +13,7 @@
 | 3 | 所有入口用 `uv run python ...` 跑；直接 `python` 视为没验证 | 人工：交付命令里 `uv run` 前缀齐全 |
 | 4 | 改 CLI 参数或行为 ⇒ 同步该子包 `README.md`；改版本 ⇒ `README.md` 标题与 `pyproject.toml` 的 `version` 两处同步 | 人工：`grep` 两处版本号一致 |
 | 5 | 源码 UTF-8 + 首行 `# -*- coding: utf-8 -*-`；注释、提交信息、README 用中文；`.ps1` 与 `tests/pytest.ini` 必须纯 ASCII | 自动：`uv run python -m pytest tests/ -q`（test_config 覆盖 ini 编码）；人工：diff 里 `.ps1` 无中文 |
-| 6 | **注释分三层**（v5.0.0 起，不再写函数 docstring）：① 文件级——每个 `.py` 顶部一段 `#` 注释写清职责 / 对外入口 / 依赖 / 约束；② class 级——class 上方 `#` 注释写用途 / 构造 / 方法分组概览 / 典型用法；③ 函数级——**不写 docstring**，只在有坑、有用户决策、有历史 BUG 时写行内 `#`。`scripts/` 与 `tests/` 例外：保留 docstring（人与机器的接口、用例意图）。**函数必须有参数与返回注解**（`-> None` 也要写），由 `uv run mypy .` 把关；为了注解不脏而空着的地方，在 `pyproject.toml` 的 `[[tool.mypy.overrides]]` 里按文件豁免，不做全局放宽 | 自动：`uv run mypy .`（期望 `Success: no issues found`）；人工：`git diff` 里函数体内不出现新的 `"""` |
+| 6 | **注释分三层**（v5.0.0 起，不再写函数 docstring）：① 文件级——每个 `.py` 顶部一段 `#` 注释写清职责 / 对外入口 / 依赖 / 约束；② class 级——class 上方 `#` 注释写用途 / 构造 / 方法分组概览 / 典型用法；③ 函数级——**不写 docstring**，只在有坑、有用户决策、有历史 BUG 时写行内 `#`。`scripts/` 与 `tests/` 例外：保留 docstring（人与机器的接口、用例意图）。**函数必须有参数与返回注解**（`-> None` 也要写），由 `uv run mypy .` 把关；为了注解不脏而空着的地方，在 `pyproject.toml` 的 `[[tool.mypy.overrides]]` 里按文件豁免，不做全局放宽 | 自动：`uv run mypy .` + `uv run python -m pytest tests/test_code_style.py -q`（后者守"源码函数不许有 docstring"） |
 | 7 | 测试只读写临时目录，**绝不**读写源码目录的 `fields.json` 或真实 `.db` | 自动：`tests/conftest.py` 构造最小配置；人工：测试后 `git status` 无新 `.db` |
 | 8 | 目标 Python **3.9+**（v5.0.0 起）：可以直接用 `list[str]` / `X \| None` 类型注解；不用 3.10+ 才有的语法（`match`、`X \| Y` 裸联合值） | 人工：新增代码里不出现 3.10+ 语法 |
 | 9 | 面向用户的错误：中文、进 stderr、退出码 1、不打 traceback | 自动：`tests/test_submodule_cli.py` 等断言 stderr 与退出码 |

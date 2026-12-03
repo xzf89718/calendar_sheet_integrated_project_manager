@@ -23,7 +23,9 @@
     未审批拒绝执行、库变动拒绝执行、覆盖后 source 历史变化、fields 指纹
   - setup.ps1 / setup.sh 的 shim 名单加入 db_merge；fields.json 的
     `ui.db_merge` 字体/窗口配置
-  - 340 测试通过 / 2 skipped，mypy 全绿
+  - 清理：本版新写的 54 个函数又带了 docstring，按 ①-6 全部去掉（文件头与
+    class 注释保留）；新增 `tests/test_code_style.py` 守门，防止再犯
+  - 342 测试通过 / 2 skipped，mypy 全绿
 
 - **v5.4.0**（2026-12-03，阶段二第 3 步 S1：删除墓碑）
   - 新增 `deletions` 表（`project_id` 主键 + `deleted_at` / `deleted_by` /

@@ -25,28 +25,12 @@ class MergeError(RuntimeError):
 
 
 def fields_fingerprint(cfg: Any = None) -> str:
-    """fields 段的 (name, type) 集合哈希——只有它决定数据能不能合。
-
-    :param cfg: 配置对象，缺省用 config.CFG。
-    :type cfg: object
-    :return: 16 位十六进制指纹。
-    :rtype: str
-    """
     conf = cfg or CFG
     pairs = sorted((f["name"], f["type"]) for f in conf.fields)
     return hashlib.sha256(repr(pairs).encode("utf-8")).hexdigest()[:16]
 
 
 def _field_diff(cfg_a: Any, cfg_b: Any) -> dict:
-    """两边 fields 段的差异（只在拒绝时用于报错）。
-
-    :param cfg_a: 库 A 的配置。
-    :type cfg_a: object
-    :param cfg_b: 库 B 的配置。
-    :type cfg_b: object
-    :return: {"only_a": [...], "only_b": [...], "type_diff": [...]}。
-    :rtype: dict
-    """
     a = {(f["name"], f["type"]) for f in cfg_a.fields}
     b = {(f["name"], f["type"]) for f in cfg_b.fields}
     names_a = {(n, t) for n, t in a}
@@ -58,15 +42,6 @@ def _field_diff(cfg_a: Any, cfg_b: Any) -> dict:
 
 
 def state_fingerprint(db: "_db.Database") -> str:
-    """库状态指纹：每个项目的 (id, current_id, 快照数, 最新快照时间) + 墓碑集合。
-
-    plan 时记下，apply 前重算比对——库变了就拒绝执行，避免"按过期计划动手"。
-
-    :param db: 数据库连接。
-    :type db: Database
-    :return: 16 位十六进制指纹。
-    :rtype: str
-    """
     items = []
     for row in db.conn.execute(
             "SELECT id, current_id FROM projects ORDER BY id"):
@@ -80,30 +55,12 @@ def state_fingerprint(db: "_db.Database") -> str:
 
 
 def _snapshots_of(db: "_db.Database", project_id: str) -> list:
-    """某项目的全部快照（按时间正序）。
-
-    :param db: 数据库连接。
-    :type db: Database
-    :param project_id: 项目 id。
-    :type project_id: str
-    :return: sqlite3.Row 列表。
-    :rtype: list
-    """
     return db.conn.execute(
         "SELECT * FROM snapshots WHERE project_id=? ORDER BY snapshot_at",
         (project_id,)).fetchall()
 
 
 def _latest(db: "_db.Database", project_id: str) -> Any:
-    """某项目最新一条快照；没有返回 None。
-
-    :param db: 数据库连接。
-    :type db: Database
-    :param project_id: 项目 id。
-    :type project_id: str
-    :return: sqlite3.Row 或 None。
-    :rtype: object
-    """
     sid = db.conn.execute(
         "SELECT current_id FROM projects WHERE id=?",
         (project_id,)).fetchone()
@@ -114,51 +71,19 @@ def _latest(db: "_db.Database", project_id: str) -> Any:
 
 
 def _project_row(db: "_db.Database", project_id: str) -> Any:
-    """项目行；不存在返回 None。
-
-    :param db: 数据库连接。
-    :type db: Database
-    :param project_id: 项目 id。
-    :type project_id: str
-    :return: sqlite3.Row 或 None。
-    :rtype: object
-    """
     return db.conn.execute("SELECT * FROM projects WHERE id=?",
                            (project_id,)).fetchone()
 
 
 def _ids(db: "_db.Database") -> set:
-    """库里的全部项目 id。
-
-    :param db: 数据库连接。
-    :type db: Database
-    :return: id 集合。
-    :rtype: set
-    """
     return {r["id"] for r in db.conn.execute("SELECT id FROM projects")}
 
 
 def _deleted_ids(db: "_db.Database") -> dict:
-    """墓碑：project_id -> deleted_at。
-
-    :param db: 数据库连接。
-    :type db: Database
-    :return: 字典。
-    :rtype: dict
-    """
     return {r[0]: r[1] for r in db.list_deletions()}
 
 
 def _drop_stats(db: "_db.Database", project_id: str) -> tuple:
-    """某项目在 source 里将被覆盖掉的快照条数与时间范围。
-
-    :param db: 数据库连接。
-    :type db: Database
-    :param project_id: 项目 id。
-    :type project_id: str
-    :return: (条数, "起 ~ 止")。
-    :rtype: tuple
-    """
     rows = _snapshots_of(db, project_id)
     if not rows:
         return 0, ""
@@ -167,20 +92,6 @@ def _drop_stats(db: "_db.Database", project_id: str) -> tuple:
 
 def build_plan(target_db: "_db.Database", source_db: "_db.Database",
                target_path: str = "", source_path: str = "") -> dict:
-    """比对两个库，产出合并计划（只读，不改任何库）。
-
-    :param target_db: 权威方库连接。
-    :type target_db: Database
-    :param source_db: 被覆盖方库连接。
-    :type source_db: Database
-    :param target_path: target 库路径（写进计划文件）。
-    :type target_path: str
-    :param source_path: source 库路径（写进计划文件）。
-    :type source_path: str
-    :return: 计划字典（可直接写 JSON）。
-    :rtype: dict
-    :raises MergeError: 两边 fields 段不一致。
-    """
     fp_t, fp_s = fields_fingerprint(CFG), fields_fingerprint(CFG)
     if fp_t != fp_s:
         raise MergeError("两个库的 fields.json 数据定义段不一致，拒绝合并")
@@ -280,13 +191,6 @@ def build_plan(target_db: "_db.Database", source_db: "_db.Database",
 
 
 def _summarize(actions: list) -> list:
-    """给计划文件里那段"人看的大白话"。
-
-    :param actions: 动作列表。
-    :type actions: list
-    :return: 摘要行列表。
-    :rtype: list
-    """
     n_import = sum(1 for a in actions if a["type"] == "import_project")
     n_snap = sum(1 for a in actions if a["type"] == "append_latest_snapshot")
     n_to_src = sum(1 for a in actions if a["type"] == "import_to_source")
@@ -305,13 +209,6 @@ def _summarize(actions: list) -> list:
 
 
 def actions_fingerprint(plan: dict) -> str:
-    """动作指纹：只覆盖 preconditions + actions，审批状态不参与。
-
-    :param plan: 计划字典。
-    :type plan: dict
-    :return: 16 位十六进制指纹。
-    :rtype: str
-    """
     # 审批状态（approve）不参与指纹：审批不会让计划失效，但改动作内容会
     stripped = [{k: v for k, v in a.items() if k != "approve"}
                 for a in plan["actions"]]
@@ -322,27 +219,11 @@ def actions_fingerprint(plan: dict) -> str:
 
 
 def plan_path_for(target_path: str) -> str:
-    """计划文件路径：放在 target 库同目录，名字带时间戳。
-
-    :param target_path: target 库路径。
-    :type target_path: str
-    :return: 计划文件路径。
-    :rtype: str
-    """
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     return f"{target_path}.merge_plan_{stamp}.json"
 
 
 def write_plan(plan: dict, path: str) -> tuple:
-    """把计划写成 JSON + 同名 .md（人看的版本）。
-
-    :param plan: 计划字典。
-    :type plan: dict
-    :param path: JSON 路径。
-    :type path: str
-    :return: (json 路径, md 路径)。
-    :rtype: tuple
-    """
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(plan, f, ensure_ascii=False, indent=2)
         f.write("\n")
@@ -353,14 +234,6 @@ def write_plan(plan: dict, path: str) -> tuple:
 
 
 def load_plan(path: str) -> dict:
-    """读计划文件。
-
-    :param path: JSON 路径。
-    :type path: str
-    :return: 计划字典。
-    :rtype: dict
-    :raises MergeError: 文件缺失或格式不对。
-    """
     if not os.path.exists(path):
         raise MergeError(f"计划文件不存在：{path}")
     with open(path, encoding="utf-8") as f:
@@ -371,13 +244,6 @@ def load_plan(path: str) -> dict:
 
 
 def render_review(plan: dict) -> str:
-    """渲染成人看的 Markdown（终端与 .md 文件共用）。
-
-    :param plan: 计划字典。
-    :type plan: dict
-    :return: Markdown 文本。
-    :rtype: str
-    """
     lines = [
         "# 合并计划（请审批后执行）",
         "",
@@ -429,20 +295,6 @@ def render_review(plan: dict) -> str:
 
 def approve_plan(plan: dict, all_ok: bool = False, only: list | None = None,
                  skip: list | None = None) -> dict:
-    """写入审批结果（只改 approve 字段，不动动作内容）。
-
-    :param plan: 计划字典。
-    :type plan: dict
-    :param all_ok: True 时全部同意。
-    :type all_ok: bool
-    :param only: 只同意这些动作 id。
-    :type only: list 或 None
-    :param skip: 跳过这些动作 id。
-    :type skip: list 或 None
-    :return: 修改后的计划字典。
-    :rtype: dict
-    :raises MergeError: --all 与 --only/--skip 同时给出，或 id 不存在。
-    """
     only_ids: set = set(only or [])
     skip_ids: set = set(skip or [])
     if all_ok and (only_ids or skip_ids):
@@ -462,27 +314,10 @@ def approve_plan(plan: dict, all_ok: bool = False, only: list | None = None,
 
 
 def save_plan(plan: dict, path: str) -> None:
-    """把（审批后的）计划写回 JSON，并同步刷新同名 .md。
-
-    :param plan: 计划字典。
-    :type plan: dict
-    :param path: JSON 路径。
-    :type path: str
-    :return: 无返回。
-    :rtype: None
-    """
     write_plan(plan, path)
 
 
 def _backup(path: str) -> str:
-    """执行前的强制备份（copy2 + 大小校验）。
-
-    :param path: 库文件路径。
-    :type path: str
-    :return: 备份文件路径。
-    :rtype: str
-    :raises MergeError: 备份失败或大小不一致。
-    """
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     target = f"{path}.backup_{stamp}.db"
     try:
@@ -496,18 +331,6 @@ def _backup(path: str) -> str:
 
 def _check_preconditions(plan: dict, target_db: "_db.Database",
                          source_db: "_db.Database") -> None:
-    """校验库状态与动作指纹，未审批也在这里拦。
-
-    :param plan: 计划字典。
-    :type plan: dict
-    :param target_db: target 库连接。
-    :type target_db: Database
-    :param source_db: source 库连接。
-    :type source_db: Database
-    :return: 无返回。
-    :rtype: None
-    :raises MergeError: 任一校验不通过。
-    """
     if actions_fingerprint(plan) != plan["actions_fp"]:
         raise MergeError("计划文件的动作内容被改动过（指纹不符），请重新生成计划")
     if state_fingerprint(target_db) != plan["preconditions"]["target_state_fp"]:
@@ -521,15 +344,6 @@ def _check_preconditions(plan: dict, target_db: "_db.Database",
 
 
 def _copy_snapshot(dst_db: "_db.Database", row: Any) -> None:
-    """把一条快照原样写入目标库（id 保持一致，内容寻址天然幂等）。
-
-    :param dst_db: 目标库连接。
-    :type dst_db: Database
-    :param row: 源快照行。
-    :type row: sqlite3.Row
-    :return: 无返回。
-    :rtype: None
-    """
     cols = ["id", "project_id", "snapshot_at", "changed_by",
             "change_summary"] + _db.SNAPSHOT_FIELDS
     sql = (f"INSERT OR IGNORE INTO snapshots({','.join(cols)}) "
@@ -539,18 +353,6 @@ def _copy_snapshot(dst_db: "_db.Database", row: Any) -> None:
 
 def apply_plan(plan: dict, target_db: "_db.Database",
                source_db: "_db.Database") -> dict:
-    """按审批结果执行合并（先备份，后执行）。
-
-    :param plan: 已审批的计划字典。
-    :type plan: dict
-    :param target_db: target 库连接。
-    :type target_db: Database
-    :param source_db: source 库连接。
-    :type source_db: Database
-    :return: 执行结果（写进 result 文件）。
-    :rtype: dict
-    :raises MergeError: 前置校验不通过。
-    """
     _check_preconditions(plan, target_db, source_db)
     t_path = plan["target"]["path"]
     s_path = plan["source"]["path"]

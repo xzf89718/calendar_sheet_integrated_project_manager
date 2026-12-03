@@ -163,8 +163,8 @@ def test_migration_ladder_is_consistent():
     assert versions == list(range(1, len(versions) + 1))
     assert db_migrate.CURRENT_VERSION == len(db_migrate.MIGRATIONS)
     for v, desc, fn in db_migrate.MIGRATIONS:
-        assert desc, f"v{v} 缺说明"
-        assert fn.__doc__, f"v{v} 的步骤函数缺 docstring"
+        assert desc and len(desc) >= 8, f"v{v} 的说明太短，写清改了什么"
+        assert callable(fn), f"v{v} 的步骤不是可调用对象"
 
 
 def test_doc_ledger_matches_code():

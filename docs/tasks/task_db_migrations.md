@@ -34,7 +34,8 @@
    - `ctx` 里有 `schema` / `new_id` / `fingerprint` / `snapshot_fields`；
    - **只允许操作"这个版本当时已存在"的列**：读旧行用 `row.keys()` 判空，
      不要假设后续版本才有的列；
-   - 一步只做一件事，docstring 写清"为什么改"（出问题靠它定位）；
+   - 一步只做一件事；"为什么改"写进 `MIGRATIONS` 的说明文字与本文账本
+     （按 AGENTS ①-6，函数级不写 docstring）；
    - 迁移期间外键已由引擎关闭、整段在一个事务里，**不要自己 commit**。
 3. **登记**：`MIGRATIONS` 追加 `(N, "一句话", _step_00N_xxx)`，
    `CURRENT_VERSION = N`，并更新本文上面的版本账本。

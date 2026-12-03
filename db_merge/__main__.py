@@ -37,38 +37,16 @@ RULE = """\
 
 
 def _open(path: str) -> "_db.Database":
-    """打开库并返回连接（不存在直接报错，不自动建库）。
-
-    :param path: 库文件路径。
-    :type path: str
-    :return: 数据库连接。
-    :rtype: Database
-    :raises core.MergeError: 文件不存在。
-    """
     if not os.path.exists(path):
         raise core.MergeError(f"库文件不存在：{path}")
     return _db.Database(path)
 
 
 def _open_both(args: argparse.Namespace) -> tuple:
-    """打开 target 与 source。
-
-    :param args: 命令行参数（需有 target / source）。
-    :type args: argparse.Namespace
-    :return: (target 连接, source 连接)。
-    :rtype: tuple
-    """
     return _open(args.target), _open(args.source)
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
-    """生成合并计划（只读）。
-
-    :param args: 命令行参数。
-    :type args: argparse.Namespace
-    :return: 退出码。
-    :rtype: int
-    """
     print(RULE)
     t_db, s_db = _open_both(args)
     try:
@@ -87,26 +65,12 @@ def cmd_plan(args: argparse.Namespace) -> int:
 
 
 def cmd_review(args: argparse.Namespace) -> int:
-    """打印计划的 Markdown 版本。
-
-    :param args: 命令行参数。
-    :type args: argparse.Namespace
-    :return: 退出码。
-    :rtype: int
-    """
     plan = core.load_plan(args.plan)
     print(core.render_review(plan))
     return 0
 
 
 def cmd_approve(args: argparse.Namespace) -> int:
-    """写入审批结果（只改 approve 字段）。
-
-    :param args: 命令行参数。
-    :type args: argparse.Namespace
-    :return: 退出码。
-    :rtype: int
-    """
     plan = core.load_plan(args.plan)
     only = [x for x in (args.only or "").split(",") if x]
     skip = [x for x in (args.skip or "").split(",") if x]
@@ -122,13 +86,6 @@ def cmd_approve(args: argparse.Namespace) -> int:
 
 
 def cmd_apply(args: argparse.Namespace) -> int:
-    """按计划执行合并（校验 -> 备份 -> 执行 -> 写结果）。
-
-    :param args: 命令行参数。
-    :type args: argparse.Namespace
-    :return: 退出码。
-    :rtype: int
-    """
     plan = core.load_plan(args.plan)
     t_db = _open(plan["target"]["path"])
     s_db = _open(plan["source"]["path"])
@@ -152,23 +109,11 @@ def cmd_apply(args: argparse.Namespace) -> int:
 
 
 def cmd_gui(args: argparse.Namespace) -> int:
-    """启动图形界面。
-
-    :param args: 命令行参数。
-    :type args: argparse.Namespace
-    :return: 退出码。
-    :rtype: int
-    """
     from db_merge import merge_gui
     return merge_gui.run_gui(args.target)
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    """构造命令行解析器。
-
-    :return: ArgumentParser。
-    :rtype: argparse.ArgumentParser
-    """
     ap = argparse.ArgumentParser(
         prog="db_merge", description="跨库合并（target 权威，source 被覆盖）",
         epilog=RULE, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -203,13 +148,6 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI 入口。
-
-    :param argv: 参数列表（None = sys.argv[1:]）。
-    :type argv: list 或 None
-    :return: 退出码。
-    :rtype: int
-    """
     args = _build_parser().parse_args(argv)
     try:
         return args.func(args)
