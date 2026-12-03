@@ -15,6 +15,7 @@ from tkinter import ttk, messagebox, filedialog, simpledialog
 from datetime import date
 from functools import partial
 from typing import TYPE_CHECKING, Any
+import console_io
 
 if TYPE_CHECKING:
     from config import Config
@@ -1628,6 +1629,7 @@ def _show_icon_splash(ms: Any = 3000)-> None:
 
 
 def main(argv: Any = None)-> None:
+    console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     import argparse
     parser = argparse.ArgumentParser(
         prog="main.py",

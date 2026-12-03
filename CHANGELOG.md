@@ -8,18 +8,27 @@
   - 原因：Windows 上 Python 默认按**本地代码页**（中文系统 = GBK）往 stdout 写
     字节；真实控制台里 Python 走宽字符 API 没问题，而 mintty 这类 pty 按 UTF-8
     解释字节，于是中文成乱码
-  - 新增 `console_io.py`：`needs_utf8()` / `enable_utf8()`。判定收得很紧——四条
-    齐了才动手：Windows + 是 tty + 当前编码不是 UTF-8 + 有 MSYS/mintty 或
-    `TERM=xterm` 痕迹。**管道、重定向、测试捕获（isatty=False）一律不碰**，
-    真实控制台也不必动（那里编码本来就是 utf-8）
+  - 新增 `console_io.py`：`needs_utf8()` / `enable_utf8()`。判定：Windows 且当前
+    编码不是 UTF-8，且**在 Git Bash / MSYS 上下文里**（`MSYSTEM` / `MINGW_PREFIX` /
+    `MINTTY_SHORTCUT` / `TERM=xterm`）——注意那里的**管道也是 UTF-8**，所以被外层
+    程序捕获（`isatty=False`）时同样要切，否则读侧按 UTF-8 解码就是乱码
+    （第一版只在 tty 时切，用户实测仍乱码，据此放宽）
+  - 真实控制台（conhost / Windows Terminal）与纯 Windows 管道保持原样：它们的
+    编码本来就是 utf-8 或本地代码页，改了反而乱
+  - 顺带修 `show_icon` 的品牌字符画：PowerShell 往管道里按本地代码页写，直接继承
+    stdio 会乱码；现在改成**由 Python 转一次再写出**（先按 UTF-8、再按本地代码页
+    解码），Git Bash 下也正常
   - 11 个命令行入口的 `main()` 开头统一调用：`main.py` + `workbench_ui` /
     `db_analysis` / `db_copy` / `db_append` / `db_assign` / `db_split` /
     `db_recycled` / `db_merge` / `weekreport_clean` / `config_human`
   - 判定函数做成可传参（stream / env / osname），测试直接递假对象——不去 patch
     全局 `sys.stdout`（pytest 的 capture 会把它抢回去）
-  - 新增 9 个测试：mintty 中文系统要切、TERM=xterm 也要切、已是 utf-8 不切、
-    管道不切、无终端环境变量不切、非 Windows 不切、两个流都切成 utf-8+replace、
-    不需要时不动、**11 个入口都调了**（守门：以后加子包忘了调会红）
+  - 新增 10 个测试：mintty 中文系统要切、`TERM=xterm` 也要切、已是 utf-8 不切、
+    Git Bash 里的管道也要切、纯 Windows 管道不切、无终端环境变量不切、非 Windows
+    不切、两个流都切成 utf-8+replace、不需要时不动、**11 个入口都调了**
+    （守门：以后加子包忘了调会红）
+  - 测试侧：所有抓子进程输出的地方统一 `env=sub_env()`（子进程 `PYTHONIOENCODING`
+    钉成 utf-8）+ 父进程按 utf-8 解码，两端各按各的来必然乱码或解码报错
   - mypy 全绿（56 个文件）
 
 - **v5.16.0**（2026-12-03，人性化配置 S3：check / explain 两条命令）

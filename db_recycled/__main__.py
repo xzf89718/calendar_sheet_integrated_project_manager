@@ -16,6 +16,7 @@ import db as _db
 import db_migrate
 from db import Database
 import db_recycled.recycled_core as core
+import console_io
 
 
 def _resolve(db: Database, prefix: str, recycled: bool = False) -> str:
@@ -42,6 +43,7 @@ def _cmd_list(db: Database) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     ap = argparse.ArgumentParser(
         prog="db_recycled", description="回收站管理（查看/恢复/彻底删除）")
     argv = list(argv) if argv is not None else sys.argv[1:]

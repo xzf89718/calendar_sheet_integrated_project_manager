@@ -13,14 +13,14 @@ import sys
 import pytest
 
 from db import Database
-from conftest import PROJECT_ROOT
+from conftest import sub_env, PROJECT_ROOT
 from test_workbench_ui import copy_pkg
 
 
 def _run(mod, *argv, cwd=None):
     return subprocess.run(
         [sys.executable, "-m", mod, *argv],
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=60,
         cwd=str(cwd or PROJECT_ROOT))
 
 
@@ -199,13 +199,13 @@ def test_analysis_dispatch_help():
 def test_setup_shims(tmp_path):
     """setup.sh 生成的 shim 必须：不依赖 cwd、参数原样透传。"""
     r = subprocess.run(
-        ["bash", "setup.sh"], capture_output=True, text=True, timeout=60,
+        ["bash", "setup.sh"], capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=60,
         cwd=str(PROJECT_ROOT))
     assert r.returncode == 0
     shim = os.path.expanduser("~/.local/bin/db_split")
     assert os.path.islink(shim)
     # 从与项目无关的目录调用，仍能解析包路径
-    r = subprocess.run([shim, "--help"], capture_output=True, text=True,
+    r = subprocess.run([shim, "--help"], capture_output=True, encoding="utf-8", errors="replace",
                        timeout=60, cwd=str(tmp_path))
     assert r.returncode == 0
     assert "db_split" in r.stdout

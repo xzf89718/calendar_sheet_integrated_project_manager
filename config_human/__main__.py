@@ -19,6 +19,7 @@ import sqlite3
 import sys
 
 from config_human import lint_core
+import console_io
 
 # 库里的快照表除了业务字段还有这些自有列，不参与"字段 vs 列"的比对
 _SYS_COLS = {"id", "project_id", "snapshot_at", "parent_id", "changed_by",
@@ -183,6 +184,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: "list[str] | None" = None) -> int:
+    console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     args = _build_parser().parse_args(argv)
     try:
         return args.func(args)

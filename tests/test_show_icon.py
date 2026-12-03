@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 import pytest
+from conftest import sub_env
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -16,7 +17,7 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def _run(args, cwd=PROJECT_ROOT):
     return subprocess.run(
         [sys.executable] + args, cwd=cwd,
-        capture_output=True, text=True, timeout=120)
+        capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=120)
 
 
 # ---------- 参数解析与开关裁决 ----------
@@ -80,7 +81,7 @@ def test_tty_icon_script_path():
     管道捕获（产品名 + bright SGR + #$& 字符画）。"""
     r = subprocess.run(
         [sys.executable, "-m", "workbench_ui", "--show-icon"],
-        cwd=PROJECT_ROOT, capture_output=True, text=True,
+        cwd=PROJECT_ROOT, capture_output=True, encoding="utf-8", errors="replace", env=sub_env(),
         timeout=120)
     assert r.returncode == 0, r.stderr
     assert "日历表格聚合项目跟进工作台" in r.stdout
@@ -180,7 +181,7 @@ def test_gen_sh_runs_in_bash():
         f.write(text)
         fp = f.name
     r = subprocess.run(["bash", fp, "TESTNAME"], capture_output=True,
-                       text=True, timeout=30)
+                       encoding="utf-8", errors="replace", env=sub_env(), timeout=30)
     lines = r.stdout.splitlines()
     assert r.returncode == 0 and "TESTNAME" in lines[0]
     assert len(lines) == 1 + len(rows)
@@ -212,7 +213,7 @@ def test_workbench_ui_all_subcommands_expose_icon_flags():
     for c in cmds:
         r = subprocess.run(
             [sys.executable, "-m", "workbench_ui"] + c.split() + ["--help"],
-            cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60)
+            cwd=PROJECT_ROOT, capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=60)
         assert r.returncode == 0, f"{c}: {r.stderr}"
         assert "--show-icon" in r.stdout, c
         assert "--no-show-icon" in r.stdout, c
@@ -290,7 +291,7 @@ def test_show_icon_main_resamples_in_place():
     import sys
     from config import BASE_DIR
     r = subprocess.run([sys.executable, "show_icon.py"],
-                       cwd=BASE_DIR, capture_output=True, text=True,
+                       cwd=BASE_DIR, capture_output=True, encoding="utf-8", errors="replace",
                        timeout=180)
     assert r.returncode == 0, r.stderr
     assert "show_icon.ps1" in r.stdout

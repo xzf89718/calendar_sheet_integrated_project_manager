@@ -16,6 +16,7 @@ import sys
 import db_migrate
 from db import Database
 import db_split.split_core as core
+import console_io
 
 
 def _resolve_field(name_or_label: str) -> Any:
@@ -41,6 +42,7 @@ def _cmd_preview(db: Database, field: str, label: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     ap = argparse.ArgumentParser(
         prog="db_split", description="按某列取值把源库拆成多个库文件")
     ap.add_argument("db", nargs="?", help="源库路径，如 xxx.db")

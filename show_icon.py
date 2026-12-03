@@ -254,6 +254,19 @@ def _write_script(kind: str,
     return fp
 
 
+# 子进程输出解码：先按 UTF-8，再按本地代码页，最后兜底替换
+def _decode_output(raw: bytes) -> str:
+    if not raw:
+        return ""
+    import locale
+    for enc in ("utf-8", locale.getpreferredencoding(False)):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", "replace")
+
+
 def _try_script_render(name: str = "", path: str | None = None) -> bool:
     import subprocess
     import shutil
@@ -275,7 +288,12 @@ def _try_script_render(name: str = "", path: str | None = None) -> bool:
             if not exe:
                 return False
             cmd = [exe, fp, name]
-        return subprocess.run(cmd, timeout=30).returncode == 0
+        # 子进程的字节一律由 Python 转一次再写出去：PowerShell 往管道里是按本地
+        # 代码页写的，而 Git Bash 的管子是 UTF-8——直接继承 stdio 就会乱码。
+        res = subprocess.run(cmd, timeout=30, capture_output=True)
+        sys.stdout.write(_decode_output(res.stdout))
+        sys.stdout.write(_decode_output(res.stderr))
+        return res.returncode == 0
     except Exception:
         return False
 

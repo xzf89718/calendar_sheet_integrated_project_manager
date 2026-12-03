@@ -11,13 +11,13 @@ import sys
 import pytest
 from openpyxl import Workbook
 
-from conftest import PROJECT_ROOT
+from conftest import sub_env, PROJECT_ROOT
 
 
 def _run(*argv):
     return subprocess.run(
         [sys.executable, "-m", "weekreport_clean", *argv],
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=60,
         cwd=str(PROJECT_ROOT))
 
 

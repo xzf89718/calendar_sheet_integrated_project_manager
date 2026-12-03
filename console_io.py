@@ -19,6 +19,13 @@ _PTY_ENV = ("MSYSTEM", "MINGW_PREFIX", "MINTTY_SHORTCUT")
 
 
 # 要不要把某个输出流切成 UTF-8
+#
+# 两个判据，任一成立即切（前提：Windows 且当前编码不是 UTF-8）：
+# ① 在 Git Bash / MSYS 上下文里（MSYSTEM / TERM=xterm）：那里的**管道也是 UTF-8**
+#    ——被外层程序捕获（isatty=False）时同样要写 UTF-8，否则读侧按 UTF-8 解码就乱；
+# ② 是终端（tty）且带上述环境痕迹：交互式同样要切。
+# 其余情况（真实控制台、纯管道、重定向）一律不碰：真实控制台编码本来就是 utf-8，
+# 而 Windows 原生管道按本地代码页，改了反而乱。
 def needs_utf8(stream: Any = None, env: Any = None,
                osname: str = "") -> bool:
     source = os.environ if env is None else env
@@ -28,17 +35,19 @@ def needs_utf8(stream: Any = None, env: Any = None,
     out = sys.stdout if stream is None else stream
     if out is None:
         return False
-    try:
-        if not out.isatty():            # 管道 / 文件 / 测试捕获：保持原样
-            return False
-    except (AttributeError, ValueError):
-        return False
     enc = (getattr(out, "encoding", "") or "").replace("-", "").lower()
     if enc in ("utf8", "utf8mb4"):      # 已经是 UTF-8（含真实控制台）
         return False
     if any(source.get(k) for k in _PTY_ENV):
+        return True                     # Git Bash / MSYS：tty 与管道都按 UTF-8
+    if "xterm" in (source.get("TERM") or "").lower():
         return True
-    return "xterm" in (source.get("TERM") or "").lower()
+    try:
+        if not out.isatty():            # 其余管道 / 文件 / 捕获：保持原样
+            return False
+    except (AttributeError, ValueError):
+        return False
+    return False
 
 
 # 动手：把两个流切成 UTF-8（编不出来时用 ? 代替，绝不因一个字符崩掉）

@@ -18,11 +18,13 @@ import pytest
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+from conftest import sub_env
+
 
 def run_main(*args, env=None):
     return subprocess.run(
         [sys.executable, "main.py", *args],
-        cwd=PROJECT_ROOT, capture_output=True, text=True,
+        cwd=PROJECT_ROOT, capture_output=True, encoding="utf-8", errors="replace",
         env=env, timeout=120)
 
 
@@ -75,7 +77,7 @@ def test_check_config_broken_exit_1(tmp_path):
                         encoding="utf-8")
     r = subprocess.run(
         [sys.executable, "main.py", "--check-config"],
-        cwd=str(pkg), capture_output=True, text=True,
+        cwd=str(pkg), capture_output=True, encoding="utf-8", errors="replace",
         env=headless_env(), timeout=120)
     assert r.returncode == 1
     assert "配置校验未通过" in r.stdout
@@ -84,7 +86,7 @@ def test_check_config_broken_exit_1(tmp_path):
     # GUI 路径同样干净退出（错误清单走 stderr，退出码 1，不弹窗不建库）
     g = subprocess.run(
         [sys.executable, "main.py"],
-        cwd=str(pkg), capture_output=True, text=True,
+        cwd=str(pkg), capture_output=True, encoding="utf-8", errors="replace",
         env=headless_env(), timeout=120)
     assert g.returncode == 1
     assert "fields.json 配置错误" in g.stderr

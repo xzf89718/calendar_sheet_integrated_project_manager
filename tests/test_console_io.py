@@ -48,10 +48,16 @@ def test_already_utf8_is_left_alone():
     assert not console_io.needs_utf8(stream, {"MSYSTEM": "MINGW64"}, "nt")
 
 
-def test_pipe_is_left_alone():
-    """管道/重定向/测试捕获：父进程按什么解码就该写什么，不许改。"""
-    assert not console_io.needs_utf8(_FakeOut(tty=False),
-                                     {"MSYSTEM": "MINGW64"}, "nt")
+def test_pipe_in_git_bash_still_switches():
+    """Git Bash 里**管道也是 UTF-8**：被外层捕获（isatty=False）时同样要切，
+    否则读侧按 UTF-8 解码就是乱码（这正是用户反馈的第二次乱码）。"""
+    assert console_io.needs_utf8(_FakeOut(tty=False),
+                                 {"MSYSTEM": "MINGW64"}, "nt")
+
+
+def test_windows_pipe_without_msys_is_left_alone():
+    """纯 Windows 管道（PowerShell 重定向等）按本地代码页，不能动。"""
+    assert not console_io.needs_utf8(_FakeOut(tty=False), {}, "nt")
 
 
 def test_no_terminal_env_is_left_alone():

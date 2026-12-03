@@ -28,6 +28,7 @@ import tempfile
 import db as _db
 import db_migrate
 from db_merge import merge_core as core
+import console_io
 
 RULE = """\
 !! 合并规则（务必先读）
@@ -185,6 +186,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: "list[str] | None" = None) -> int:
+    console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     args = _build_parser().parse_args(argv)
     try:
         return args.func(args)

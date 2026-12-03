@@ -47,6 +47,7 @@ from db import Database, normalize_date
 from .analysis_core import AnalysisError
 from . import algo_pie
 from . import algo_chi2
+import console_io
 
 # 算法表：子命令名 → (内核函数, 一句话说明)。GUI 预留数据源。
 ALGOS = {
@@ -265,6 +266,7 @@ def _ensure_parent(path: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     a = _build_parser().parse_args(argv)
     from show_icon import tty_if_wanted
     tty_if_wanted(a.show_icon, a.no_show_icon)
