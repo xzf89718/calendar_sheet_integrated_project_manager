@@ -185,3 +185,59 @@ def test_broken_config_prints_instead_of_modal_dialog(tmp_path, capsys):
     assert "读不了配置" in err
     assert app.failed is True
     app.destroy()
+
+
+# ---------- 生成模板按钮 ----------
+
+def test_template_button_creates_file_and_can_switch(tmp_path, monkeypatch,
+                                                     cfg_file, capsys):
+    """点"生成模板…"→ 选路径 → 生成模板；问"要不要打开"时选是 → 界面切过去。"""
+    monkeypatch.setattr(edit_gui.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(edit_gui.messagebox, "showerror",
+                        lambda *a, **k: None)
+    target = tmp_path / "template_fields.json"
+    monkeypatch.setattr(edit_gui.filedialog, "asksaveasfilename",
+                        lambda **k: str(target))
+    app = edit_gui.EditorApp(str(cfg_file))
+    try:
+        app._make_template()
+        assert target.exists()
+        assert "product_name" in target.read_text(encoding="utf-8")
+        # 切换过去继续编辑：标题与数据都指向模板
+        assert app.cfg_path == str(target)
+        assert "template_fields.json" in app.title()
+        assert [f["name"] for f in app.model["fields"]][:2] == ["customer",
+                                                               "product"]
+    finally:
+        app.destroy()
+
+
+def test_template_button_respects_cancel(tmp_path, monkeypatch, cfg_file):
+    """文件选择框点了取消：不生成、不改路径。"""
+    monkeypatch.setattr(edit_gui.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(edit_gui.filedialog, "asksaveasfilename",
+                        lambda **k: "")
+    app = edit_gui.EditorApp(str(cfg_file))
+    try:
+        before = app.cfg_path
+        app._make_template()
+        assert app.cfg_path == before
+        assert not (tmp_path / "template_fields.json").exists()
+    finally:
+        app.destroy()
+
+
+def test_template_button_asks_before_overwrite(tmp_path, monkeypatch,
+                                               cfg_file):
+    """目标文件已存在、用户点"不覆盖"：原文件内容不变。"""
+    target = tmp_path / "template_fields.json"
+    target.write_text("原样保留", encoding="utf-8")
+    monkeypatch.setattr(edit_gui.filedialog, "asksaveasfilename",
+                        lambda **k: str(target))
+    monkeypatch.setattr(edit_gui.messagebox, "askyesno", lambda *a, **k: False)
+    app = edit_gui.EditorApp(str(cfg_file))
+    try:
+        app._make_template()
+        assert target.read_text(encoding="utf-8") == "原样保留"
+    finally:
+        app.destroy()

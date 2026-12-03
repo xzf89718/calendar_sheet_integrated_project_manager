@@ -11,10 +11,10 @@
 import os
 import sys
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
-from config_human import edit_core, lint_core
+from config_human import edit_core, init_core, lint_core
 
 
 # 弹窗：新增一个字段（name / label / type / choices）
@@ -93,6 +93,8 @@ class EditorApp(tk.Tk):
         bar.pack(fill="x")
         tk.Label(bar, text=f"配置文件：{self.cfg_path}", anchor="w").pack(
             side="left")
+        tk.Button(bar, text="生成模板…", command=self._make_template).pack(
+            side="right", padx=(6, 0))
         tk.Button(bar, text="重新载入", command=self._load).pack(side="right")
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True, padx=8)
@@ -269,6 +271,37 @@ class EditorApp(tk.Tk):
                     row=i, column=2, sticky="w", padx=8)
             self.switch_vars[path] = var
         self.tab_switch.columnconfigure(1, weight=1)
+
+    # 生成一份配置模板（template_fields.json），可直接切换过去继续编辑
+    def _make_template(self) -> None:
+        folder = os.path.dirname(os.path.abspath(self.cfg_path))
+        path = filedialog.asksaveasfilename(
+            title="把配置模板存到…", parent=self,
+            initialdir=folder, initialfile=init_core.TEMPLATE_NAME,
+            defaultextension=".json",
+            filetypes=[("JSON 配置", "*.json"), ("全部文件", "*.*")])
+        if not path:
+            return
+        force = False
+        if os.path.exists(path):
+            if not messagebox.askyesno(
+                    "文件已存在", f"{path}\n要覆盖它吗？", parent=self):
+                return
+            force = True
+        try:
+            out, lines = init_core.write_template(path, force=force)
+        except (OSError, ValueError) as e:
+            messagebox.showerror("生成模板失败", str(e), parent=self)
+            return
+        self.status.config(text=f"已生成模板：{os.path.basename(out)}"
+                               f"（{lines} 行）")
+        if messagebox.askyesno(
+                "模板已生成",
+                f"{out}\n（{lines} 行）\n\n要现在打开它继续编辑吗？",
+                parent=self):
+            self.cfg_path = out
+            self.title(f"配置编辑器 - {os.path.basename(out)}")
+            self._load()
 
     def _add_field(self) -> None:
         dlg = NewFieldDialog(self)
