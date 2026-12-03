@@ -29,7 +29,7 @@ def run_pies(ctx):
     no_mpl = not has_matplotlib()
     if no_mpl:
         print("（未安装 matplotlib，PNG 自动降级为只出计数 CSV；"
-              "pip install matplotlib 后自动恢复）")
+              "uv sync --extra plot 后自动恢复）")
     for r in rows:
         label = r.get("name") or "pie"
         fields = [f for f in r.get("fields", []) if f]

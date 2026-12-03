@@ -2,12 +2,13 @@
 *.db
 *.pyc
 __pycache__
+.venv/
 db_analysis/pie/
 db_analysis/timeline/
+db_analysis/chi2/
 bin/
 exports/
 backups/
 build/
 dist/
-.docs-venv/
 docs/build/

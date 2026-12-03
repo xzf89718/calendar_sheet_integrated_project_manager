@@ -13,16 +13,16 @@
 ## 运行
 
 ```bash
-python -m db_analysis pie --field 字段 [--field 字段2 ...] [--closed] [--top N]
+uv run python -m db_analysis pie --field 字段 [--field 字段2 ...] [--closed] [--top N]
         [--where 字段=值 ...] [--date-field 名]
         [--from YYYY-MM-DD --to YYYY-MM-DD | --last 1m|6m|1y]
         [--png [目录]] [--dump [目录]]
 
-python -m db_analysis timeline [--mode year|rolling] [--cols 3个字段]
+uv run python -m db_analysis timeline [--mode year|rolling] [--cols 3个字段]
         [--colors 4个#RRGGBB] [--sort 字段|diff] [--desc] [--split]
         [--where 字段=值 ...] [--path [目录]] [--dump]
 
-python -m db_analysis chi2 --row 字段 --col 字段 [--closed] [--top N]
+uv run python -m db_analysis chi2 --row 字段 --col 字段 [--closed] [--top N]
         [--where 字段=值 ...] [--date-field 名]
         [--from YYYY-MM-DD --to YYYY-MM-DD | --last 1m|6m|1y]
         [--dump [目录]] [--path [目录]]
@@ -75,7 +75,7 @@ python -m db_analysis chi2 --row 字段 --col 字段 [--closed] [--top N]
 **CLI**：
 
 ```bash
-python -m db_analysis timeline [--mode year|rolling]
+uv run python -m db_analysis timeline [--mode year|rolling]
         [--add-col 字段 ...] [--add-plot line|spot]
         [--add-colors #RRGGBB ...] [--sort 字段|diff] [--desc]
         [--split] [--where 字段=值 ...] [--path [目录]] [--dump]
@@ -156,16 +156,16 @@ plots/dump 子目录），timeline 存 `db_analysis/timeline/`；
 
 ```bash
 # 1. 客户分布饼图（终端计数表必出）
-python -m db_analysis pie --field 客户
+uv run python -m db_analysis pie --field 客户
 
 # 2. 多变量共享筛选：近 6 个月、只看武汉的项目
-python -m db_analysis pie --field 客户 --field 里程碑     --last 6m --where 城市=武汉
+uv run python -m db_analysis pie --field 客户 --field 里程碑     --last 6m --where 城市=武汉
 
 # 3. 出图 + 导出数据到指定目录
-python -m db_analysis pie --field 厂家 --png out/plots --dump out/dump
+uv run python -m db_analysis pie --field 厂家 --png out/plots --dump out/dump
 
 # 4. 含归档、按日期区间、指定时间基准
-python -m db_analysis pie --field 状态 --closed     --from 2026-01-01 --to 2026-06-30 --date-field 跟进日期
+uv run python -m db_analysis pie --field 状态 --closed     --from 2026-01-01 --to 2026-06-30 --date-field 跟进日期
 ```
 
 退出码：0 成功；1 业务错误（stderr 无 traceback）；2 参数错误。

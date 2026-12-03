@@ -118,7 +118,7 @@ def _stats(rows, cols, obs, rtot, ctot, n):
         from scipy import stats
     except ImportError:
         raise AnalysisError("未安装 scipy，无法计算 p 值"
-                            "（pip install scipy）")
+                            "（在仓库根目录执行 uv sync）")
     expected = [[rtot[i] * ctot[j] / n for j in range(len(cols))]
                 for i in range(len(rows))]
     chi2 = sum((obs[i][j] - expected[i][j]) ** 2 / expected[i][j]

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Docstring hygiene checker for Sphinx autodoc (v3.14.2).
+"""Docstring hygiene checker for Sphinx autodoc (v4.0.0).
 
 Scans the package modules and reports, per function:
   - missing docstring
@@ -14,7 +14,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP_DIRS = {"tests", "docs", "build", "dist", "exports", "backups",
-             "bin", "__pycache__", ".docs-venv"}
+             "bin", "__pycache__", ".venv", ".docs-venv"}
 EXTRA_SKIP = {".git", ".github"}  # db_analysis joins later
 
 

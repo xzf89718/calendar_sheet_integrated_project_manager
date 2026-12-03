@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Windows 通知推送（当天事项）。
 
-可选依赖（Windows 上安装其一即可）：
-    pip install windows-toasts      # 推荐，Win10/11 原生通知
-    pip install win10toast          # 备选
+可选依赖（Windows）：
+    uv sync                 # 装 pyproject.toml 里的 windows-toasts
+                            # （Win10/11 原生通知，Python>=3.9）
+    win10toast 是备选后端，需自行安装，不在 pyproject.toml 里。
 未安装时 notify() 静默返回 False，不影响其他功能。
 """
 import platform

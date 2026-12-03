@@ -26,10 +26,10 @@
 
 ```bash
 # 1. 图形界面：选目标库 + 多个源库
-python -m db_append gui
+uv run python -m db_append gui
 
 # 2. 张三、李四的周报库汇总进团队库
-python -m db_append team.db zhangsan.db lisi.db
+uv run python -m db_append team.db zhangsan.db lisi.db
 ```
 
 注意：源库字段配置（fields.json）应与目标库一致；不一致时按

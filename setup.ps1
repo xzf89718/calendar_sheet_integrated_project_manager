@@ -1,7 +1,7 @@
 # setup.ps - create one-word command shims for the db_* submodules.
 #
 # After running this script you can type, from any directory:
-#   db_split <args>        (instead of: python -m db_split <args>)
+#   db_split <args>        (instead of: uv run python -m db_split <args>)
 #   db_copy / db_append / db_assign / db_recycled / db_analysis work the same.
 #
 # What it does:
@@ -13,8 +13,11 @@
 # Usage (run once, from the project root):
 #   powershell -ExecutionPolicy Bypass -File setup.ps
 #
-# Requirements: the "python" launcher must be on PATH (it is, if you
-# installed Python from python.org or Anaconda with default options).
+# Requirements:
+#   - uv on PATH (https://docs.astral.sh/uv/), and `uv sync` run once here
+#     so the repo-root .venv exists; shims run `uv run --project <root>`.
+#   - Shims set PYTHONPATH to the repo root so `python -m <module>` resolves
+#     the flat top-level packages from any working directory.
 # ASCII only, by design.
 $ErrorActionPreference = "Stop"
 
@@ -37,10 +40,10 @@ foreach ($m in $Modules) {
     $shim = Join-Path $Bin "$m.cmd"
     $lines = @(
         "@echo off",
-        "rem One-word shim for: python -m $m",
+        "rem One-word shim for: uv run python -m $m",
         "set ROOT=%~dp0..",
         "set PYTHONPATH=%ROOT%;%PYTHONPATH%",
-        "python -m $m %*"
+        "uv run --project `"%ROOT%`" python -m $m %*"
     )
     [System.IO.File]::WriteAllText($shim, ($lines -join "`r`n") + "`r`n")
     Write-Host ("created " + $shim)

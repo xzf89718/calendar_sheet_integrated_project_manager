@@ -29,14 +29,14 @@
 
 ```bash
 # 1. 看回收站里有什么
-python -m db_recycled sales.db
+uv run python -m db_recycled sales.db
 
 # 2. 恢复项目 12（原 id 空闲则原位放回；被占用则分配新 id，
 #    收藏夹索引跟随指向新 id）
-python -m db_recycled sales.db --restore 12
+uv run python -m db_recycled sales.db --restore 12
 
 # 3. 后悔药吃完了：永久销毁
-python -m db_recycled sales.db --purge 12
+uv run python -m db_recycled sales.db --purge 12
 ```
 
 ⚠️ `--purge` / `--empty` = 物理销毁、不可恢复；命令行不给确认，

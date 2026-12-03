@@ -2,6 +2,28 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v4.0.0**（2026-12-03，包管理/环境管理迁移到 uv）
+  - 工程结构变更（按版本规则动第一位）：新增 `pyproject.toml` +
+    `uv.lock`，依赖声明、依赖分组（`dev` / `docs` / `exe`）、可选
+    extra（`plot`）集中到一处；`uv sync` 建仓库根 `.venv`，
+    `uv run python ...` 跑一切入口
+  - 删除 `requirements.txt` / `requirements-docs.txt`；README、AGENTS、
+    tests/README、docs/conf.py、scripts/build_docs.ps1、build_exe.ps1
+    与各子包 README 的安装/运行说明同步改写
+  - `[tool.uv] package = false`：项目仍不是可安装包，平铺模块的
+    `from config import CFG` import 语义不变
+  - 依赖补 Python 版本/platform marker：`windows-toasts` 仅在
+    win32 且 Python>=3.9 安装、`matplotlib`（plot extra）仅在
+    Python>=3.9 安装——`uv lock` 做全版本区间解析，3.8 分支必须可解
+  - 新增 `.python-version`（钉 3.14），避免 uv 抓到 README 明确不
+    支持的 3.15
+  - `build_docs.ps1` 不再单独建 `.docs-venv`，改用 `.venv` +
+    `uv sync --group docs`；`build_exe.ps1` 改用
+    `uv run --group exe pyinstaller`
+  - 顺手补 `.gitignore` 漏掉的 `db_analysis/chi2/`（v3.17.0 起的
+    卡方输出目录）与 `.venv/`
+  - 297 测试通过 / 2 skipped（与迁移前同一基线），check_docs 全绿
+
 - **v3.17.2**（2026-11-23，校验顺序修正）
   - 日期区间校验顺序修正（v3.17.1 用户指正）：先查 --date-field
     类型 → 再各自日期合法性 → 最后才比区间方向。此前「晚于」
