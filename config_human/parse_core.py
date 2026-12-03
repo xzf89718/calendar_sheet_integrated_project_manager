@@ -52,6 +52,7 @@ class ConfigSyntaxError(ValueError):
         self.path = path
         self.line = line
         self.col = col
+        self.zh = message                     # 中文那一句（不含片段）
         self.raw_message = message
         self.hint = hint
         self.snippet = snippet

@@ -1597,25 +1597,20 @@ def _run_check_config(path: Any = None, out: Any = None) -> Any:
         path = os.path.join(base, "fields.json")
     try:
         with open(path, encoding="utf-8") as f:
-            data = _json.load(f)
+            text = f.read()
     except OSError as e:
         print(f"配置校验未通过：读不到文件\n  {path}\n  {e}", file=out)
         return 1
-    except ValueError as e:
-        print(f"配置校验未通过：不是合法 JSON\n  {path}\n  {e}", file=out)
-        return 1
-    try:
-        from config import validate_config_data
-        errors = validate_config_data(data)
-    except ValueError as e:
-        # config 模块级 CFG 实例化失败 = 同一份默认文件校验未过，
-        # 错误清单在异常消息里（生产路径；测试传 path 不会走到这）
-        print(f"配置校验未通过：\n{e}", file=out)
-        return 1
-    if errors:
-        print(f"配置校验未通过：{len(errors)} 处错误", file=out)
-        for msg in errors:
-            print(f"  - {msg}", file=out)
+    # v5.18.0：与启动路径同一口径——语法错与语义错都带"第 N 行"+怎么改。
+    # lint_core 对 config 是延迟导入，配置坏了也不会死在 import 上。
+    from config_human import lint_core
+    result = lint_core.check_text(text, path)
+    if not result["ok"]:
+        print(f"配置校验未通过：{len(result['issues'])} 处问题", file=out)
+        lines = text.splitlines()
+        for issue in result["issues"]:
+            block = lint_core.format_issue(issue, lines)
+            print("  - " + block.replace("\n", "\n    "), file=out)
         return 1
     print("配置校验通过：fields.json 无错误", file=out)
     if CFG is not None:

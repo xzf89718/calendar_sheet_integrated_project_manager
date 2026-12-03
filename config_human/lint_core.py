@@ -12,12 +12,12 @@ from config_human import parse_core
 _WHOLE_FILE = "（整个文件层面）"
 
 
-# 规则在 config.py 里，但**必须延迟 import**：配置文件坏了的时候，import config
-# 本身就会抛 ValueError（模块级 CFG 实例化失败）——那正是 check 要诊断的场景，
-# 不能让它死在 import 上。
+# 规则在 config_rules.py（纯函数、无副作用）：**不能**从 config 取，
+# config 在 import 时就实例化 CFG，配置文件坏了会直接抛 ValueError——那正是
+# 本模块要诊断的场景。
 def _issues_of(data: object) -> list:
-    import config as _config
-    return _config.validate_config_issues(data)
+    import config_rules
+    return config_rules.validate_config_issues(data)
 
 
 # 校验一段文本：先解语法，再跑规则，最后把每条问题补上行号。
@@ -30,7 +30,8 @@ def check_text(text: str, path: str = "fields.json") -> dict:
             "ok": False,
             "data": None,
             "issues": [{"path": "", "line": e.line,
-                        "message": str(e), "hint": ""}],
+                        "message": f"第 {e.line} 行第 {e.col} 列：{e.zh}",
+                        "hint": e.hint, "snippet": e.snippet}],
         }
     issues = []
     for item in _issues_of(data):
@@ -47,12 +48,19 @@ def check_file(path: str) -> dict:
 
 # 把一条问题渲染成给人看的几行；lines 是原文按行切好的列表（用于片段）
 def format_issue(issue: dict, lines: "list | None" = None) -> str:
-    where = f"第 {issue['line']} 行" if issue.get("line") else _WHOLE_FILE
-    out = [f"{where}：{issue['message']}"]
+    out = []
+    if issue.get("snippet"):             # 语法错：消息里已含行号，片段是三行上下文
+        out.append(issue["message"])
+    else:
+        where = f"第 {issue['line']} 行" if issue.get("line") else _WHOLE_FILE
+        out.append(f"{where}：{issue['message']}")
     if issue.get("hint"):
         out.append(f"   ↑ {issue['hint']}")
-    if issue.get("line") and lines and 1 <= issue["line"] <= len(lines):
-        out.append(f"  >> {issue['line']:>4} | {lines[issue['line'] - 1].strip()}")
+    if issue.get("snippet"):
+        out.extend(issue["snippet"].splitlines())
+    elif issue.get("line") and lines and 1 <= issue["line"] <= len(lines):
+        out.append(f"  >> {issue['line']:>4} | "
+                   f"{lines[issue['line'] - 1].strip()}")
     return "\n".join(out)
 
 
