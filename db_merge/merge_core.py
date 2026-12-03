@@ -344,11 +344,51 @@ def _check_preconditions(plan: dict, target_db: "_db.Database",
 
 
 def _copy_snapshot(dst_db: "_db.Database", row: Any) -> None:
-    cols = ["id", "project_id", "snapshot_at", "changed_by",
+    cols = ["id", "project_id", "snapshot_at", "parent_id", "changed_by",
             "change_summary"] + _db.SNAPSHOT_FIELDS
     sql = (f"INSERT OR IGNORE INTO snapshots({','.join(cols)}) "
            f"VALUES ({','.join('?' * len(cols))})")
     dst_db.conn.execute(sql, [row[c] for c in cols])
+
+
+# 用 src 的整段历史覆盖 dst 里该项目，连项目行一起重写。
+#
+# 会重写项目行是因为 dst 里可能已经"没有"这个项目了（删除 + 回收站关时行被
+# 物理删掉），只 UPDATE 的话一行都改不到。快照按 src 的父链原样复制，id 与
+# parent_id 都不变（同一个项目 id，同一条链）。
+def _overwrite_history(dst_db: "_db.Database", src_db: "_db.Database",
+                       pid: str) -> None:
+    prow = _project_row(src_db, pid)
+    dst_db.conn.execute("DELETE FROM snapshots WHERE project_id=?", (pid,))
+    dst_db.conn.execute("DELETE FROM projects WHERE id=?", (pid,))
+    dst_db.conn.execute(
+        "INSERT INTO projects(id, title, status, current_id, created_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (pid, prow["title"], prow["status"], prow["current_id"],
+         prow["created_at"]))
+    for snap in _snapshots_of(src_db, pid):
+        _copy_snapshot(dst_db, snap)
+
+
+# 复活 source 里被删掉的项目：清回收站副本 + 用 target 历史覆盖 + 清墓碑。
+#
+# 回收站里的副本必须先清掉——删除在开回收站时是"搬进回收站"，不清的话同一个
+# 项目会同时活在主表与回收站里，回收站界面会看到重复，恢复时还会打架。
+def _revive_from_target(source_db: "_db.Database",
+                        target_db: "_db.Database", pid: str) -> None:
+    with source_db.conn:             # 调用方可能处在 target 的事务里，这里自己提交
+        if source_db._table_exists("recycled_projects"):
+            source_db.conn.execute(
+                "DELETE FROM recycled_snapshots WHERE project_id=?", (pid,))
+            source_db.conn.execute(
+                "DELETE FROM recycled_collection_items WHERE project_id=?",
+                (pid,))
+            source_db.conn.execute(
+                "DELETE FROM recycled_projects WHERE id=?", (pid,))
+        _overwrite_history(source_db, target_db, pid)
+        if source_db._table_exists("deletions"):
+            source_db.conn.execute("DELETE FROM deletions WHERE project_id=?",
+                                   (pid,))
 
 
 def apply_plan(plan: dict, target_db: "_db.Database",
@@ -388,6 +428,16 @@ def apply_plan(plan: dict, target_db: "_db.Database",
                     "SELECT * FROM snapshots WHERE id=?", (sid,)).fetchone()
                 if row is not None:
                     _copy_snapshot(target_db, row)
+                    # 父快照可能只在 source 里（fork 出来的那条），原样复制会
+                    # 在 target 里指空。这种情况下挂到 target 当前状态上——
+                    # 语义也成立：这条就是接在 target 现有历史后面的。
+                    # target 里该项目还没有任何快照时 cur 为 None，落 NULL（= 根）
+                    if row["parent_id"] and \
+                            target_db.get_snapshot(row["parent_id"]) is None:
+                        cur = target_db.get_current(pid)
+                        target_db.conn.execute(
+                            "UPDATE snapshots SET parent_id=? WHERE id=?",
+                            (cur["id"] if cur else None, sid))
                     target_db.conn.execute(
                         "UPDATE projects SET current_id=? WHERE id=?",
                         (sid, pid))
@@ -395,6 +445,10 @@ def apply_plan(plan: dict, target_db: "_db.Database",
                 if a["detail"]["side"] == "target_deleted":
                     source_db.delete_project(
                         pid, reason="合并：target 侧已删除")
+                else:
+                    # 批准 = 撤销 source 的删除：清墓碑 + 清回收站副本，
+                    # 再用 target 的历史把项目复活（动作说明里承诺的就是这个）
+                    _revive_from_target(source_db, target_db, pid)
             done.append(a["id"])
 
     with source_db.conn:
@@ -404,15 +458,7 @@ def apply_plan(plan: dict, target_db: "_db.Database",
             pid = a["project"]["id"]
             kind = a["type"]
             if kind == "overwrite_source_history":
-                source_db.conn.execute(
-                    "DELETE FROM snapshots WHERE project_id=?", (pid,))
-                for snap in _snapshots_of(target_db, pid):
-                    _copy_snapshot(source_db, snap)
-                prow = _project_row(target_db, pid)
-                source_db.conn.execute(
-                    "UPDATE projects SET title=?, status=?, current_id=? "
-                    "WHERE id=?",
-                    (prow["title"], prow["status"], prow["current_id"], pid))
+                _overwrite_history(source_db, target_db, pid)
             elif kind == "import_to_source":
                 trow = source_db.conn.execute(
                     "SELECT 1 FROM projects WHERE id=?", (pid,)).fetchone()

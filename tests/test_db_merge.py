@@ -176,3 +176,91 @@ def test_fields_guard_rejects(cfg, monkeypatch, tmp_path):
     finally:
         t.close()
         s.close()
+
+
+# ---------- v5.7.0：source 侧删除的冲突，批准后必须真的复活 ----------
+
+def _plan_and_apply(t, s, tmp_path, approve: bool):
+    """生成计划 -> 按 approve 审批 -> 执行，返回 (plan, result)。"""
+    plan = core.build_plan(t, s, target_path=str(tmp_path / "A.db"),
+                           source_path=str(tmp_path / "B.db"))
+    for a in plan["actions"]:
+        a["approve"] = approve
+    return plan, core.apply_plan(plan, t, s)
+
+
+def test_source_deleted_approve_revives_project(cfg, tmp_path):
+    """source 删了、target 还活：批准 = 撤销删除，项目要回到 source。
+
+    修的是 v5.5.0 的 bug：动作说明写着"批准 = 覆盖（撤销 source 的删除）"，
+    但 apply 里对 side=source_deleted 没有任何分支，批准等于空操作。
+    """
+    t = db_mod.Database(str(tmp_path / "A.db"))
+    s = db_mod.Database(str(tmp_path / "B.db"))
+    try:
+        pid = t.create_project(customer="甲")
+        t.add_snapshot(pid, note="target 第二条")
+        _clone_project(t, s, pid)
+        s.delete_project(pid, reason="source 侧误删")
+        assert s.get_project(pid) is None
+
+        _plan, result = _plan_and_apply(t, s, tmp_path, approve=True)
+        assert result["done"], "应该执行了动作"
+        assert s.get_project(pid) is not None, "批准后项目应回到 source"
+        assert s.get_current(pid) is not None
+        # 历史跟 target 完全一致（同 id、同条数、同内容）
+        assert [x["id"] for x in s.get_snapshots(pid)] == \
+            [x["id"] for x in t.get_snapshots(pid)]
+        assert s.get_current(pid)["id"] == t.get_current(pid)["id"]
+        # 墓碑清掉，否则下次合并还会把它当"已删除"
+        assert pid not in {d[0] for d in s.list_deletions()}
+        # 父链完整（复制的是 target 的链）
+        snaps = s.get_snapshots(pid)
+        ids = [x["id"] for x in snaps]
+        assert [x["parent_id"] for x in snaps] == [None] + ids[:-1]
+    finally:
+        t.close()
+        s.close()
+
+
+def test_source_deleted_skip_changes_nothing(cfg, tmp_path):
+    """不批准 = 跳过该项目：source 保持删除状态，target 不受影响。"""
+    t = db_mod.Database(str(tmp_path / "A.db"))
+    s = db_mod.Database(str(tmp_path / "B.db"))
+    try:
+        pid = t.create_project(customer="甲")
+        _clone_project(t, s, pid)
+        s.delete_project(pid, reason="source 侧误删")
+
+        _plan, _result = _plan_and_apply(t, s, tmp_path, approve=False)
+        assert s.get_project(pid) is None
+        assert pid in {d[0] for d in s.list_deletions()}
+        assert t.get_project(pid) is not None
+    finally:
+        t.close()
+        s.close()
+
+
+def test_source_deleted_approve_with_recycle_bin(cfg_rec, tmp_path):
+    """开了回收站时删除是"搬进回收站"：复活后回收站里不许留重复副本。"""
+    t = db_mod.Database(str(tmp_path / "A.db"))
+    s = db_mod.Database(str(tmp_path / "B.db"))
+    try:
+        pid = t.create_project(customer="甲")
+        _clone_project(t, s, pid)
+        s.delete_project(pid, reason="source 侧误删")
+        assert s.conn.execute(
+            "SELECT COUNT(*) FROM recycled_projects WHERE id=?",
+            (pid,)).fetchone()[0] == 1
+
+        _plan, _result = _plan_and_apply(t, s, tmp_path, approve=True)
+        assert s.get_project(pid) is not None
+        assert s.conn.execute(
+            "SELECT COUNT(*) FROM recycled_projects WHERE id=?",
+            (pid,)).fetchone()[0] == 0, "回收站里不该留着同一个项目"
+        assert s.conn.execute(
+            "SELECT COUNT(*) FROM recycled_snapshots WHERE project_id=?",
+            (pid,)).fetchone()[0] == 0
+    finally:
+        t.close()
+        s.close()

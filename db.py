@@ -149,6 +149,10 @@ def check_date_bounds(fields: dict) -> list[str]:
     return errors
 
 
+# parent_id 的取值只有两种：父快照的 id，或者 NULL。**NULL 表示"这是根"**
+# ——项目的第一条快照，它没有父。与 git 的根提交同构：那边干脆不写 parent
+# 行，这边是不存值；都不引入 ROOT 之类的哨兵字符串，这样一列只有一种含义
+# （要么是 id，要么是"没有"），`WHERE parent_id IS NULL` 即可找根。
 def _schema_sql() -> str:
     cols = ",\n    ".join(
         f"{f['name']} {_SQL_TYPES[f['type']]}" for f in CFG.fields)
@@ -165,6 +169,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
     id              TEXT PRIMARY KEY,               -- 内容寻址（见 snapshot_fingerprint）
     project_id      TEXT NOT NULL REFERENCES projects(id),
     snapshot_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    parent_id       TEXT,                           -- 父快照 id；NULL = 根（首条，v5.7.0）
 {cols},
     changed_by      TEXT,
     change_summary  TEXT
@@ -172,6 +177,24 @@ CREATE TABLE IF NOT EXISTS snapshots (
 
 CREATE INDEX IF NOT EXISTS idx_snap_project
     ON snapshots(project_id, snapshot_at);
+CREATE INDEX IF NOT EXISTS idx_snap_parent
+    ON snapshots(project_id, parent_id);
+"""
+
+_FAV_SQL = """
+CREATE TABLE IF NOT EXISTS collections(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL
+                  DEFAULT (datetime('now', 'localtime')));
+
+CREATE TABLE IF NOT EXISTS collection_items(
+    collection_id INTEGER NOT NULL
+        REFERENCES collections(id) ON DELETE CASCADE,
+    project_id INTEGER NOT NULL
+        REFERENCES projects(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(collection_id, project_id));
 """
 
 _DELETIONS_SQL = """
@@ -203,6 +226,7 @@ CREATE TABLE IF NOT EXISTS recycled_snapshots (
     id              TEXT PRIMARY KEY,
     project_id      TEXT NOT NULL,
     snapshot_at     TEXT NOT NULL,
+    parent_id       TEXT,
 {cols},
     changed_by      TEXT,
     change_summary  TEXT,
@@ -275,6 +299,8 @@ class Database:
         # v5.3.0：先跑版本迁移（旧库在这里就地升级），再建表/补列
         db_migrate.migrate(self.conn, path, {
             "schema": _SCHEMA,
+            "recycled_schema": _recycled_schema_sql(),
+            "fav_schema": _FAV_SQL,
             "deletions_sql": _DELETIONS_SQL,
             "new_id": new_id,
             "fingerprint": snapshot_fingerprint,
@@ -498,7 +524,8 @@ class Database:
             # 快照整行搬运（id 原样保留，恢复时按占用情况决定）。
             # 必须显式列清单：配置变更时两边表追加列的位置可能不一致
             # （回收表尾部多 recycled_at），位置 INSERT 会错位爆 NOT NULL
-            snap_cols = (["id", "project_id", "snapshot_at"] + SNAPSHOT_FIELDS
+            snap_cols = (["id", "project_id", "snapshot_at", "parent_id"]
+                         + SNAPSHOT_FIELDS
                          + ["changed_by", "change_summary"])
             self.conn.execute(
                 f"INSERT INTO recycled_snapshots"
@@ -626,20 +653,7 @@ class Database:
     def _ensure_fav_tables(self) -> None:
         if not CFG.favorites_enabled:
             return
-        self.conn.executescript("""
-            CREATE TABLE IF NOT EXISTS collections(
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                created_at TEXT NOT NULL
-                              DEFAULT (datetime('now', 'localtime')));
-            CREATE TABLE IF NOT EXISTS collection_items(
-                collection_id INTEGER NOT NULL
-                    REFERENCES collections(id) ON DELETE CASCADE,
-                project_id INTEGER NOT NULL
-                    REFERENCES projects(id) ON DELETE CASCADE,
-                position INTEGER NOT NULL DEFAULT 0,
-                UNIQUE(collection_id, project_id));
-        """)
+        self.conn.executescript(_FAV_SQL)
 
     def list_collections(self) -> list:
         if not CFG.favorites_enabled:
@@ -781,9 +795,12 @@ class Database:
             raise ValueError(
                 "这条跟进与已有快照完全相同（内容与时间都一致），没有写入。"
                 "若确实是新进展，请改动字段或补一句跟进记录。")
-        cols = (["id", "project_id", "snapshot_at", "changed_by",
+        # 父指针取"写之前 current 指的那条"，不是按时间排的前一条——真正回答
+        # "这条是谁生出来的"。首条快照没有父，落 NULL（= 根，见 _schema_sql）
+        cols = (["id", "project_id", "snapshot_at", "parent_id", "changed_by",
                  "change_summary"] + SNAPSHOT_FIELDS)
-        vals = [sid, project_id, stamp, changed_by, summary] + snapped
+        vals = [sid, project_id, stamp, old["id"] if old else None,
+                changed_by, summary] + snapped
         self.conn.execute(
             f"INSERT INTO snapshots({','.join(cols)}) "
             f"VALUES ({','.join('?'*len(cols))})", vals)
@@ -827,6 +844,26 @@ class Database:
         return self.conn.execute(
             "SELECT * FROM snapshots WHERE project_id=? ORDER BY snapshot_at",
             (project_id,)).fetchall()
+
+    def get_snapshot(self, snapshot_id: str) -> "sqlite3.Row | None":
+        return self.conn.execute(
+            "SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
+
+    # 沿 parent_id 从这条快照回溯到首条（含自己，自己在前）。NULL = 根，
+    # 走到它为止；迁移前的老库 parent_id 全是 NULL，此时只返回自己这一条。
+    # 自带 seen 环保护：坏数据（自指或环）不会死循环
+    def snapshot_ancestors(self, snapshot_id: str) -> list:
+        chain = []
+        seen = set()
+        cur = snapshot_id
+        while cur and cur not in seen:
+            seen.add(cur)
+            row = self.get_snapshot(cur)
+            if row is None:
+                break
+            chain.append(row)
+            cur = row["parent_id"]
+        return chain
 
     # ---------- 日历供给 ----------
     def calendar_entries(self, year: int, month: int) -> list[dict]:

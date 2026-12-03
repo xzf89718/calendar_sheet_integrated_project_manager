@@ -27,11 +27,11 @@ HERE = Path(__file__).resolve().parent          # scripts/
 PKG = HERE / "myanalysis"                        # scripts/myanalysis/
 sys.path.insert(0, str(PKG))
 
-import common           # noqa: E402
-import export_all       # noqa: E402
-import pie              # noqa: E402
-import timeline         # noqa: E402
-import weekly           # noqa: E402
+import common
+import export_all
+import pie
+import timeline
+import weekly
 
 # ============================ 参数区（只改这里） ============================
 
