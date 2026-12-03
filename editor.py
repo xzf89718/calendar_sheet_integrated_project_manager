@@ -11,10 +11,11 @@ import tkinter as tk
 from datetime import date as _date
 from tkinter import ttk, messagebox
 
-from db import SNAPSHOT_FIELDS, normalize_date as _norm_date
+from db import Database, SNAPSHOT_FIELDS, normalize_date as _norm_date
 from db import (validate_field_input, validate_snapshot_fields,  # noqa: F401
                 check_date_bounds)                              # noqa: F401
 from config import CFG
+from typing import Callable
 
 # 全部由 fields.json 配置驱动
 LABELS = CFG.labels
@@ -31,21 +32,21 @@ FLOAT_FIELDS = set(CFG.float_fields)
 # 与 GUI 共用同一份实现，此处仅从 db 导入（见文件头）。
 
 
-def _text_wheel(e, txt):
+def _text_wheel(e: tk.Event, txt: tk.Text) -> str:
     txt.yview_scroll(int(-e.delta / 120), "units")
     return "break"
 
 
-def _no_wheel(e):
+def _no_wheel(e: tk.Event) -> str:
     return "break"
 
 
-def _combo_no_wheel(w):
+def _combo_no_wheel(w: tk.Widget) -> None:
     w.bind("<MouseWheel>", _no_wheel)
     # 弹出窗（ttk 内部 .!popdown 之类）首次点开才创建，届时补绑
-    def _guard_popdown(_e=None):
+    def _guard_popdown(_e: tk.Event | None = None) -> None:
         # post 发生在我们这条绑定之后，推迟到 idle 再取弹出窗
-        def _bind():
+        def _bind() -> None:
             try:
                 pop = w.tk.call("ttk::combobox::PopdownWindow", w)
                 # 弹出窗是 Tcl 侧建的，Python 侧没注册，走纯 Tcl 绑定
@@ -61,7 +62,9 @@ def _combo_no_wheel(w):
 #
 # 整个表单放在可滚动容器里，右侧滚动条，长文本框给足高度。
 class SnapshotEditor(tk.Toplevel):
-    def __init__(self, master, db, project_id=None, on_saved=None):
+    def __init__(self, master: tk.Misc, db: Database,
+                 project_id: int | None = None,
+                 on_saved: "Callable[[int], None] | None" = None) -> None:
         super().__init__(master)
         self.db = db
         self.project_id = project_id
@@ -69,12 +72,12 @@ class SnapshotEditor(tk.Toplevel):
         self.title("新建项目" if project_id is None else "编辑/添加跟进")
         eui = CFG.editor_ui
         self.geometry(f"{eui.get('width', 840)}x{eui.get('height', 940)}")
-        self.vars = {}
-        self.texts = {}
+        self.vars: dict[str, tk.StringVar] = {}
+        self.texts: dict[str, tk.Text] = {}
         self._build()
         self.grab_set()
 
-    def _build(self):
+    def _build(self) -> None:
         # 可滚动外框：Canvas + 右侧滚动条
         canvas = tk.Canvas(self, highlightthickness=0)
         vsb = tk.Scrollbar(self, orient="vertical", command=canvas.yview)
@@ -109,7 +112,7 @@ class SnapshotEditor(tk.Toplevel):
             else:
                 val = str(cur[f])
             if f in TEXT_FIELDS:
-                w = tk.Frame(frm)          # Text + 专属滚动条
+                w: tk.Widget = tk.Frame(frm)   # Text + 专属滚动条
                 txt = tk.Text(w, width=50, height=TEXT_FIELDS[f],
                               wrap="word")
                 sb = tk.Scrollbar(w, orient="vertical",
@@ -119,9 +122,9 @@ class SnapshotEditor(tk.Toplevel):
                 sb.pack(side="right", fill="y")
                 # 滚轮只滚框内（v3.11.0）：框与专属滚动条都吞事件
                 txt.bind("<MouseWheel>",
-                         lambda e, t=txt: _text_wheel(e, t))
+                         lambda e, t=txt: _text_wheel(e, t))  # type: ignore[misc]
                 sb.bind("<MouseWheel>",
-                        lambda e, t=txt: _text_wheel(e, t))
+                        lambda e, t=txt: _text_wheel(e, t))  # type: ignore[misc]
                 if val:
                     txt.insert("1.0", val)
                 self.texts[f] = txt
@@ -155,12 +158,12 @@ class SnapshotEditor(tk.Toplevel):
         tk.Button(btns, text="取消",
                   command=self.destroy).pack(side="left")
 
-    def _field(self, f):
+    def _field(self, f: str) -> str:
         if f in self.texts:
             return self.texts[f].get("1.0", "end").strip()
         return self.vars[f].get().strip()
 
-    def _save(self):
+    def _save(self) -> None:
         # ① 字段类型校验（日期/整数/实数逐字段报错，字符串不拦）
         fields, errors = validate_snapshot_fields(
             {f: self._field(f) for f in SNAPSHOT_FIELDS})

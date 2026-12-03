@@ -16,10 +16,11 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 import db as _db                             # noqa: E402
+import gui_fonts                             # noqa: E402
 import db_recycled.recycled_core as core     # noqa: E402
 
 
-def run_gui(db, db_path=""):
+def run_gui(db: Database, db_path: str = "") -> int:
     root = tk.Tk()
     gui_fonts.apply(root, "db_recycled")
     root.title(f"回收站 - {db_path}")
@@ -40,17 +41,17 @@ def run_gui(db, db_path=""):
     btns = tk.Frame(root)
     btns.pack(fill="x", padx=8, pady=(0, 8))
 
-    def refresh():
+    def refresh() -> None:
         tree.delete(*tree.get_children())
         for pid, title, at, cnt in core.list_recycled(db):
             tree.insert("", "end", iid=str(pid),
                         values=(pid, title, at, cnt))
 
-    def selected_id():
+    def selected_id() -> int | None:
         sel = tree.selection()
         return int(sel[0]) if sel else None
 
-    def do_view():
+    def do_view() -> None:
         pid = selected_id()
         if pid is None:
             return
@@ -63,7 +64,7 @@ def run_gui(db, db_path=""):
         txt = tk.Text(win, wrap="word")
         txt.pack(side="left", fill="both", expand=True, padx=8, pady=8)
 
-        def show(_e=None):
+        def show(_e: tk.Event | None = None) -> None:
             s = snaps[lb.curselection()[0]]
             txt.delete("1.0", "end")
             txt.insert("end", f"时间: {s['snapshot_at']}\n"
@@ -80,7 +81,7 @@ def run_gui(db, db_path=""):
             lb.selection_set(0)
             show()
 
-    def do_restore():
+    def do_restore() -> None:
         pid = selected_id()
         if pid is None:
             return
@@ -91,7 +92,7 @@ def run_gui(db, db_path=""):
             parent=root)
         refresh()
 
-    def do_purge():
+    def do_purge() -> None:
         pid = selected_id()
         if pid is None:
             return
@@ -105,7 +106,7 @@ def run_gui(db, db_path=""):
         core.purge_project(db, pid)
         refresh()
 
-    def do_empty():
+    def do_empty() -> None:
         n = len(core.list_recycled(db))
         if n == 0:
             return

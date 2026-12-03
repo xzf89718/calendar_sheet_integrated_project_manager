@@ -16,7 +16,7 @@ from db import Database
 import db_recycled.recycled_core as core
 
 
-def _cmd_list(db):
+def _cmd_list(db: Database) -> None:
     rows = core.list_recycled(db)
     if not rows:
         print("回收站是空的。")
@@ -26,7 +26,7 @@ def _cmd_list(db):
         print(f"{pid:>4}  {title:<30} {at:<20} {cnt}")
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="db_recycled", description="回收站管理（查看/恢复/彻底删除）")
     argv = list(argv) if argv is not None else sys.argv[1:]

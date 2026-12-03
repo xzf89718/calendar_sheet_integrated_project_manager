@@ -6,7 +6,7 @@
 import sys
 
 
-def run_gui(argv=None):
+def run_gui(argv: list[str] | None = None) -> None:
     import main as _main_mod           # 延迟到调用时（tkinter 重）
     _main_mod.main(argv)
 

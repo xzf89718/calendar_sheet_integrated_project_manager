@@ -5,22 +5,19 @@ description = "日历表格聚合项目跟进工作台：Tkinter 桌面端 + 单
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Ken", email = "zifeng.xu@foxmail.com" }]
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 dependencies = [
     "openpyxl>=3.1",
     "scipy>=1.10",
-    # windows-toasts 1.1+ 要求 Python>=3.9；3.8 上按设计静默不装，
-    # notifier 探测不到库就不发通知，不影响其它功能。
-    "windows-toasts>=1.1; sys_platform == 'win32' and python_version >= '3.9'",
+    "windows-toasts>=1.1; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
-# 可选：db_analysis pie --png 出图。matplotlib 3.8+ 要求 Python>=3.9，
-# 3.8 上装不上这个 extra，饼图退化为计数表（与未安装时行为一致）。
-plot = ["matplotlib>=3.8; python_version >= '3.9'"]
+# 可选：db_analysis pie --png 出图；不装时退化为只出计数表。
+plot = ["matplotlib>=3.8"]
 
 [dependency-groups]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "mypy>=1.11"]
 exe = ["pyinstaller>=6.0"]
 
 [tool.uv]
@@ -34,3 +31,16 @@ package = false
 name = "tuna"
 url = "https://pypi.tuna.tsinghua.edu.cn/simple"
 default = true
+
+[tool.mypy]
+# 类型注解门禁（v5.0.0 起）：只要求"每个 def 都有参数与返回注解"，
+# 不追求 strict——tkinter 回调、*args、动态属性宁可空着也不写 cast 硬凑。
+python_version = "3.9"
+files = ["."]
+exclude = '(^|/)(\.venv|\.tmp|build|dist|docs|scripts|tests)/'
+disallow_untyped_defs = true
+warn_unused_ignores = true
+# 暂不开 warn_return_any：CFG / 配置字典这类动态取值会让它大量误报，
+# 等 CFG 视图本身加上 TypedDict 再开。
+no_implicit_optional = true
+ignore_missing_imports = true

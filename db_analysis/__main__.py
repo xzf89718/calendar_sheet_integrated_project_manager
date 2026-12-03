@@ -60,7 +60,7 @@ ALGOS = {
 _LASTS = {"1m": 30, "6m": 183, "1y": 365}
 
 
-def _norm_date(s, opt):
+def _norm_date(s: object, opt: str) -> str:
     v = normalize_date(s)
     if not v:
         raise AnalysisError(f"{opt} 不是有效日期：{s!r}")
@@ -71,7 +71,7 @@ def _norm_date(s, opt):
     return v
 
 
-def _build_parser():
+def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="db_analysis",
         description="只读数据分析（绝不写库；库锚定 fields.json 同目录）")
@@ -198,7 +198,7 @@ def _build_parser():
     return p
 
 
-def _window(a):
+def _window(a: argparse.Namespace) -> tuple[str | None, str | None] | None:
     d2 = a.date_to or date.today().isoformat()
     if a.last:
         d1 = (date.today() - timedelta(days=_LASTS[a.last])).isoformat()
@@ -209,12 +209,12 @@ def _window(a):
     return d1, d2
 
 
-def _check_window_order(d1, d2):
+def _check_window_order(d1: str | None, d2: str | None) -> None:
     if d1 and d2 and d1 > d2:
         raise AnalysisError(f"--from 晚于 --to：{d1} > {d2}")
 
 
-def _print_table(field, segments, closed):
+def _print_table(field: str, segments: list, closed: bool) -> None:
     label = dict(zip(CFG.names, CFG.labels)).get(field, field)
     total = sum(n for _k, n in segments)
     print(f"字段：{label}（{field}）  共 {total} 个项目")
@@ -227,13 +227,14 @@ def _print_table(field, segments, closed):
           "；只读分析，绝不写库）")
 
 
-def _safe(s):
+def _safe(s: str) -> str:
     for ch in '<>:"/\\|?*':
         s = s.replace(ch, "_")
     return s.strip(" .") or "x"
 
 
-def _cond_summary(a, d1, d2):
+def _cond_summary(a: argparse.Namespace, d1: str | None,
+                  d2: str | None) -> str:
     parts = list(a.where or [])
     if d1:
         parts.append(f"{a.date_field or '跟进'}={d1}~{d2}")
@@ -242,11 +243,13 @@ def _cond_summary(a, d1, d2):
     return _safe("_".join(parts)) if parts else "全量"
 
 
-def _resolve_out(base, stem, ext, conds, default_dir, prefix="pie"):
+def _resolve_out(base: str | None, stem: str, ext: str, conds: str,
+                 default_dir: str, prefix: str = "pie") -> str:
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     auto = f"{prefix}_{_safe(stem)}_{conds}_{ts}{ext}"
     if base == "__AUTO__":
         return os.path.join(default_dir, auto)
+    assert base is not None                       # 上面已排除 __AUTO__
     if os.path.isfile(base) or (not os.path.isdir(base)
                                 and os.path.splitext(base)[1]):
         raise AnalysisError(
@@ -255,13 +258,13 @@ def _resolve_out(base, stem, ext, conds, default_dir, prefix="pie"):
     return os.path.join(base, auto)
 
 
-def _ensure_parent(path):
+def _ensure_parent(path: str) -> None:
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     a = _build_parser().parse_args(argv)
     from show_icon import tty_if_wanted
     tty_if_wanted(a.show_icon, a.no_show_icon)
@@ -297,9 +300,9 @@ def main(argv=None):
             results = []                        # [(field, label, segments)]
             for f in a.field:
                 label = label_of.get(f, f)
-                got = fn(db, [f], closed=a.closed, top=a.top,
-                         where=a.where, date_field=date_field,
-                         d1=d1, d2=d2)
+                got = algo_pie.cmd_pies(
+                    db, [f], closed=a.closed, top=a.top,
+                    where=a.where, date_field=date_field, d1=d1, d2=d2)
                 segments = got[0][1] if got else []
                 if segments:
                     results.append((f, label, segments))
@@ -365,15 +368,15 @@ def main(argv=None):
                           else "滚动 12 个月（当月-6 至 当月+5）")
             n_proj = sum(len(g) for _n, g in groups)
             chap = "；".join(f"{n} {len(g)}" for n, g in groups)
-            conds = list(a.where or [])
-            conds.append(f"模式{a.mode}")
+            t_conds: list[str] = list(a.where or [])
+            t_conds.append(f"模式{a.mode}")
             if a.split:
-                conds.append("split")
+                t_conds.append("split")
             if adds:
-                conds.append(f"加列{'-'.join(adds)}")
+                t_conds.append(f"加列{'-'.join(adds)}")
             if a.sort:
-                conds.append(f"排序{a.sort}{'降' if a.desc else '升'}")
-            conds = _safe("_".join(conds)) if conds else "全量"
+                t_conds.append(f"排序{a.sort}{'降' if a.desc else '升'}")
+            conds = _safe("_".join(t_conds)) if t_conds else "全量"
             stem = "-".join([tlcfg["start"], tlcfg["next"],
                              tlcfg["close"]] + adds)
             if a.dump:                  # 终端打印 csv，不写文件
@@ -422,9 +425,10 @@ def main(argv=None):
                 d1 = _norm_date(win[0], "--from/--last")
                 d2 = _norm_date(win[1], "--to")
                 _check_window_order(d1, d2)
-            res = fn(db, a.row, a.col, closed=a.closed, top=a.top,
-                     where=a.where, date_field=date_field,
-                     d1=d1, d2=d2)
+            chi2_res = algo_chi2.cmd_chi2(
+                db, a.row, a.col, closed=a.closed, top=a.top,
+                where=a.where, date_field=date_field, d1=d1, d2=d2)
+            res = chi2_res
             conds = _cond_summary(a, d1, d2)
             scope = ("open 项目" + ("，含已归档" if a.closed else "")
                      + (f"，日期窗 {a.date_field or '跟进'}"

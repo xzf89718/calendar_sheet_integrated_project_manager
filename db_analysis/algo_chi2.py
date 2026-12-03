@@ -18,17 +18,18 @@ import csv
 
 from config import CFG
 
+from db import Database
 from .analysis_core import AnalysisError, collect_pairs
 
 EMPTY = "（空）"
 OTHER = "其他"
 
 
-def _bucket(v):
+def _bucket(v: object) -> str:
     return str(v) if v not in (None, "") else EMPTY
 
 
-def _axis_order(names_totals, top):
+def _axis_order(names_totals: dict, top: int) -> tuple[list, list]:
     ordered = sorted(names_totals.items(), key=lambda kv: (-kv[1], kv[0]))
     if top and len(ordered) > top:
         return [k for k, _n in ordered[:top]], \
@@ -36,9 +37,10 @@ def _axis_order(names_totals, top):
     return [k for k, _n in ordered], []
 
 
-def _build_table(pairs, top):
-    cells = {}
-    rtot, ctot = {}, {}
+def _build_table(pairs: list[tuple], top: int) -> tuple[list, list, list, list, list, int]:
+    cells: dict = {}
+    rtot: dict = {}
+    ctot: dict = {}
     for rv, cv in pairs:
         r, c = _bucket(rv), _bucket(cv)
         cells[(r, c)] = cells.get((r, c), 0) + 1
@@ -67,7 +69,8 @@ def _build_table(pairs, top):
     return rows, cols, obs, rtot_v, ctot_v, sum(rtot_v)
 
 
-def _stats(rows, cols, obs, rtot, ctot, n):
+def _stats(rows: list, cols: list, obs: list, rtot: list,
+           ctot: list, n: int) -> dict:
     try:
         from scipy import stats
     except ImportError:
@@ -99,7 +102,7 @@ def _stats(rows, cols, obs, rtot, ctot, n):
             "expected": expected, "warnings": warnings}
 
 
-def _validate_axis(name, field):
+def _validate_axis(name: str, field: str) -> None:
     if field not in CFG.names:
         raise AnalysisError(f"{name} 不存在的字段：{field}"
                             f"（可用：{'、'.join(CFG.names)}）")
@@ -111,8 +114,10 @@ def _validate_axis(name, field):
                             f"可在 fields.json 的 chi2.fields 配置）")
 
 
-def cmd_chi2(db, row, col, closed=False, top=0, where=None,
-             date_field=None, d1=None, d2=None):
+def cmd_chi2(db: Database, row: str, col: str, closed: bool = False,
+             top: int = 0, where: list[str] | None = None,
+             date_field: str | None = None, d1: object = None,
+             d2: object = None) -> dict:
     if row == col:
         raise AnalysisError(f"--row 与 --col 是同一字段（{row}）：对角列"
                             f"联表必然呈现「完全相关」，没有分析意义；"
@@ -137,11 +142,11 @@ def cmd_chi2(db, row, col, closed=False, top=0, where=None,
             "rtot": rtot, "ctot": ctot, "n": n, **st}
 
 
-def _fmt_p(p):
+def _fmt_p(p: float) -> str:
     return "<0.0001" if p < 0.0001 else f"{p:.4g}"
 
 
-def format_text(res, conds, scope):
+def format_text(res: dict, conds: str, scope: str) -> str:
     out = [f"行：{res['row_label']}（{res['row_field']}）  "
            f"列：{res['col_label']}（{res['col_field']}）  "
            f"共 {res['n']} 个项目"]
@@ -208,10 +213,11 @@ window.addEventListener('load',fit);
 """
 
 
-def render_html(res, conds, scope):
+def render_html(res: dict, conds: str, scope: str) -> str:
     width = max(12, max(len(c) for c in res["cols"]) + 2)
 
-    def _table(title, matrix, margins_r, margins_c, hi=False):
+    def _table(title: str, matrix: list, margins_r: list,
+               margins_c: list, hi: bool = False) -> str:
         out = [f"<h2>{title}</h2>", "<table>",
                "<tr><th></th>" + "".join(f"<th>{c}</th>"
                                          for c in res["cols"])
@@ -268,7 +274,7 @@ def render_html(res, conds, scope):
     return "".join(out)
 
 
-def dump_csv(res, path):
+def dump_csv(res: dict, path: str) -> None:
     if not str(path).lower().endswith(".csv"):
         raise AnalysisError("--dump 只支持 .csv 路径："
                             f"{path}")

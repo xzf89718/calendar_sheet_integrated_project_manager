@@ -5,6 +5,7 @@
 db_split / db_copy / db_append / db_assign / db_analysis / setup.sh。
 这些测试不依赖 conftest 的最小配置补丁（CLI 是独立进程）。
 """
+import json
 import os
 import subprocess
 import sys
@@ -13,13 +14,23 @@ import pytest
 
 from db import Database
 from conftest import PROJECT_ROOT
+from test_workbench_ui import copy_pkg
 
 
-def _run(mod, *argv):
+def _run(mod, *argv, cwd=None):
     return subprocess.run(
         [sys.executable, "-m", mod, *argv],
         capture_output=True, text=True, timeout=60,
-        cwd=str(PROJECT_ROOT))
+        cwd=str(cwd or PROJECT_ROOT))
+
+
+@pytest.fixture()
+def pkg(tmp_path):
+    """源码树副本（cwd 指向它 = 用副本里的 fields.json）。"""
+    d = tmp_path / "pkg"
+    d.mkdir()
+    copy_pkg(d)
+    return d
 
 
 @pytest.fixture()
@@ -58,10 +69,22 @@ def test_split_preview_and_run(lib, tmp_path):
             d.close()
 
 
-def test_split_refuses_existing(lib, tmp_path):
+def test_split_refuses_existing(pkg, lib, tmp_path):
+    """目标已存在 -> 拒绝覆盖。
+
+    v5.0.0：默认配方带 time 组件，两次运行跨秒就会算出不同文件名，
+    断言会随机失败（uv 环境更慢，暴露率更高）。这里在副本配置里去掉
+    time，让文件名只由 字段+键值 决定，断言变确定。
+    """
+    cfg_path = pkg / "fields.json"
+    data = json.loads(cfg_path.read_text(encoding="utf-8"))
+    data["split"]["components"] = ["field", "key"]
+    cfg_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
     out = str(tmp_path / "out")
-    assert _run("db_split", lib, "--key", "city", "--dest", out).returncode == 0
-    r = _run("db_split", lib, "--key", "city", "--dest", out)
+    assert _run("db_split", lib, "--key", "city", "--dest", out,
+                cwd=pkg).returncode == 0
+    r = _run("db_split", lib, "--key", "city", "--dest", out, cwd=pkg)
     assert r.returncode == 1
     assert "已存在" in r.stderr
 

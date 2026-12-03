@@ -40,7 +40,7 @@ CORE_APPEND_KEY = "append"
 CORE_CALENDAR_KEYS = CORE_DATE_KEYS + (CORE_APPEND_KEY,)
 
 
-def validate_config_data(data):
+def validate_config_data(data: object) -> list[str]:
     errs = []
     if not isinstance(data, dict):
         return ["fields.json 的根节点必须是 JSON 对象"]
@@ -224,9 +224,9 @@ def validate_config_data(data):
 # ValueError（由入口打印清单退出，不建库、不弹窗）。
 # 用法：模块级只实例化一次（config.CFG），其余模块 import 时取用；运行期不变。
 class Config:
-    def __init__(self, path=None):
-        with open(path or _CFG_PATH, encoding="utf-8") as f:
-            data = json.load(f)
+    def __init__(self, path: str | None = None) -> None:
+        with open(path or _CFG_PATH, encoding="utf-8") as fh:
+            data = json.load(fh)
         # 配置校验器（v2.6.0）：启动即全量核对 fields.json，错误逐条列出
         errors = validate_config_data(data)
         if errors:
@@ -456,6 +456,7 @@ class Config:
         # kind="weekly" 为周报模板：列为 date/name/field 三种特殊键
         self.templates = []
         for t in data.get("templates", []):
+            cols: list[tuple[str, str | None, object]]
             if t.get("kind") == "weekly":
                 cols = []
                 for c in t["columns"]:
@@ -490,7 +491,7 @@ class Config:
             })
 
 
-    def io_format(self, key):
+    def io_format(self, key: str) -> str:
         return "csv" if self.io_ui.get(key) == "csv" else "excel"
 
 

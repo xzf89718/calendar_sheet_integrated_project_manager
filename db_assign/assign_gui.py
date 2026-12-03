@@ -12,6 +12,7 @@
 import os
 import sys
 import tkinter as tk
+from typing import Any
 from tkinter import ttk, filedialog, messagebox
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,17 +30,17 @@ import db_assign.assign_core as core          # noqa: E402
 # 成员分组：列选择、值输入、预览表、执行按钮。
 # 用法：python -m db_assign gui 启动；写入逻辑全在 assign_core.py。
 class AssignApp(tk.Tk):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         gui_fonts.apply(self, "db_assign")
         self.title("批量赋值器 v1.2.0")
         gui_fonts.apply_window(self, "db_assign", 900, 780)
-        self.db = None
-        self.rows = []          # [(pid, 项目名, 当前值)]
+        self.db: "Database | None" = None
+        self.rows: list = []          # [(pid, 项目名, 当前值)]
         self._build()
 
-    def _build(self):
-        pad = {"padx": 10, "pady": 4}
+    def _build(self) -> None:
+        pad: dict = {"padx": 10, "pady": 4}
         top = tk.Frame(self)
         top.pack(fill="x", **pad)
         tk.Label(top, text="数据库：").pack(side="left")
@@ -95,7 +96,7 @@ class AssignApp(tk.Tk):
                             "（每项目一条新快照，历史可对比）",
                  fg="#888888").pack(side="bottom", pady=4)
 
-    def _mk_tree(self, parent):
+    def _mk_tree(self, parent: tk.Misc) -> ttk.Treeview:
         tree = ttk.Treeview(parent, show="headings", height=8,
                             selectmode="none")   # 不可选中=不可误操作
         tree.pack(side="left", fill="both", expand=True)
@@ -105,20 +106,20 @@ class AssignApp(tk.Tk):
         return tree
 
     # ---------- 数据 ----------
-    def _pick(self):
+    def _pick(self) -> None:
         p = filedialog.askopenfilename(
             parent=self,
             filetypes=[("SQLite 数据库", "*.db"), ("所有", "*.*")])
         if p:
             self.path_var.set(p)
 
-    def _field(self):
+    def _field(self) -> Any:
         label = self.col_var.get()
         cols = [c for c, _h in CFG.display_cols if c != "id"]
         return next((c for c in cols
                      if CFG.labels.get(c, c) == label), None)
 
-    def _load(self):
+    def _load(self) -> None:
         p = self.path_var.get().strip()
         if not p or not os.path.exists(p):
             messagebox.showwarning("提示", "请选择存在的数据库", parent=self)
@@ -146,7 +147,7 @@ class AssignApp(tk.Tk):
         self._fill_current()
         self._clear(self.tree_low)
 
-    def _fill_current(self):
+    def _fill_current(self) -> None:
         field = self._field()
         if not self.rows:
             return
@@ -170,25 +171,25 @@ class AssignApp(tk.Tk):
         self.next_btn.config(state="normal" if end < len(self.rows)
                              else "disabled")
 
-    def _shown(self):
+    def _shown(self) -> list:
         from config import CFG
         return self.rows[self.offset: self.offset + CFG.render_limit]
 
-    def _load_more(self):
+    def _load_more(self) -> None:
         from config import CFG
         self.offset += CFG.render_limit
         self._fill_current()
         if str(self.tree_low.cget("columns")) != "()":
             self._preview()
 
-    def _load_prev(self):
+    def _load_prev(self) -> None:
         from config import CFG
         self.offset = max(0, self.offset - CFG.render_limit)
         self._fill_current()
         if str(self.tree_low.cget("columns")) != "()":
             self._preview()
 
-    def _preview(self):
+    def _preview(self) -> None:
         field = self._field()
         if not self.rows or field is None:
             return
@@ -199,7 +200,7 @@ class AssignApp(tk.Tk):
             self.tree_low.insert("", "end",
                                  values=(name, value or "(清空)"))
 
-    def _apply(self):
+    def _apply(self) -> None:
         if self.db is None:
             messagebox.showwarning("提示", "请先加载数据库", parent=self)
             return
@@ -230,7 +231,7 @@ class AssignApp(tk.Tk):
         messagebox.showinfo("完成", msg, parent=self)
 
     @staticmethod
-    def _setup(tree, heads):
+    def _setup(tree: ttk.Treeview, heads: Any) -> None:
         tree.delete(*tree.get_children())      # 先清旧行，防换列后残留
         tree.configure(columns=list(range(len(heads))))
         for i, h in enumerate(heads):
@@ -239,11 +240,11 @@ class AssignApp(tk.Tk):
                         anchor="w", stretch=False)
 
     @staticmethod
-    def _clear(tree):
+    def _clear(tree: ttk.Treeview) -> None:
         tree.delete(*tree.get_children())
 
 
-def run_gui():
+def run_gui() -> int:
     AssignApp().mainloop()
     return 0
 

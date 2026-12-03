@@ -22,7 +22,7 @@ _SQL_TYPES = {"date": "TEXT", "int": "INTEGER", "float": "REAL",
               "text": "TEXT", "choice": "TEXT", "status": "TEXT"}
 
 
-def validate_field_input(name, raw):
+def validate_field_input(name: str, raw: str) -> tuple[object, str | None]:
     from datetime import date as _date
     raw = "" if raw is None else str(raw).strip()
     if not raw:
@@ -53,7 +53,7 @@ def validate_field_input(name, raw):
     return raw, None          # 字符串/choice/status：始终合法
 
 
-def validate_snapshot_fields(fields):
+def validate_snapshot_fields(fields: dict) -> tuple[dict, list[str]]:
     cleaned, errors = {}, []
     for f in CFG.names:
         v, err = validate_field_input(f, fields.get(f, ""))
@@ -63,7 +63,7 @@ def validate_snapshot_fields(fields):
     return cleaned, errors
 
 
-def check_date_bounds(fields):
+def check_date_bounds(fields: dict) -> list[str]:
     if not CFG.date_check_enabled:
         return []
     start_f, close_f = CFG.date_check_bounds
@@ -85,7 +85,7 @@ def check_date_bounds(fields):
     return errors
 
 
-def _schema_sql():
+def _schema_sql() -> str:
     cols = ",\n    ".join(
         f"{f['name']} {_SQL_TYPES[f['type']]}" for f in CFG.fields)
     return f"""
@@ -113,7 +113,7 @@ CREATE INDEX IF NOT EXISTS idx_snap_project
 _SCHEMA = _schema_sql()
 
 
-def _recycled_schema_sql():
+def _recycled_schema_sql() -> str:
     cols = ",\n    ".join(
         f"{f['name']} {_SQL_TYPES[f['type']]}" for f in CFG.fields)
     return f"""
@@ -150,7 +150,7 @@ _DATE_RE = re.compile(
 _FW_MAP = {0xFF01 + i: 0x21 + i for i in range(94)}  # 全角->半角（键必须是整数码点）
 
 
-def normalize_date(s):
+def normalize_date(s: object) -> str | None:
     if not s:
         return None
     s = str(s).strip().translate(_FW_MAP)
@@ -161,19 +161,19 @@ def normalize_date(s):
     return None
 
 
-def _db_value(value):
+def _db_value(value: object) -> object:
     if value is None or value == "":
         return None
     return value
 
 
-def _cmp_value(value):
+def _cmp_value(value: object) -> object:
     if value is None or value == "":
         return None
     return value
 
 
-def diff_summary(old, new):
+def diff_summary(old: "sqlite3.Row | dict | None", new: dict) -> str:
     if old is None:
         return "创建项目"
     changes = []
@@ -193,7 +193,7 @@ def diff_summary(old, new):
 # 持有 sqlite3 连接（Row 工厂），对外提供项目/快照写入、
 # 列表查询引擎、收藏夹、回收站搬运、日历与周报取数。
 class Database:
-    def __init__(self, path="sales_pm.db"):
+    def __init__(self, path: str = "sales_pm.db") -> None:
         self.db_path = path                  # v3.3.0：备份等场景要用
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
@@ -205,7 +205,7 @@ class Database:
         # _migrate 已于 v1.5.5 停用（见下方注释），保留调用点仅作记录。
         # self._migrate()
 
-    def _reconcile_columns(self):
+    def _reconcile_columns(self) -> None:
         existing = {r[1] for r in self.conn.execute(
             "PRAGMA table_info(snapshots)")}
         rexisting = {r[1] for r in self.conn.execute(
@@ -222,7 +222,7 @@ class Database:
                         f"ALTER TABLE recycled_snapshots ADD COLUMN "
                         f"{f['name']} {_SQL_TYPES[f['type']]}")
 
-    def _table_exists(self, name):
+    def _table_exists(self, name: str) -> bool:
         return self.conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
             (name,)).fetchone() is not None
@@ -237,7 +237,7 @@ class Database:
     # 若将来遇到需要从旧格式迁移的真实需求，做成独立的 db_migrate
     # 命令行工具（见 development_project.md 1.5），而不是常驻启动路径。
     # def _migrate(self):
-    def _migrate_DEPRECATED(self):
+    def _migrate_DEPRECATED(self) -> None:
         for col, decl in (("status", "TEXT"), ("fail_reason", "TEXT")):
             try:
                 self.conn.execute(
@@ -296,18 +296,19 @@ class Database:
         self.conn.commit()
 
     # ---------- 项目 ----------
-    def create_project(self, changed_by="", change_summary="", **fields):
+    def create_project(self, changed_by: str = "", change_summary: str = "",
+                       **fields: object) -> int:
         fields = {**CFG.field_defaults, **fields}
         with self.conn:
             cur = self.conn.execute(
                 "INSERT INTO projects(title) VALUES ('')")
-            pid = cur.lastrowid
+            pid = int(cur.lastrowid or 0)
             self._insert_snapshot(
                 pid, changed_by,
                 change_summary or diff_summary(None, fields), fields)
             return pid
 
-    def list_projects(self, include_closed=False):
+    def list_projects(self, include_closed: bool = False) -> list:
         fields = ", ".join(f"s.{f}" for f in SNAPSHOT_FIELDS)
         sql = f"""
         SELECT p.id, p.title, p.created_at, {fields}
@@ -319,22 +320,22 @@ class Database:
         sql += " ORDER BY p.id DESC"
         return self.conn.execute(sql).fetchall()
 
-    def get_project(self, project_id):
+    def get_project(self, project_id: int) -> "sqlite3.Row":
         return self.conn.execute(
             "SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
 
-    def get_current(self, project_id):
+    def get_current(self, project_id: int) -> "sqlite3.Row | None":
         return self.conn.execute(
             """SELECT s.* FROM snapshots s
                JOIN projects p ON p.current_id = s.id
                WHERE p.id=?""", (project_id,)).fetchone()
 
-    def set_status(self, project_id, status):
+    def set_status(self, project_id: int, status: str) -> None:
         with self.conn:
             self.conn.execute("UPDATE projects SET status=? WHERE id=?",
                               (status, project_id))
 
-    def delete_project(self, project_id):
+    def delete_project(self, project_id: int) -> None:
         if CFG.recycle_bin_enabled:
             self._recycle_project(project_id)
             return
@@ -345,12 +346,12 @@ class Database:
                               (project_id,))
 
     # ---------- 回收站（v3.1.0，B 方案：只负责"搬进去"，出去归 db_recycled）
-    def _ensure_recycled_tables(self):
+    def _ensure_recycled_tables(self) -> None:
         if not CFG.recycle_bin_enabled:
             return
         self.conn.executescript(_recycled_schema_sql())
 
-    def _recycle_project(self, project_id):
+    def _recycle_project(self, project_id: int) -> None:
         with self.conn:
             # 收藏夹索引备份（纯索引，跟项目走；恢复时尽力带回）。
             # favorites 关闭的库没有 collection_items 表，跳过
@@ -385,9 +386,11 @@ class Database:
                               (project_id,))
 
     # ---------- SQL 化列表查询（v2.1：筛选/搜索/排序/分页下沉 SQLite） ----------
-    def _build_where(self, filters=None, keywords=None,
-                     search_fields=None):
-        where, args = [], []
+    def _build_where(self, filters: dict | None = None,
+                     keywords: list[str] | None = None,
+                     search_fields: list[str] | None = None) -> tuple[list, list]:
+        where: list[str] = []
+        args: list[object] = []
         for c, spec in (filters or {}).items():
             if spec is None:
                 continue
@@ -413,12 +416,12 @@ class Database:
                     args.append(d2)
                 where.append("(" + " AND ".join(cond) + ")")
             else:                                  # 勾选集合
-                vals = [str(v) for v in spec]
-                if not vals:
+                svals: list[str] = [str(v) for v in spec]
+                if not svals:
                     where.append("1=0")            # 空集 = 全不显示
                     continue
-                where.append(f"cur.{c} IN ({','.join('?' * len(vals))})")
-                args += vals
+                where.append(f"cur.{c} IN ({','.join('?' * len(svals))})")
+                args += svals
         for kw in (keywords or []):
             like = "%" + kw.casefold() + "%"
             ors = []
@@ -430,10 +433,14 @@ class Database:
                 where.append("(" + " OR ".join(ors) + ")")
         return where, args
 
-    def query_projects(self, filters=None, keywords=None,
-                       search_fields=None, sort=None, sort_desc=False,
-                       include_closed=False, offset=0, limit=None,
-                       cols=None):
+    def query_projects(self, filters: dict | None = None,
+                       keywords: list[str] | None = None,
+                       search_fields: list[str] | None = None,
+                       sort: str | None = None, sort_desc: bool = False,
+                       include_closed: bool = False, offset: int = 0,
+                       limit: int | None = None,
+                       cols: list[str] | None = None
+                       ) -> tuple[list, int]:
         cols = cols or SNAPSHOT_FIELDS
         sel = ", ".join(f"cur.{c}" for c in cols)
         where, args = self._build_where(filters, keywords, search_fields)
@@ -468,8 +475,10 @@ class Database:
             out.append(d_)
         return out, total
 
-    def query_project_ids(self, filters=None, keywords=None,
-                          search_fields=None, include_closed=False):
+    def query_project_ids(self, filters: dict | None = None,
+                          keywords: list[str] | None = None,
+                          search_fields: list[str] | None = None,
+                          include_closed: bool = False) -> list[int]:
         where, args = self._build_where(filters, keywords, search_fields)
         if not include_closed:
             where.append("p.status='open'")
@@ -482,7 +491,7 @@ class Database:
     # ---------- 收藏夹（v2.7.0：纯索引，指向 projects.id） ----------
     # 收藏夹不是新实体：表里只存项目 id 引用，项目数据始终只有一份。
     # 收藏夹模式只是给现有筛选接口传一组 id（见 _build_where 的 id 分支）。
-    def _ensure_fav_tables(self):
+    def _ensure_fav_tables(self) -> None:
         if not CFG.favorites_enabled:
             return
         self.conn.executescript("""
@@ -500,7 +509,7 @@ class Database:
                 UNIQUE(collection_id, project_id));
         """)
 
-    def list_collections(self):
+    def list_collections(self) -> list:
         if not CFG.favorites_enabled:
             return []
         return self.conn.execute(
@@ -508,62 +517,63 @@ class Database:
             "LEFT JOIN collection_items i ON i.collection_id = c.id "
             "GROUP BY c.id ORDER BY c.id").fetchall()
 
-    def create_collection(self, name):
+    def create_collection(self, name: str) -> int:
         with self.conn:
             cur = self.conn.execute(
                 "INSERT INTO collections(name) VALUES(?)", (name,))
-        return cur.lastrowid
+        return int(cur.lastrowid or 0)
 
-    def delete_collection(self, cid):
+    def delete_collection(self, cid: int) -> None:
         with self.conn:
             self.conn.execute(
                 "DELETE FROM collection_items WHERE collection_id=?", (cid,))
             self.conn.execute("DELETE FROM collections WHERE id=?", (cid,))
 
-    def collection_name(self, cid):
+    def collection_name(self, cid: int) -> str | None:
         r = self.conn.execute(
             "SELECT name FROM collections WHERE id=?", (cid,)).fetchone()
         return r[0] if r else None
 
-    def collection_rename(self, cid, name):
+    def collection_rename(self, cid: int, name: str) -> None:
         with self.conn:
             self.conn.execute("UPDATE collections SET name=? WHERE id=?",
                               (name, cid))
 
-    def collection_projects(self, cid):
+    def collection_projects(self, cid: int) -> list[int]:
         return [r[0] for r in self.conn.execute(
             "SELECT i.project_id FROM collection_items i "
             "JOIN projects p ON p.id = i.project_id "
             "WHERE i.collection_id=? ORDER BY i.position, i.rowid", (cid,))]
 
-    def collection_items_detail(self, cid):
+    def collection_items_detail(self, cid: int) -> list[tuple]:
         return [(r[0], r[1]) for r in self.conn.execute(
             "SELECT i.project_id, p.title FROM collection_items i "
             "JOIN projects p ON p.id = i.project_id "
             "WHERE i.collection_id=? ORDER BY i.position, i.rowid", (cid,))]
 
-    def collection_add(self, cid, project_ids):
+    def collection_add(self, cid: int, project_ids: list[int]) -> None:
         with self.conn:
             for pid in project_ids:
                 self.conn.execute(
                     "INSERT OR IGNORE INTO collection_items"
                     "(collection_id, project_id) VALUES(?, ?)", (cid, pid))
 
-    def collection_remove(self, cid, project_id):
+    def collection_remove(self, cid: int, project_id: int) -> None:
         with self.conn:
             self.conn.execute(
                 "DELETE FROM collection_items WHERE collection_id=? "
                 "AND project_id=?", (cid, project_id))
 
     # ---------- 周报模式（只读视图：数据唯一入口是跟进表） ----------
-    def snapshots_between(self, d1, d2):
+    def snapshots_between(self, d1: str, d2: str) -> list:
         return self.conn.execute(
             """SELECT s.*, p.title AS ptitle, p.status AS pstatus
                FROM snapshots s JOIN projects p ON p.id = s.project_id
                WHERE date(s.snapshot_at) BETWEEN ? AND ?
                ORDER BY s.snapshot_at, s.id""", (d1, d2)).fetchall()
 
-    def calendar_entries_for(self, project_ids, year, month):
+    def calendar_entries_for(self, project_ids: list[int], year: int,
+                             month: int) -> list[dict]:
         if not project_ids:
             return []
         # show_calendar=false 的类别不上日历（v2.6.0 显示开关）
@@ -595,7 +605,7 @@ class Database:
                     })
         return entries
 
-    def calendar_snapshots(self, year, month):
+    def calendar_snapshots(self, year: int, month: int) -> list[dict]:
         prefix = f"{year:04d}-{month:02d}"
         rows = self.conn.execute(
             """SELECT s.id AS sid, s.snapshot_at, s.project_id, p.title
@@ -606,7 +616,8 @@ class Database:
                  "text": r["title"], "project_id": r["project_id"],
                  "snapshot_id": r["sid"]} for r in rows]
 
-    def weekly_plan(self, d1, d2, include_closed=False):
+    def weekly_plan(self, d1: str, d2: str,
+                    include_closed: bool = False) -> list:
         wh = "" if include_closed else "AND p.status='open'"
         fields = ", ".join(f"cur.{f}" for f in SNAPSHOT_FIELDS)
         return self.conn.execute(
@@ -617,13 +628,14 @@ class Database:
                 WHERE date(cur.next_followup) BETWEEN ? AND ? {wh}
                 ORDER BY cur.next_followup""", (d1, d2)).fetchall()
 
-    def find_project_by_title(self, title):  # noqa: D102 保留公共查询
+    def find_project_by_title(self, title: str) -> "sqlite3.Row | None":  # noqa: D102
         return self.conn.execute(
             "SELECT id FROM projects WHERE title=?",
             (title.strip(),)).fetchone()
 
     # ---------- 快照 ----------
-    def _insert_snapshot(self, project_id, changed_by, summary, fields):
+    def _insert_snapshot(self, project_id: int, changed_by: str,
+                         summary: str, fields: dict) -> int:
         old = self.get_current(project_id)   # 联动判定基准（None=新建首快照）
         cols = ["project_id", "changed_by", "change_summary"] + SNAPSHOT_FIELDS
         vals = [project_id, changed_by, summary] + \
@@ -631,7 +643,7 @@ class Database:
         cur = self.conn.execute(
             f"INSERT INTO snapshots({','.join(cols)}) "
             f"VALUES ({','.join('?'*len(cols))})", vals)
-        sid = cur.lastrowid
+        sid = int(cur.lastrowid or 0)
         # 联动判定只信"有效信息"：快照本体按传入字段原样落库（部分字段
         # 快照的未传列 = NULL，属调用方约定），但项目行的标题/开关不能
         # 凭部分字段判定——未传时从项目当前行继承（v3.3.2 修复的 BUG：
@@ -659,21 +671,22 @@ class Database:
             "WHERE id=?", (sid, pstatus, name, project_id))
         return sid
 
-    def add_snapshot(self, project_id, changed_by="", change_summary="",
-                     **fields):
+    def add_snapshot(self, project_id: int, changed_by: str = "",
+                     change_summary: str = "",
+                     **fields: object) -> int:
         old = self.get_current(project_id)
         summary = change_summary or diff_summary(old, fields)
         with self.conn:
             return self._insert_snapshot(project_id, changed_by, summary,
                                          fields)
 
-    def get_snapshots(self, project_id):
+    def get_snapshots(self, project_id: int) -> list:
         return self.conn.execute(
             "SELECT * FROM snapshots WHERE project_id=? ORDER BY snapshot_at",
             (project_id,)).fetchall()
 
     # ---------- 日历供给 ----------
-    def calendar_entries(self, year, month):
+    def calendar_entries(self, year: int, month: int) -> list[dict]:
         prefix = f"{year:04d}-{month:02d}"
         # 日历类别全配置化（v2.5.0 calendar_dates）：字段/显示名/颜色
         # show_calendar=false 的类别不上日历（v2.6.0 显示开关）
@@ -703,5 +716,5 @@ class Database:
                     })
         return entries
 
-    def close(self):
+    def close(self) -> None:
         self.conn.close()

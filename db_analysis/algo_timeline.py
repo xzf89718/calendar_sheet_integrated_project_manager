@@ -26,6 +26,8 @@
 
 
 import re
+
+from db import Database
 from datetime import date
 
 from .analysis_core import AnalysisError, _parse_where
@@ -41,7 +43,7 @@ DIFF_RED = "#c62828"
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
-def load_tl():
+def load_tl() -> dict:
     from config import CFG
     tl = dict(CFG.timeline)
     ftypes = {f["name"]: f["type"] for f in CFG.fields}
@@ -60,7 +62,7 @@ def load_tl():
     return tl
 
 
-def window_months(mode, today=None):
+def window_months(mode: str, today: date | None = None) -> list[tuple[int, int, str]]:
     t = today or date.today()
     if mode == "year":
         y, m0 = t.year, 1
@@ -82,8 +84,8 @@ def window_months(mode, today=None):
     return out
 
 
-def _where_sql(where):
-    filters, ranges = _parse_where(where)
+def _where_sql(where: list[str] | None) -> tuple[list, list]:
+    filters, ranges = _parse_where(where or [])
     wheres, args = [], []
     for name, vals in filters.items():
         marks = ",".join("?" * len(vals))
@@ -100,7 +102,8 @@ def _where_sql(where):
     return wheres, args
 
 
-def collect(db, adds=(), where=None):
+def collect(db: Database, adds: tuple | list = (),
+            where: list[str] | None = None) -> list[dict]:
     from config import CFG
     tl = load_tl()
     for a in adds:
@@ -139,7 +142,7 @@ def collect(db, adds=(), where=None):
     return rows
 
 
-def enrich(rows, today=None):
+def enrich(rows: list[dict], today: date | None = None) -> list[dict]:
     from config import CFG
     t = today or date.today()
     name_cols = [c for c in CFG.name_fields if c in CFG.names]
@@ -153,7 +156,7 @@ def enrich(rows, today=None):
     return rows
 
 
-def split_groups(rows):
+def split_groups(rows: list[dict]) -> list[tuple[str, list[dict]]]:
     overdue, due, unscheduled, archived = [], [], [], []
     for r in rows:
         if r["archived"]:
@@ -172,30 +175,31 @@ def split_groups(rows):
     return out
 
 
-def sort_rows(rows, key=None, desc=False):
+def sort_rows(rows: list[dict], key: str | None = None,
+              desc: bool = False) -> list[dict]:
     if key is None or key == "diff":
-        def bad(r):
+        def bad(r: dict) -> bool:
             return r["diff"] is None
 
-        def keyv(r):
+        def keyv(r: dict) -> object:
             return r["diff"]
     else:
-        def bad(r):
+        def bad(r: dict) -> bool:
             return r["sortmap"].get(key) in (None, "")
 
-        def keyv(r):
+        def keyv(r: dict) -> object:
             return str(r["sortmap"].get(key) or "")
     head = [r for r in rows if not bad(r)]
-    head.sort(key=keyv, reverse=desc)
+    head.sort(key=keyv, reverse=desc)  # type: ignore[arg-type]
     rows[:] = head + [r for r in rows if bad(r)]
     return rows
 
 
-def _ym_week(dstr):
+def _ym_week(dstr: str) -> tuple[tuple[int, int], int]:
     return (int(dstr[:4]), int(dstr[5:7])), (int(dstr[8:10]) - 1) // 7
 
 
-def _cell_index(dstr, months):
+def _cell_index(dstr: str, months: list[tuple[int, int, str]]) -> int:
     ym, wk = _ym_week(dstr)
     hit = [i for i, (y, m, _l) in enumerate(months) if (y, m) == ym]
     if not hit:
@@ -204,7 +208,8 @@ def _cell_index(dstr, months):
     return hit[0] * WEEKS_PER_MONTH + min(wk, WEEKS_PER_MONTH - 1)
 
 
-def _seg_cells(start, end, months):
+def _seg_cells(start: str | None, end: str | None,
+               months: list[tuple[int, int, str]]) -> set[int]:
     if not start or not end:
         return set()
     si = _cell_index(start, months)
@@ -224,19 +229,20 @@ def _seg_cells(start, end, months):
     return cells
 
 
-def _spot_cells(end, months):
+def _spot_cells(end: str | None, months: list[tuple[int, int, str]]) -> set[int]:
     if not end:
         return set()
     return {_cell_index(end, months)}
 
 
-def _plot_cells(mode, start, end, months):
+def _plot_cells(mode: str, start: str | None, end: str | None,
+                months: list[tuple[int, int, str]]) -> set[int]:
     if mode == "spot":
         return _spot_cells(end, months)
     return _seg_cells(start, end, months)
 
 
-def _month_cells(cells, ch="#", pad="-"):
+def _month_cells(cells: set[int], ch: str = "#", pad: str = "-") -> list[str]:
     if not cells:
         return [" " * WEEKS_PER_MONTH] * 12
     si, ei = min(cells), max(cells)
@@ -252,7 +258,8 @@ def _month_cells(cells, ch="#", pad="-"):
     return out
 
 
-def _outside_marks(dates, months, ch="#"):
+def _outside_marks(dates: list, months: list[tuple[int, int, str]],
+                   ch: str = "#") -> tuple[str, str]:
     lo = (months[0][0], months[0][1])
     hi = (months[-1][0], months[-1][1])
     head = tail = False
@@ -268,26 +275,27 @@ def _outside_marks(dates, months, ch="#"):
     return (mark if head else "", mark if tail else "")
 
 
-def _base_segments(row, today):
+def _base_segments(row: dict, today: date) -> list[tuple[str, str | None]]:
     return [("最近跟进", row["vals"][1]),
             ("今日", today.isoformat()),
             ("下一个跟进", row["vals"][2]),
             ("关闭", row["vals"][3])]
 
 
-def _lead(adds, add_labels, months):
+def _lead(adds: list, add_labels: list[str],
+          months: list[tuple[int, int, str]]) -> list[str]:
     return (["开始", "下一个跟进", "关闭"] + add_labels
             + ["日差", "更早"] + [lab for _y, _m, lab in months]
             + ["更晚", "状态", "备注"])
 
 
-def _anchor(gname, n):
+def _anchor(gname: str, n: int) -> str:
     h = f"{gname}（{n} 个项目）"
     h = re.sub(r"[（）()]", "", h)
     return "#" + re.sub(r"\s+", "-", h.strip().lower())
 
 
-def _diff_text(r):
+def _diff_text(r: dict) -> str:
     if r["diff"] is None:
         return ""
     txt = str(r["diff"])
@@ -296,8 +304,9 @@ def _diff_text(r):
     return txt
 
 
-def _render_rows(r, tl, adds, add_labels, add_plot, add_colors,
-                 months, t):
+def _render_rows(r: dict, tl: dict, adds: list, add_labels: list[str],
+                 add_plot: str, add_colors: list[str],
+                 months: list[tuple[int, int, str]], t: date) -> list:
     from config import CFG
     n_lead = 3 + len(adds)
     # 数据值放第一行线段行的前导列：开始/下一个跟进/关闭 + 额外列
@@ -367,8 +376,11 @@ window.addEventListener('load',fit);
 """
 
 
-def render_html(rows_groups, tl, adds, add_labels, add_plot, add_colors,
-                months, mode_label, today=None, split=False):
+def render_html(rows_groups: list, tl: dict, adds: list,
+                add_labels: list[str], add_plot: str, add_colors: list[str],
+                months: list[tuple[int, int, str]], mode_label: str,
+                today: date | None = None,
+                split: bool = False) -> str:
     t = today or date.today()
     lead = _lead(adds, add_labels, months)
     out = [_HTML_HEAD, f"<h1>项目时间线图（{mode_label}）</h1>"]
@@ -400,8 +412,10 @@ def render_html(rows_groups, tl, adds, add_labels, add_plot, add_colors,
     return "\n".join(out)
 
 
-def dump_csv_text(rows_groups, tl, adds, add_labels, add_plot, add_colors,
-                  months, today=None):
+def dump_csv_text(rows_groups: list, tl: dict, adds: list,
+                  add_labels: list[str], add_plot: str, add_colors: list[str],
+                  months: list[tuple[int, int, str]],
+                  today: date | None = None) -> str:
     t = today or date.today()
     lead = _lead(adds, add_labels, months)
     out = [",".join(lead)]
@@ -414,7 +428,9 @@ def dump_csv_text(rows_groups, tl, adds, add_labels, add_plot, add_colors,
     return "\n".join(out)
 
 
-def _csv_rows(r, tl, adds, add_labels, add_plot, add_colors, months, t):
+def _csv_rows(r: dict, tl: dict, adds: list, add_labels: list[str],
+              add_plot: str, add_colors: list[str],
+              months: list[tuple[int, int, str]], t: date) -> list:
     n_lead = 3 + len(adds)
     out = [[r["name"]] + [""] * (n_lead + 1 + 1 + 12 + 3 - 1)]  # 项目名行
     first_vals = ([r["vals"][0] or "", r["vals"][2] or "",

@@ -10,10 +10,10 @@ import platform
 from config import CFG
 
 KIND_LABEL = CFG.cal_labels           # 日历类别显示名，fields.json 可配
-_backends = None
+_backends: list[str] | None = None
 
 
-def _load_backends():
+def _load_backends() -> None:
     global _backends
     if _backends is not None:
         return
@@ -32,22 +32,24 @@ def _load_backends():
         pass
 
 
-def available():
+def available() -> list:
     _load_backends()
-    return list(_backends)
+    return list(_backends or [])
 
 
-def notify(title, lines):
+def notify(title: str, lines: list[str]) -> bool:
     _load_backends()
-    if "windows_toasts" in _backends:
+    backends = _backends or []
+    if "windows_toasts" in backends:
         try:
             from windows_toasts import Toast, WindowsToaster
             toaster = WindowsToaster(CFG.product_name)
-            toaster.show_toast(Toast([title] + list(lines)))
+            payload: list[str | None] = [title, *lines]
+            toaster.show_toast(Toast(payload))
             return True
         except Exception:               # noqa: BLE001
             pass
-    if "win10toast" in _backends:
+    if "win10toast" in backends:
         try:
             from win10toast import ToastNotifier
             ToastNotifier().show_toast(
@@ -58,13 +60,13 @@ def notify(title, lines):
     return False
 
 
-def build_today_message(entries):
-    by = {}
+def build_today_message(entries: list[dict]) -> tuple[str, list[str]]:
+    by: dict[str, list[str]] = {}
     for e in entries:
         by.setdefault(e["kind"], []).append(e["text"])
     counts = "、".join(f"{len(v)}个{KIND_LABEL.get(k, k)}"
                       for k, v in by.items())
-    lines = []
+    lines: list[str] = []
     for kind, items in by.items():
         for t in items[:3]:
             lines.append(t)             # text 本身已含 [开始]/[跟进] 标签

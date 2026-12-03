@@ -1,7 +1,7 @@
 # 任务：注释与版本号
 
 > 最后核对：2026-12-03（v5.0.0）
-> 验证方式：人工核对物——改动过的文件三层注释齐备；`grep` 两处版本号一致
+> 验证方式：`uv run mypy .`（期望 `Success: no issues found`）+ 人工核对三层注释与两处版本号
 > 用途：写注释、改版本号前必读。改 CLI 参数去 [task_cli.md](task_cli.md)，
 > 发版打包去 [task_release.md](task_release.md)。
 > 相关红线：AGENTS.md ①-6（注释三层）、①-4（版本两处同步）、①-10（不写废话注释）
@@ -44,11 +44,23 @@ grep -n '^version = "X.Y.Z"' pyproject.toml
 > 期望：两条命令各命中一行，版本号一致；`uv lock` 会同步 `uv.lock` 里的
 > `pm-workbench` 版本（改完记得跑一遍并提交）。
 
+5. **类型注解**：每个 def 都要有参数注解和返回注解（返回 None 也要写 `-> None`）。
+   用 `list[str]` / `X | None` 这类 3.9+ 写法；不用 3.10+ 的 `match` 与裸联合值。
+   注解只为让类型检查器看懂，**不为了注解去改实现**——某处实在写不干净就在
+   `pyproject.toml` 的 `[[tool.mypy.overrides]]` 里按文件豁免，并把原因写成注释。
+
+```bash
+uv run mypy .
+```
+
+> 期望：末行 `Success: no issues found in NN source files`，退出码 0。
+
 ## 验收
 
 - [ ] 新增 / 改动文件的文件级与 class 级注释齐备，四段内容都有。
 - [ ] 函数体内没有新增 `"""`（`git diff` 自查）。
 - [ ] 改了版本号时两处一致，`uv.lock` 已更新。
+- [ ] `uv run mypy .` 全绿；豁免项都在 `[[tool.mypy.overrides]]` 里写明原因。
 
 ## 失败与例外
 

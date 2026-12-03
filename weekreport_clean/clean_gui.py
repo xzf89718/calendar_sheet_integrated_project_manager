@@ -25,19 +25,19 @@ import weekreport_clean.clean_core as core         # noqa: E402
 # 成员分组：文件选择、预览表格、导出。
 # 用法：python -m weekreport_clean gui 启动；匹配逻辑全在 clean_core.py。
 class CleanApp(tk.Tk):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         gui_fonts.apply(self, "weekreport_clean")
         self.title("周报清洗器 v1.0.0")
         gui_fonts.apply_window(self, "weekreport_clean", 1340, 840)
-        self.headers = []
-        self.rows = []
-        self.kept = []
-        self.note_idx = None
+        self.headers: list[str] = []
+        self.rows: list[list] = []
+        self.kept: list[list] = []
+        self.note_idx: int | None = None
         self._build()
 
-    def _build(self):
-        pad = {"padx": 8, "pady": 4}
+    def _build(self) -> None:
+        pad: dict = {"padx": 8, "pady": 4}
         top = tk.Frame(self)
         top.pack(fill="x", **pad)
         tk.Label(top, text="输入文件：").pack(side="left")
@@ -65,7 +65,7 @@ class CleanApp(tk.Tk):
         low.pack(fill="both", expand=True, **pad)
         self.tree_low = self._make_tree(low)
 
-    def _make_tree(self, parent):
+    def _make_tree(self, parent: tk.Misc) -> ttk.Treeview:
         tree = ttk.Treeview(parent, show="headings", height=10)
         ysb = ttk.Scrollbar(parent, orient="vertical", command=tree.yview)
         xsb = ttk.Scrollbar(parent, orient="horizontal", command=tree.xview)
@@ -76,14 +76,14 @@ class CleanApp(tk.Tk):
         return tree
 
     # ---------- 动作 ----------
-    def _pick(self):
+    def _pick(self) -> None:
         p = filedialog.askopenfilename(
             parent=self,
             filetypes=[("Excel", "*.xlsx"), ("所有", "*.*")])
         if p:
             self.path_var.set(p)
 
-    def _load(self):
+    def _load(self) -> None:
         p = self.path_var.get().strip()
         if not p or not os.path.exists(p):
             messagebox.showwarning("提示", "请先选择存在的文件", parent=self)
@@ -98,7 +98,7 @@ class CleanApp(tk.Tk):
             return
         # 跟进记录列：优先周报模板标签，其次包含"跟进"（与 CLI 同源）
         prefer = core.weekly_note_label(CFG.templates)
-        self.note_idx = core.find_note_idx(self.headers, prefer)
+        self.note_idx = core.find_note_idx(self.headers, prefer or "")
         self._fill(self.tree_up, self.rows)
         self.tree_low.delete(*self.tree_low.get_children())
         self.stat.config(
@@ -106,7 +106,7 @@ class CleanApp(tk.Tk):
                  f"{self.headers[self.note_idx] if self.note_idx is not None else '未找到'}"
                  f" ｜ 点「清洗预览」")
 
-    def _fill(self, tree, rows):
+    def _fill(self, tree: ttk.Treeview, rows: list) -> None:
         tree.configure(columns=list(range(len(self.headers))),
                        displaycolumns=list(range(len(self.headers))))
         for i, h in enumerate(self.headers):
@@ -117,7 +117,7 @@ class CleanApp(tk.Tk):
             tree.insert("", "end", values=["" if v is None else str(v)
                                            for v in r])
 
-    def _clean(self):
+    def _clean(self) -> None:
         if not self.rows:
             messagebox.showinfo("提示", "请先加载文件", parent=self)
             return
@@ -133,7 +133,7 @@ class CleanApp(tk.Tk):
             text=f"保留 {len(self.kept)} 行 / 丢弃 {dropped} 行 ｜ "
                  f"规则: 第一列日期出现在跟进记录中才保留")
 
-    def _export(self):
+    def _export(self) -> None:
         if not self.kept:
             messagebox.showinfo("提示", "请先清洗预览（结果为空不能导出）",
                                 parent=self)

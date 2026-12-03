@@ -12,11 +12,12 @@ from db import Database, SNAPSHOT_FIELDS, diff_summary  # noqa: E402
 from config import CFG                              # noqa: E402
 
 
-def all_project_ids(db):
+def all_project_ids(db: Database) -> list[int]:
     return [r[0] for r in db.conn.execute("SELECT id FROM projects")]
 
 
-def assign_value(db, pids, field, value, changed_by="批量赋值"):
+def assign_value(db: Database, pids: list[int], field: str,
+                 value: object, changed_by: str = "批量赋值") -> tuple[int, list]:
     ok, fails = 0, []
     with db.conn:
         for pid in pids:
