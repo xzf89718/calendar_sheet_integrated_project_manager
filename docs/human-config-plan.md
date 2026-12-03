@@ -124,7 +124,7 @@ python -m config_human explain city          # 某个键/字段是干什么的�
 |---|---|---|
 | S1 ✅ | `config_human/parse_core.py`：位置扫描 + 语法错中文翻译（v5.14.0 已完成） | `fields.json` / `example/*.json` 的键路径行号全部指对（取该行看是否含该键）；6 类语法错 + 中文标点都有中文提示；17 个用例 |
 | S2 ✅ | `config.py` 拆出 `validate_config_issues()`（带键路径）＋ `config_human/lint_core.py`（行号 + 片段 + 建议）（v5.15.0 已完成） | 四类典型错误（重复字段 / type 非法 / 日期类别绑错 / 缺段）都指对行；lint 消息与启动路径逐字一致 |
-| S3 | `check [--path]` + `explain` CLI + 库列兼容性预检，`FIELDS-CONFIG.md` 顶部加这两条命令 | 手工实测；CLI README 更新（AGENTS ①-4） |
+| S3 ✅ | `check [--path]` + `check --db`（库列预检，只读）+ `explain` + `config_human/README.md`；`FIELDS-CONFIG.md` 顶部加命令与期望（v5.16.0 已完成） | 14 个用例；库预检用 `mode=ro` 打开并断言库文件 mtime 不变 |
 | S4 | `config.py` 换用新内核（等价替换） | 全量测试 + `--check-config` 行为不变；mypy 全绿 |
 
 （原 S5 `--annotate` 已砍。）

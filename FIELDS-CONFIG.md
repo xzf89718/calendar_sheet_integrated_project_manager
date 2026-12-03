@@ -9,6 +9,18 @@
 4. 改坏 JSON → 启动报错退出，恢复原文件即可
 5. `_` 开头的键是注释，程序自动忽略——放心写给人看的话
 
+**改完先自检，不用启动软件**（报错带行号与改法）：
+
+```bash
+python -m config_human check                     # 校验程序目录下的 fields.json
+python -m config_human check --path 我改的.json    # 校验手上这一份
+python -m config_human check --db sales_pm.db    # 顺带看库里的列对不对得上
+python -m config_human explain city              # 某个字段/键是干什么的
+```
+
+> 期望：通过时末行「配置校验通过：fields.json 无错误」、退出码 0；
+> 有错时逐条列出「第 N 行：…」，退出码 1。
+
 ### 10.0 顶层键总览（按文件顺序）
 
 | 键 | 类型 | 管什么 |

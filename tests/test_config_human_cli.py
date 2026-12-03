@@ -1,0 +1,140 @@
+# -*- coding: utf-8 -*-
+"""config_human CLI（v5.16.0）：check（含库列预检）与 explain。
+
+用 `main(argv)` 直接调，不起子进程——这两个命令都是纯读，没有副作用。
+"""
+import json
+import pathlib
+
+import pytest
+
+import db as db_mod
+from conftest import minimal_config_data
+from config_human import __main__ as cli
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+GOOD = (ROOT / "fields.json").read_text(encoding="utf-8")
+
+
+def _write(tmp_path, text, name="cfg.json"):
+    p = tmp_path / name
+    p.write_text(text, encoding="utf-8")
+    return str(p)
+
+
+def _data():
+    return json.loads(GOOD)
+
+
+# 库是用 conftest 的最小配置建的（SNAPSHOT_FIELDS 被 patch 过），所以预检也要
+# 拿同一份配置去比，否则字段名天然对不上
+def _minimal_text(**over):
+    return json.dumps(minimal_config_data(**over), ensure_ascii=False, indent=1)
+
+
+def test_check_good_config_exits_zero(tmp_path, capsys):
+    path = _write(tmp_path, GOOD)
+    assert cli.main(["check", "--path", path]) == 0
+    assert "配置校验通过" in capsys.readouterr().out
+
+
+def test_check_bad_config_exits_one_and_points_at_line(tmp_path, capsys):
+    bad = GOOD.replace('"name": "customer"', '"name": "start_date"', 1)
+    path = _write(tmp_path, bad)
+    assert cli.main(["check", "--path", path]) == 1
+    out = capsys.readouterr().out
+    assert "配置校验未通过" in out
+    assert "第 " in out and "字段名重复" in out
+
+
+def test_check_missing_file(tmp_path, capsys):
+    assert cli.main(["check", "--path", str(tmp_path / "没有.json")]) == 1
+    assert "读不到文件" in capsys.readouterr().err
+
+
+def test_check_with_db_reports_missing_and_extra_columns(cfg, tmp_path, capsys):
+    """库列预检：新增字段会提示"首次启动自动补列"，删掉的字段提示列还在。"""
+    db_path = str(tmp_path / "t.db")
+    database = db_mod.Database(db_path)
+    database.create_project(customer="甲")
+    database.close()
+
+    data = json.loads(_minimal_text())
+    data["fields"].append({"name": "budget", "label": "预算", "type": "float"})
+    data["fields"] = [f for f in data["fields"] if f.get("name") != "qty"]
+    path = _write(tmp_path, json.dumps(data, ensure_ascii=False, indent=1))
+    assert cli.main(["check", "--path", path, "--db", db_path]) == 0
+    out = capsys.readouterr().out
+    assert "缺 1 个字段对应的列：budget" in out
+    assert "自动补上" in out
+    assert "已不存在：qty" in out
+
+
+def test_check_with_db_all_match(cfg, tmp_path, capsys):
+    db_path = str(tmp_path / "t.db")
+    db_mod.Database(db_path).close()
+    path = _write(tmp_path, _minimal_text())
+    assert cli.main(["check", "--path", path, "--db", db_path]) == 0
+    assert "库结构与 fields.json 一致" in capsys.readouterr().out
+
+
+def test_check_with_missing_db_file(tmp_path, capsys):
+    path = _write(tmp_path, GOOD)
+    assert cli.main(["check", "--path", path, "--db",
+                     str(tmp_path / "没有.db")]) == 1
+    assert "库预检失败" in capsys.readouterr().err
+
+
+def test_check_does_not_touch_the_db(cfg, tmp_path):
+    """预检是只读的：库文件的 mtime 与内容都不该变。"""
+    db_path = pathlib.Path(tmp_path / "t.db")
+    database = db_mod.Database(str(db_path))
+    database.create_project(customer="甲")
+    database.close()
+    before = db_path.stat().st_mtime_ns
+    path = _write(tmp_path, _minimal_text())
+    cli.main(["check", "--path", path, "--db", str(db_path)])
+    assert db_path.stat().st_mtime_ns == before
+
+
+def test_explain_field(tmp_path, capsys):
+    path = _write(tmp_path, GOOD)
+    assert cli.main(["explain", "city", "--path", path]) == 0
+    out = capsys.readouterr().out
+    assert "字段 city（城市）" in out and "type：text" in out
+
+
+def test_explain_top_level_key_with_note(tmp_path, capsys):
+    data = _data()
+    data["_recycle_bin说明"] = "回收站开关"
+    path = _write(tmp_path, json.dumps(data, ensure_ascii=False, indent=1))
+    assert cli.main(["explain", "recycle_bin", "--path", path]) == 0
+    out = capsys.readouterr().out
+    assert "顶层键 recycle_bin" in out and "回收站开关" in out
+
+
+def test_explain_dotted_path(tmp_path, capsys):
+    path = _write(tmp_path, GOOD)
+    assert cli.main(["explain", "ui.io", "--path", path]) == 0
+    assert "import_format" in capsys.readouterr().out
+
+
+def test_explain_unknown_key_lists_candidates(tmp_path, capsys):
+    path = _write(tmp_path, GOOD)
+    assert cli.main(["explain", "不存在的键", "--path", path]) == 1
+    err = capsys.readouterr().err
+    assert "找不到" in err and "字段名：" in err
+
+
+def test_explain_refuses_broken_config(tmp_path, capsys):
+    path = _write(tmp_path, '{\n  "a": 1,\n}\n')
+    assert cli.main(["explain", "a", "--path", path]) == 1
+    assert "先跑 check 修好" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [["check", "--no-such-flag"],
+                                  ["explain"]])
+def test_bad_arguments_exit_two(argv):
+    with pytest.raises(SystemExit) as ei:
+        cli.main(argv)
+    assert ei.value.code == 2

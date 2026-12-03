@@ -2,6 +2,24 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.16.0**（2026-12-03，人性化配置 S3：check / explain 两条命令）
+  - 新增 `config_human/__main__.py`：
+    - `check [--path 文件]`：默认校验程序目录下的 `fields.json`（源码运行 =
+      仓库根，冻结后 = exe 目录），报错带行号 + 片段 + 建议
+    - `check --db 库`：**库列兼容性预检**——`fields.json` 的字段与库里
+      `snapshots` 表的列对一遍，提示"缺 N 列，下次启动自动补"与"多出 N 列，
+      配置里已删但 SQLite 不支持删列"。**只读**：以 `mode=ro` 打开，不建库、
+      不迁移、不改文件（有测试断言库文件 mtime 不变）
+    - `explain <键>`：字段显示 label / type / choices / default 等；顶层键显示
+      当前值；支持 `ui.io` 这种点路径；找不到时列出可查的字段名与顶层键
+    - 坏配置下 `explain` 会先提示"先跑 check 修好"，不吐 traceback
+  - `lint_core` 的规则 import 改成**延迟导入**：配置文件坏了的时候 import
+    `config` 本身就会抛 ValueError，而"配置坏了"恰恰是 check 要诊断的场景
+  - 新增 `config_human/README.md`（两道命令、输出样例、库列预检口径、
+    "为什么不是 JSONC"）；`FIELDS-CONFIG.md` 顶部加这两条命令与期望输出
+  - 新增 14 个测试（`tests/test_config_human_cli.py`）
+  - mypy 全绿（55 个文件）
+
 - **v5.15.0**（2026-12-03，人性化配置 S2：校验报错带行号）
   - `config.py` 的校验规则**一条没重写**，只把内部结构从 `list[str]` 升级成
     `validate_config_issues()` 的结构化清单（`path` / `message` / `hint`）；
