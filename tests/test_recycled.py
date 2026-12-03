@@ -23,12 +23,18 @@ from conftest import PROJECT_ROOT
 
 @pytest.fixture()
 def seeded_rec(db_rec):
-    """回收站开启 + 3 项目（项目3 有两条快照）。"""
-    db_rec.create_project(manufacturer="甲", status="进行中")
-    db_rec.create_project(manufacturer="乙", status="进行中")
+    """回收站开启 + 3 项目（项目3 有两条快照）。
+
+    v5.2.0：主键是 uuid，测试拿不到"1/2/3"，所以把创建顺序的 id 挂在
+    db_rec.pids 上（0 起），用例里用 pids[n-1] 取。
+    """
+    ids = [db_rec.create_project(manufacturer="甲", status="进行中"),
+           db_rec.create_project(manufacturer="乙", status="进行中")]
     p3 = db_rec.create_project(manufacturer="丙", status="进行中")
+    ids.append(p3)
     db_rec.add_snapshot(p3, manufacturer="丙", note="第二跟",
                         status="进行中")
+    db_rec.pids = ids
     return db_rec
 
 
@@ -43,11 +49,12 @@ def test_disabled_default_physical_delete(dbs):
 
 
 def test_enabled_delete_moves_to_recycle(seeded_rec):
-    seeded_rec.delete_project(2)
-    assert seeded_rec.get_project(2) is None
+    pid = seeded_rec.pids[2 - 1]
+    seeded_rec.delete_project(pid)
+    assert seeded_rec.get_project(pid) is None
     rows = db_recycled.list_recycled(seeded_rec)
-    assert [r[0] for r in rows] == [2]
-    snaps = db_recycled.snapshots_of(seeded_rec, 2)
+    assert [r[0] for r in rows] == [pid]
+    snaps = db_recycled.snapshots_of(seeded_rec, pid)
     assert len(snaps) == 1
     assert seeded_rec.conn.execute(
         "SELECT COUNT(*) FROM snapshots WHERE project_id=2").fetchone()[0] == 0
@@ -56,48 +63,49 @@ def test_enabled_delete_moves_to_recycle(seeded_rec):
 # ---------- 主表全部供给天然排除（B 方案的回归锁） ----------
 
 def test_all_queries_exclude_recycled(seeded_rec):
-    seeded_rec.delete_project(2)
+    seeded_rec.delete_project(seeded_rec.pids[2 - 1])
     _rows, total = seeded_rec.query_projects(include_closed=True)
     assert total == 2
     assert len(seeded_rec.list_projects(include_closed=True)) == 2
     assert len(seeded_rec.query_project_ids(include_closed=True)) == 2
     assert len(seeded_rec.snapshots_between("2000-01-01", "2100-01-01")) == 3
     assert {e["project_id"] for e in seeded_rec.calendar_entries(
-        2026, 1)} <= {1, 3}
+        2026, 1)} <= {seeded_rec.pids[0], seeded_rec.pids[2]}
     # 工具级 SQL 也天然排除（db_assign 式的全表枚举）
-    assert 2 not in [r[0] for r in seeded_rec.conn.execute(
+    assert seeded_rec.pids[1] not in [r[0] for r in seeded_rec.conn.execute(
         "SELECT id FROM projects")]
 
 
 def test_weekly_plan_excludes_recycled(seeded_rec):
     seeded_rec.add_snapshot(1, manufacturer="甲", next_followup="2026-04-01",
                             status="进行中")
-    seeded_rec.delete_project(1)
+    seeded_rec.delete_project(seeded_rec.pids[1 - 1])
     assert seeded_rec.weekly_plan("2026-03-30", "2026-04-05") == []
 
 
 # ---------- 恢复 ----------
 
 def test_restore_keeps_id_and_history(seeded_rec):
-    seeded_rec.delete_project(3)
-    new_id, changed = db_recycled.restore_project(seeded_rec, 3)
-    assert (new_id, changed) == (3, False)
-    assert seeded_rec.get_project(3)["title"] == "丙"
-    snaps = seeded_rec.get_snapshots(3)
+    pid = seeded_rec.pids[3 - 1]
+    seeded_rec.delete_project(pid)
+    new_id, changed = db_recycled.restore_project(seeded_rec, pid)
+    assert (new_id, changed) == (pid, False)     # v5.2.0：uuid 无冲突原位放回
+    assert seeded_rec.get_project(pid)["title"] == "丙"
+    snaps = seeded_rec.get_snapshots(pid)
     assert len(snaps) == 2
     # current 指针仍然指向"第二跟"那条
-    assert seeded_rec.get_current(3)["note"] == "第二跟"
+    assert seeded_rec.get_current(pid)["note"] == "第二跟"
     assert db_recycled.list_recycled(seeded_rec) == []
 
 
 def test_restore_with_id_taken_gets_new_id(seeded_rec):
-    seeded_rec.delete_project(1)              # 回收 1
+    seeded_rec.delete_project(seeded_rec.pids[1 - 1])              # 回收 1
     # AUTOINCREMENT 不会复用 1，所以手工插一行显式占住原 id
     # （不能用 UPDATE 换 id：snapshots 的外键会拦）
     with seeded_rec.conn:
         seeded_rec.conn.execute(
             "INSERT INTO projects(id, title, status) VALUES (1, '占位', 'open')")
-    nid, changed = db_recycled.restore_project(seeded_rec, 1)
+    nid, changed = db_recycled.restore_project(seeded_rec, seeded_rec.pids[1 - 1])
     assert changed is True and nid != 1
     assert seeded_rec.get_project(nid)["title"].startswith("甲")
     assert len(seeded_rec.get_snapshots(nid)) == 1
@@ -130,8 +138,8 @@ def test_fav_disabled_no_index_backup(db_rec):
 # ---------- 彻底删除 / 清空 ----------
 
 def test_purge_physically_removes(seeded_rec):
-    seeded_rec.delete_project(3)
-    db_recycled.purge_project(seeded_rec, 3)
+    seeded_rec.delete_project(seeded_rec.pids[3 - 1])
+    db_recycled.purge_project(seeded_rec, seeded_rec.pids[3 - 1])
     assert db_recycled.list_recycled(seeded_rec) == []
     assert seeded_rec.conn.execute(
         "SELECT COUNT(*) FROM recycled_snapshots").fetchone()[0] == 0
@@ -147,12 +155,12 @@ def test_empty_recycle(seeded_rec):
 
 
 def test_recycle_restore_cycle_idempotent(seeded_rec):
-    seeded_rec.delete_project(2)
-    db_recycled.restore_project(seeded_rec, 2)
+    seeded_rec.delete_project(seeded_rec.pids[2 - 1])
+    db_recycled.restore_project(seeded_rec, seeded_rec.pids[2 - 1])
     # 恢复后再删除再恢复，历史完整、不重复
     seeded_rec.add_snapshot(2, manufacturer="乙", note="三", status="进行中")
-    seeded_rec.delete_project(2)
-    nid, changed = db_recycled.restore_project(seeded_rec, 2)
+    seeded_rec.delete_project(seeded_rec.pids[2 - 1])
+    nid, changed = db_recycled.restore_project(seeded_rec, seeded_rec.pids[2 - 1])
     assert (nid, changed) == (2, False)
     assert len(seeded_rec.get_snapshots(2)) == 2
 
@@ -169,14 +177,14 @@ def _run_cli(db_path, *argv):
 
 def test_cli_list_and_restore_and_purge(seeded_rec, tmp_path):
     path = str(tmp_path / "rec.db")
-    seeded_rec.delete_project(1)
+    seeded_rec.delete_project(seeded_rec.pids[1 - 1])
     seeded_rec.conn.commit()
     r = _run_cli(path)                              # 无参数 = 列出回收站
     assert "甲" in r.stdout
     r = _run_cli(path, "--restore", "1")
     assert "已恢复" in r.stdout
     assert seeded_rec.get_project(1) is not None
-    seeded_rec.delete_project(1)
+    seeded_rec.delete_project(seeded_rec.pids[1 - 1])
     seeded_rec.conn.commit()
     r = _run_cli(path, "--purge", "1")
     assert "已永久删除" in r.stdout
