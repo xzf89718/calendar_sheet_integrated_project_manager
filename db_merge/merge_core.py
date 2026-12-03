@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 # 职责：跨库合并的纯逻辑——把 target/source 两个库比对成一份可审批的"合并计划"，
 #   校验通过后按计划执行。分两阶段：plan（只读，产出中间文件）-> apply（校验后写）。
-# 对外入口：MergeError、build_plan()、render_review()、write_plan()、load_plan()、
-#   approve_plan()、apply_plan()、fields_fingerprint()、state_fingerprint()。
+# 对外入口：MergeError、build_plan()（旧，FORMAT=1 覆盖式）、
+#   build_plan_3way()（三方合并，FORMAT_V2）、render_review()、write_plan()、
+#   load_plan()、approve_plan()、apply_plan()、fields_fingerprint()、
+#   state_fingerprint()。
 # 依赖：db（Database / SNAPSHOT_FIELDS）、config.CFG。
 # 约束：plan 阶段绝不写库；apply 前必须校验两个库的状态指纹与动作指纹，
 #   并且所有动作都要人工审批（approve 字段非 null）才执行。
@@ -16,8 +18,10 @@ from typing import Any
 
 import db as _db
 from config import CFG
+from db_merge import judge_core as judge
 
-FORMAT = 1
+FORMAT = 1              # 旧：target 权威 + 整段覆盖（v5.4.0）
+FORMAT_V2 = 2           # 三方合并（v5.10.0）：快进 / 合并快照 / 回写同步
 
 
 class MergeError(RuntimeError):
@@ -210,7 +214,8 @@ def _summarize(actions: list) -> list:
 
 def actions_fingerprint(plan: dict) -> str:
     # 审批状态（approve）不参与指纹：审批不会让计划失效，但改动作内容会
-    stripped = [{k: v for k, v in a.items() if k != "approve"}
+    stripped = [{k: v for k, v in a.items()
+                 if k not in ("approve", "resolution")}
                 for a in plan["actions"]]
     payload = json.dumps({"pre": plan["preconditions"],
                           "actions": stripped},
@@ -238,12 +243,14 @@ def load_plan(path: str) -> dict:
         raise MergeError(f"计划文件不存在：{path}")
     with open(path, encoding="utf-8") as f:
         plan = json.load(f)
-    if plan.get("format") != FORMAT:
+    if plan.get("format") not in (FORMAT, FORMAT_V2):
         raise MergeError(f"计划文件格式不支持：{plan.get('format')}")
     return plan
 
 
 def render_review(plan: dict) -> str:
+    if plan.get("format") == FORMAT_V2:
+        return _render_review_v2(plan)
     lines = [
         "# 合并计划（请审批后执行）",
         "",
@@ -391,6 +398,294 @@ def _revive_from_target(source_db: "_db.Database",
         if source_db._table_exists("deletions"):
             source_db.conn.execute("DELETE FROM deletions WHERE project_id=?",
                                    (pid,))
+
+
+# ==================== 三方合并（FORMAT_V2，v5.10.0） ====================
+#
+# 计划里只有两类动作：
+#   自动  —— 快进、干净三方合并、并入独有项目；apply 直接执行，不需要 approve
+#   冲突  —— 删除冲突、字段冲突、无共同祖先；必须逐条裁决
+# 人审的落点是"md 过一遍 + 一次全局确认 + 冲突逐条"，不是每条都点。
+
+# 需要人裁决的动作类型
+CONFLICT_TYPES = ("deletion_conflict", "field_conflict", "unrelated_project")
+
+
+def _head(db: "_db.Database", pid: str) -> "str | None":
+    row = db.get_current(pid)
+    return row["id"] if row else None
+
+
+# a 比 b 多出来的快照条数（两边同源时 = 一方领先的步数）
+def _count_ahead(db_a: "_db.Database", db_b: "_db.Database", pid: str) -> int:
+    head_a, head_b = _head(db_a, pid), _head(db_b, pid)
+    if not head_a:
+        return 0
+    n_a = len(judge.ancestors(db_a, head_a))
+    n_b = len(judge.ancestors(db_b, head_b)) if head_b else 0
+    return max(0, n_a - n_b)
+
+
+def build_plan_3way(target_db: "_db.Database", source_db: "_db.Database",
+                    target_path: str = "", source_path: str = "") -> dict:
+    fp_t, fp_s = fields_fingerprint(CFG), fields_fingerprint(CFG)
+    if fp_t != fp_s:
+        raise MergeError("两个库的 fields.json 数据定义段不一致，拒绝合并")
+
+    t_ids, s_ids = _ids(target_db), _ids(source_db)
+    t_del, s_del = _deleted_ids(target_db), _deleted_ids(source_db)
+    names = list(_db.SNAPSHOT_FIELDS)
+    actions: list = []
+    seq = 0
+
+    def add(kind: str, pid: str, detail: dict, title: str,
+            auto: bool, **extra: object) -> str:
+        nonlocal seq
+        seq += 1
+        aid = f"A{seq:02d}"
+        item: dict = {"id": aid, "type": kind,
+                      "project": {"id": pid, "title": title},
+                      "detail": detail, "auto": auto}
+        item.update(extra)
+        actions.append(item)
+        return aid
+
+    def title_of(db: "_db.Database", pid: str) -> str:
+        row = _project_row(db, pid)
+        return row["title"] if row else "(已删除)"
+
+    for pid in sorted(t_ids | s_ids):
+        in_t, in_s = pid in t_ids, pid in s_ids
+        title = title_of(target_db, pid) if in_t else title_of(source_db, pid)
+
+        # ---- 删除优先：删除一律算冲突，两个方向都要人点头 ----
+        # 注意：墓碑在、项目行就不在了，所以判据只看墓碑 + 另一侧是否还有
+        if pid in t_del:
+            if in_s:                     # target 删了、source 还活着
+                add("deletion_conflict", pid,
+                    {"side": "target_deleted", "deleted_at": t_del[pid],
+                     "detail": f"target 于 {t_del[pid]} 删除了这个项目；"
+                               f"批准 = 一并删掉 source 里的它"},
+                    title, auto=False, approve=None)
+            continue                     # 两边都没了：无事可做
+        if pid in s_del:
+            if in_t:                     # source 删了、target 还活着
+                add("deletion_conflict", pid,
+                    {"side": "source_deleted", "deleted_at": s_del[pid],
+                     "detail": f"source 于 {s_del[pid]} 删除了这个项目；"
+                               f"批准 = 用 target 的历史把它复活"},
+                    title, auto=False, approve=None)
+            continue
+
+        # ---- 只有一边有：并入另一方 ----
+        if in_s and not in_t:
+            rows = _snapshots_of(source_db, pid)
+            add("import_project", pid,
+                {"snapshots": len(rows),
+                 "range": _date_range(rows)},
+                title, auto=True)
+            continue
+        if in_t and not in_s:
+            rows = _snapshots_of(target_db, pid)
+            add("import_to_source", pid,
+                {"snapshots": len(rows),
+                 "range": _date_range(rows)},
+                title, auto=True)
+            continue
+
+        # ---- 两边都有：先判关系 ----
+        kind = judge.classify(target_db, source_db, pid)
+        if kind == judge.SAME:
+            continue
+        if kind == judge.FF_TO_SOURCE:
+            add("fast_forward_source", pid,
+                {"added": _count_ahead(target_db, source_db, pid)},
+                title, auto=True)
+            continue
+        if kind == judge.FF_TO_TARGET:
+            add("fast_forward_target", pid,
+                {"added": _count_ahead(source_db, target_db, pid)},
+                title, auto=True)
+            continue
+        if kind == judge.UNRELATED:
+            add("unrelated_project", pid,
+                {"detail": "两边的快照链没有共同祖先（同一个项目 id 却是两棵"
+                           "不同的树）；批准 = 把 source 的历史并进 target"
+                           "（可能出现重复的跟进）"},
+                title, auto=False, approve=None)
+            continue
+
+        # ---- 分叉：三方合并 + 逐字段冲突 ----
+        head_t, head_s = _head(target_db, pid), _head(source_db, pid)
+        if head_t is None or head_s is None:      # classify 已排除，这里收窄类型
+            continue
+        base = judge.common_ancestor(target_db, head_t, source_db, head_s)
+        if base is None:
+            continue
+        fields = judge.three_way(
+            judge.effective_values(target_db, base, names),
+            judge.effective_values(target_db, head_t, names),
+            judge.effective_values(source_db, head_s, names), names)
+        n_from_source = len(judge.ancestors(source_db, head_s)) \
+            - len(judge.ancestors(source_db, base))
+        mid = add("merge_project", pid,
+                  {"base": base, "target_head": head_t,
+                   "source_head": head_s,
+                   "new_from_source": n_from_source,
+                   "fields": fields},
+                  title, auto=True)
+        for f in fields:
+            if f["decision"] == judge.CONFLICT:
+                add("field_conflict", pid, dict(f), title,
+                    auto=False, resolution=None, of=mid)
+
+    plan = {
+        "format": FORMAT_V2,
+        "tool_version": getattr(CFG, "version", "") or "5.10.0",
+        "created_at": datetime.now().isoformat(sep=" ", timespec="seconds"),
+        "target": {"path": target_path, "fields_fp": fp_t},
+        "source": {"path": source_path, "fields_fp": fp_s},
+        "summary": _summarize_v2(actions),
+        "preconditions": {
+            "target_state_fp": state_fingerprint(target_db),
+            "source_state_fp": state_fingerprint(source_db),
+        },
+        "actions": actions,
+        "actions_fp": "",
+    }
+    plan["actions_fp"] = actions_fingerprint(plan)
+    return plan
+
+
+def _date_range(rows: list) -> str:
+    if not rows:
+        return ""
+    return f"{rows[0]['snapshot_at'][:10]} ~ {rows[-1]['snapshot_at'][:10]}"
+
+
+def _summarize_v2(actions: list) -> list:
+    kinds = [a["type"] for a in actions]
+    out = []
+    if kinds.count("import_project"):
+        out.append(f"向 target 并入 {kinds.count('import_project')} 个 source "
+                   f"独有的项目")
+    if kinds.count("import_to_source"):
+        out.append(f"向 source 补入 {kinds.count('import_to_source')} 个 target "
+                   f"独有的项目")
+    if kinds.count("fast_forward_source"):
+        out.append(f"{kinds.count('fast_forward_source')} 个项目 source 落后，"
+                   f"直接快进（不产生合并快照）")
+    if kinds.count("fast_forward_target"):
+        out.append(f"{kinds.count('fast_forward_target')} 个项目 target 落后，"
+                   f"直接快进")
+    if kinds.count("merge_project"):
+        out.append(f"{kinds.count('merge_project')} 个项目两边都改过，将生成"
+                   f"合并快照（各带两个父）")
+    if kinds.count("field_conflict"):
+        out.append(f"其中 {kinds.count('field_conflict')} 个字段两边改得不一样，"
+                   f"需要逐字段裁决")
+    if kinds.count("deletion_conflict"):
+        out.append(f"{kinds.count('deletion_conflict')} 个删除动作需要裁决"
+                   f"（删除一律算冲突）")
+    if kinds.count("unrelated_project"):
+        out.append(f"{kinds.count('unrelated_project')} 个项目两边历史不相干，"
+                   f"需要裁决")
+    out.append(f"合计 {len(actions)} 个动作；执行前自动备份两个库")
+    return out
+
+
+def _describe_v2(a: dict) -> str:
+    d = a["detail"]
+    k = a["type"]
+    if k == "import_project":
+        return f"并入 {d['snapshots']} 条快照（{d['range']}）"
+    if k == "import_to_source":
+        return f"补入 source：{d['snapshots']} 条快照（{d['range']}）"
+    if k == "fast_forward_source":
+        return f"source 快进 {d['added']} 条到 target 当前位置"
+    if k == "fast_forward_target":
+        return f"target 快进 {d['added']} 条到 source 当前位置"
+    if k == "merge_project":
+        return (f"生成合并快照：base {d['base'][:8]}，"
+                f"从 source 带入 {d['new_from_source']} 条历史")
+    if k == "field_conflict":
+        return (f"{d['field']}：base={d['base']} / "
+                f"target={d['target']} / source={d['source']}")
+    return str(d.get("detail", d))
+
+
+def _render_review_v2(plan: dict) -> str:
+    auto = [a for a in plan["actions"] if a["auto"]]
+    need = [a for a in plan["actions"] if not a["auto"]]
+    lines = [
+        "# 合并计划（三方合并，请审阅）",
+        "",
+        f"- 生成时间：{plan['created_at']}",
+        f"- target（主库）：`{plan['target']['path']}`",
+        f"- source（被合并进来）：`{plan['source']['path']}`",
+        "",
+        "> **合并规则**：先按快照的父子关系判断——一边落后就快进；两边都改过就"
+        "生成**合并快照**（两个父：target 原 HEAD + source 原 HEAD），随后两个库"
+        "同步成一致。",
+        "> **历史不会丢**：source 独有的进展作为合并快照的第二父保留下来。",
+        "> **删除一律算冲突**，必须逐条裁决；执行前自动备份两个库。",
+        "",
+        "## 摘要",
+        "",
+    ]
+    lines += [f"- {s}" for s in plan["summary"]]
+
+    lines += ["", "## 自动执行（不需要裁决）", ""]
+    if auto:
+        lines += ["| 动作 | 类型 | 项目 | 说明 |", "|---|---|---|---|"]
+        for a in auto:
+            lines.append(f"| {a['id']} | {a['type']} | "
+                         f"{a['project']['title']} | {_describe_v2(a)} |")
+    else:
+        lines.append("（无）")
+
+    lines += ["", "## 需要你裁决", ""]
+    if not need:
+        lines.append("（无冲突，确认后即可执行）")
+    else:
+        other = [a for a in need if a["type"] != "field_conflict"]
+        field_conf = [a for a in need if a["type"] == "field_conflict"]
+        if other:
+            lines += ["| 动作 | 类型 | 项目 | 说明 | 裁决 |",
+                      "|---|---|---|---|---|"]
+            for a in other:
+                mark = ("未裁决" if a.get("approve") is None
+                        else ("同意" if a["approve"] else "跳过"))
+                lines.append(f"| {a['id']} | {a['type']} | "
+                             f"{a['project']['title']} | {_describe_v2(a)} "
+                             f"| {mark} |")
+            lines.append("")
+        if field_conf:
+            lines += ["### 字段冲突（逐字段裁决）", "",
+                      "| 动作 | 项目 | 字段 | base | target | source | 裁决 |",
+                      "|---|---|---|---|---|---|---|"]
+            for a in field_conf:
+                d = a["detail"]
+                res = a.get("resolution")
+                mark = "未裁决" if res is None else str(res)
+                lines.append(
+                    f"| {a['id']} | {a['project']['title']} | {d['field']} "
+                    f"| {d['base']} | {d['target']} | {d['source']} | {mark} |")
+
+    lines += ["", "## 怎么裁决", "",
+              "```bash",
+              "# 删除 / 不相干项目：同意或跳过",
+              "python -m db_merge approve <plan.json> --only A01",
+              "python -m db_merge approve <plan.json> --skip A02",
+              "",
+              "# 字段冲突：取 target / 取 source / 手工填第三值",
+              "python -m db_merge approve <plan.json> --take-target A05",
+              "python -m db_merge approve <plan.json> --take-source A06",
+              "python -m db_merge approve <plan.json> --set A07=135",
+              "```", "",
+              f"（动作指纹：`{plan['actions_fp']}`；两个库的状态指纹已记录，"
+              "生成计划后库有变动，apply 会拒绝执行。）", ""]
+    return "\n".join(lines)
 
 
 def apply_plan(plan: dict, target_db: "_db.Database",
