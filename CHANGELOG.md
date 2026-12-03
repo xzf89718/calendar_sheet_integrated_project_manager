@@ -2,6 +2,28 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.10.0**（2026-12-03，三方合并 S3：计划层）
+  - `merge_core` 新增 `build_plan_3way()`（`FORMAT=2`），用 S2 的判定内核产出
+    三方合并计划；旧的 `build_plan()`（`FORMAT=1` 覆盖式）原样保留，CLI/GUI
+    还没切过来——**本版零行为改动**
+  - 动作分两类：**自动**（`import_project` / `import_to_source` /
+    `fast_forward_source` / `fast_forward_target` / `merge_project`）与
+    **需裁决**（`deletion_conflict` / `field_conflict` / `unrelated_project`）
+  - `field_conflict` 带 `base / target / source` 三列值与 `resolution`
+    （`null` = 未裁决；`"target"` / `"source"` / 手填字面值），并用 `of` 指向
+    它所属的 `merge_project`
+  - `actions_fingerprint` 把 `resolution` 与 `approve` 一起排除：裁决结果不该
+    让计划失效，改动作内容才该
+  - md 重写：摘要 + **自动执行**表 + **需要你裁决**表 + 字段冲突三列表 +
+    三种裁决命令（`--take-target` / `--take-source` / `--set`）
+  - 修一个会丢数据的分类错误：删除后项目行已不在 `projects` 里，原判据用了
+    "两边都有这个项目"，导致"target 删过、source 还活着"掉进 `import_project`，
+    会把已删除的项目偷偷搬回 target。现在只看墓碑 + 另一侧是否还有
+  - 新增 9 个测试（`tests/test_merge_plan_v2.py`）：动作分类、同项目无动作、
+    两个方向的删除冲突、字段冲突三列值、合并动作带入的历史条数、
+    指纹忽略裁决、md 三列表、写盘读回
+  - mypy 全绿
+
 - **v5.9.0**（2026-12-03，三方合并 S2：判定内核）
   - 新增 `db_merge/judge_core.py`：**纯函数**，只读库不算钱，不碰 GUI/CLI
   - `classify()` 六种判定：`same` / `ff_to_source` / `ff_to_target` / `diverged` /
