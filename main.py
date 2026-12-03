@@ -472,8 +472,12 @@ class MainApp(tk.Tk):
         if not sel:
             return None
         if self.mode == "weekly":
-            return int(sel[0].split("-")[0])   # iid = "project_id-序号"
-        return int(self.tree.item(sel[0])["values"][0])
+            return sel[0].split("-")[0]        # iid = "project_id-序号"
+        # v5.2.0：列表首列显示的是 id 前 8 位，用 row_ids 取完整值
+        idx = self.tree.index(sel[0])
+        if 0 <= idx < len(self._row_ids):
+            return self._row_ids[idx]
+        return self.tree.item(sel[0])["values"][0]
 
     # ---------- 模式切换（v1.4.0 周报） ----------
     def _toggle_mode(self)-> None:
@@ -958,7 +962,7 @@ class MainApp(tk.Tk):
         filters: dict[str, Any] = {c: s for c, s in self.col_filters.items()
                                   if s is not None}
         if favorites and self.fav_ids is not None:
-            filters["id"] = {int(x) for x in (self.fav_ids or ())}
+            filters["id"] = {str(x) for x in (self.fav_ids or ())}
         kws = self.search_var.get().split()
         sf = []
         if kws:

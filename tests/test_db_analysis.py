@@ -111,7 +111,8 @@ def test_pie_closed_flag(pkg):
     run_ui(pkg, "new", "--set", "customer=在跟", "--note", "立项")
     run_ui(pkg, "new", "--set", "customer=已完", "--note", "立项")
     with _db(pkg) as c:
-        c.execute("UPDATE projects SET status='closed' WHERE id=2")
+        c.execute("UPDATE projects SET status='closed' WHERE id=?",
+                  (_pid(pkg, 2),))
     r = run_ana(pkg, "pie", "--field", "customer")
     assert "在跟" in r.stdout and "已完" not in r.stdout
     r = run_ana(pkg, "pie", "--field", "customer", "--closed")
@@ -135,7 +136,7 @@ def test_pie_window_last_and_range(pkg):
     run_ui(pkg, "new", "--set", "customer=旧", "--note", "立项")
     with _db(pkg) as c:
         c.execute("UPDATE snapshots SET snapshot_at='2026-08-01 10:00:00' "
-                  "WHERE project_id=2")
+                  "WHERE project_id=?", (_pid(pkg, 2),))
     r = run_ana(pkg, "pie", "--field", "customer", "--last", "1m")
     assert "共 1 个项目" in r.stdout and "新" in r.stdout
     r = run_ana(pkg, "pie", "--field", "customer",
@@ -344,6 +345,14 @@ def test_pie_multi_png_one_file_per_field(pkg):
 # v3.8.4 配置化：基准列/画法/色进 fields.json 的 timeline 段） ----------
 
 
+def _pid(pkg, n=1):
+    """按创建顺序取第 n 个项目 id（v5.2.0：主键是 uuid，测试不能再写死 1/2）。"""
+    with _db(pkg) as c:
+        rows = [r[0] for r in c.execute(
+            "SELECT id FROM projects ORDER BY rowid")]
+    return rows[n - 1]
+
+
 def _mk(pkg, customer, start, nxt=None, close=None):
     args = ["new", "--set", f"customer={customer}",
             "--set", f"start_date={start}", "--note", "立项"]
@@ -438,8 +447,9 @@ def test_timeline_line_partial_cell_dash_filled(pkg):
     # v3.13.1：「最近跟进」端点 = 最新快照日，回写钉死，
     # 否则预期随运行日漂移（日期敏感时间炸弹修复）
     with _db(pkg) as c:
-        c.execute("UPDATE snapshots SET snapshot_at=? WHERE project_id=1",
-                  ((base + timedelta(days=9)).isoformat() + " 12:00:00",))
+        c.execute("UPDATE snapshots SET snapshot_at=? WHERE project_id=?",
+                  ((base + timedelta(days=9)).isoformat() + " 12:00:00",
+                   _pid(pkg, 1)))
     r = run_ana(pkg, "timeline")
     assert r.returncode == 0, r.stderr
     text = list(pkg.glob("db_analysis/timeline/timeline_*.html"))[0] \
@@ -472,7 +482,7 @@ def test_timeline_seg_line_fills_weeks_from_start(pkg):
     # 否则预期随运行日漂移（日期敏感时间炸弹修复）
     with _db(pkg) as c:
         c.execute("UPDATE snapshots SET snapshot_at='2026-11-10 12:00:00' "
-                  "WHERE project_id=1")
+                  "WHERE project_id=?", (_pid(pkg, 1),))
     r = run_ana(pkg, "timeline")
     assert r.returncode == 0, r.stderr
     text = list(pkg.glob("db_analysis/timeline/timeline_*.html"))[0] \
@@ -504,7 +514,8 @@ def test_timeline_head_tail_marks_when_outside(pkg):
     窗口首月标签从 window_months 取，不再写死 26-05。"""
     _mk(pkg, "老单", _rel(-800), close=_rel(500))
     with _db(pkg) as c:
-        c.execute("UPDATE projects SET status='closed' WHERE id=1")
+        c.execute("UPDATE projects SET status='closed' WHERE id=?",
+                  (_pid(pkg, 1),))
     r = run_ana(pkg, "timeline")
     assert r.returncode == 0, r.stderr
     text = list(pkg.glob("db_analysis/timeline/timeline_*.html"))[0] \
@@ -662,8 +673,9 @@ def test_timeline_split_chapters_order_and_nav_links(pkg):
     _mk(pkg, "无排期", _rel(-60))
     _mk(pkg, "已成单", _rel(-200), close=_rel(-30))
     with _db(pkg) as c:
-        c.execute("UPDATE projects SET status='closed' "
-                  "WHERE id=(SELECT MAX(id) FROM projects)")
+        # v5.2.0：uuid 没有 MAX(id)，按创建顺序取最后一个（已是"已成单"）
+        c.execute("UPDATE projects SET status='closed' WHERE id=?",
+                  (_pid(pkg, 4),))
     r = run_ana(pkg, "timeline", "--split")
     assert r.returncode == 0, r.stderr
     text = list(pkg.glob("db_analysis/timeline/timeline_*.html"))[0] \
@@ -882,7 +894,8 @@ def test_chi2_where_and_closed(pkg):
                 "--where", "product=锅")
     assert r.returncode == 0 and "共 4 个项目" in r.stdout
     with _db(pkg) as c:
-        c.execute("UPDATE projects SET status='closed' WHERE id=7")
+        c.execute("UPDATE projects SET status='closed' WHERE id=?",
+                  (_pid(pkg, 7),))
     r = run_ana(pkg, "chi2", "--row", "city", "--col", "customer")
     assert "共 7 个项目" in r.stdout
     r = run_ana(pkg, "chi2", "--row", "city", "--col", "customer",

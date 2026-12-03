@@ -99,7 +99,14 @@ def test_split_bad_key(lib):
 
 def test_copy_selected_and_all(lib, tmp_path):
     dst = str(tmp_path / "dst.db")
-    r = _run("db_copy", lib, dst, "1", "2")
+    import sqlite3 as _s
+    conn = _s.connect(lib)
+    try:
+        pids = [r[0] for r in conn.execute(
+            "SELECT id FROM projects ORDER BY rowid")][:2]
+    finally:
+        conn.close()
+    r = _run("db_copy", lib, dst, *pids)
     assert r.returncode == 0
     assert "已复制 2 个项目" in r.stdout
     d = Database(dst)

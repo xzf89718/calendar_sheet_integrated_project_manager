@@ -226,9 +226,10 @@ def test_import_zero_value_not_overwritten_by_default(seeded, dbs,
                [["甲", "乙", "零值", "0", "0"]])
     created, _sk, _un, bad = import_file(dbs, str(p), fmt="csv")
     assert created == 1 and bad == []
+    # v5.2.0：uuid 无序，取"客户=乙"的那条（刚导入的项目）
     row = dbs.conn.execute(
-        "SELECT amount, qty FROM snapshots ORDER BY id DESC LIMIT 1"
-    ).fetchone()
+        "SELECT amount, qty FROM snapshots WHERE customer='乙' "
+        "ORDER BY rowid DESC LIMIT 1").fetchone()
     assert row["amount"] == 0
     assert row["qty"] == 0
 
