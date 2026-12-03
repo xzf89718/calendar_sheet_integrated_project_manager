@@ -55,13 +55,16 @@ def restore_project(db: "_db.Database",
             " VALUES (?, ?, ?, ?)",
             (new_id, rp["title"], rp["status"], rp["created_at"]))
         # 快照按新项目 id 重算内容哈希，维护 old_id -> new_id 映射
-        sid_map = {}
-        cols = ["id", "project_id", "snapshot_at", "changed_by",
+        sid_map: dict = {}
+        cols = ["id", "project_id", "snapshot_at", "parent_id", "changed_by",
                 "change_summary"] + _db.SNAPSHOT_FIELDS
         for s in snaps:
             fields = {f: s[f] for f in _db.SNAPSHOT_FIELDS}
             sid = _db.snapshot_fingerprint(new_id, s["snapshot_at"], fields)
-            vals = [sid, new_id, s["snapshot_at"], s["changed_by"],
+            # 父指针要跟着换：旧父 id 在新库里不存在，先查映射表；
+            # 查不到（父快照更早被 purge 掉）就落 NULL，不猜
+            vals = [sid, new_id, s["snapshot_at"],
+                    sid_map.get(s["parent_id"]), s["changed_by"],
                     s["change_summary"]] + [fields[f]
                                             for f in _db.SNAPSHOT_FIELDS]
             db.conn.execute(

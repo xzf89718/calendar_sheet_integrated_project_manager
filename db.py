@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
     id              TEXT PRIMARY KEY,               -- 内容寻址（见 snapshot_fingerprint）
     project_id      TEXT NOT NULL REFERENCES projects(id),
     snapshot_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    parent_id       TEXT,                           -- 上一条快照，首条为 NULL（v5.7.0）
 {cols},
     changed_by      TEXT,
     change_summary  TEXT
@@ -172,6 +173,8 @@ CREATE TABLE IF NOT EXISTS snapshots (
 
 CREATE INDEX IF NOT EXISTS idx_snap_project
     ON snapshots(project_id, snapshot_at);
+CREATE INDEX IF NOT EXISTS idx_snap_parent
+    ON snapshots(project_id, parent_id);
 """
 
 _DELETIONS_SQL = """
@@ -203,6 +206,7 @@ CREATE TABLE IF NOT EXISTS recycled_snapshots (
     id              TEXT PRIMARY KEY,
     project_id      TEXT NOT NULL,
     snapshot_at     TEXT NOT NULL,
+    parent_id       TEXT,
 {cols},
     changed_by      TEXT,
     change_summary  TEXT,
@@ -498,7 +502,8 @@ class Database:
             # 快照整行搬运（id 原样保留，恢复时按占用情况决定）。
             # 必须显式列清单：配置变更时两边表追加列的位置可能不一致
             # （回收表尾部多 recycled_at），位置 INSERT 会错位爆 NOT NULL
-            snap_cols = (["id", "project_id", "snapshot_at"] + SNAPSHOT_FIELDS
+            snap_cols = (["id", "project_id", "snapshot_at", "parent_id"]
+                         + SNAPSHOT_FIELDS
                          + ["changed_by", "change_summary"])
             self.conn.execute(
                 f"INSERT INTO recycled_snapshots"
@@ -781,9 +786,10 @@ class Database:
             raise ValueError(
                 "这条跟进与已有快照完全相同（内容与时间都一致），没有写入。"
                 "若确实是新进展，请改动字段或补一句跟进记录。")
-        cols = (["id", "project_id", "snapshot_at", "changed_by",
+        cols = (["id", "project_id", "snapshot_at", "parent_id", "changed_by",
                  "change_summary"] + SNAPSHOT_FIELDS)
-        vals = [sid, project_id, stamp, changed_by, summary] + snapped
+        vals = [sid, project_id, stamp, old["id"] if old else None,
+                changed_by, summary] + snapped
         self.conn.execute(
             f"INSERT INTO snapshots({','.join(cols)}) "
             f"VALUES ({','.join('?'*len(cols))})", vals)
@@ -827,6 +833,25 @@ class Database:
         return self.conn.execute(
             "SELECT * FROM snapshots WHERE project_id=? ORDER BY snapshot_at",
             (project_id,)).fetchall()
+
+    def get_snapshot(self, snapshot_id: str) -> "sqlite3.Row | None":
+        return self.conn.execute(
+            "SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
+
+    # 沿 parent_id 从这条快照回溯到首条（含自己，自己在前）。迁移前的老库
+    # parent_id 全是 NULL，此时只会返回自己这一条；自带环保护，坏数据不会死循环
+    def snapshot_ancestors(self, snapshot_id: str) -> list:
+        chain = []
+        seen = set()
+        cur = snapshot_id
+        while cur and cur not in seen:
+            seen.add(cur)
+            row = self.get_snapshot(cur)
+            if row is None:
+                break
+            chain.append(row)
+            cur = row["parent_id"]
+        return chain
 
     # ---------- 日历供给 ----------
     def calendar_entries(self, year: int, month: int) -> list[dict]:

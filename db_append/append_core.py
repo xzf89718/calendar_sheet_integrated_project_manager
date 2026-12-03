@@ -66,9 +66,10 @@ def copy_projects(db_src: Database, db_target: Database,
                     new_pid, s["snapshot_at"], fields)
                 db_target.conn.execute(
                     f"INSERT INTO snapshots(id, project_id, snapshot_at, "
-                    f"{','.join(cols)}, changed_by, change_summary) "
-                    f"VALUES (?, ?, ?, {','.join('?' * len(cols))}, ?, ?)",
-                    [sid, new_pid, s["snapshot_at"]]
+                    f"parent_id, {','.join(cols)}, changed_by, "
+                    f"change_summary) "
+                    f"VALUES (?, ?, ?, ?, {','.join('?' * len(cols))}, ?, ?)",
+                    [sid, new_pid, s["snapshot_at"], last_sid]
                     + [fields[c] for c in cols]
                     + [s["changed_by"], s["change_summary"]])
                 last_sid = sid

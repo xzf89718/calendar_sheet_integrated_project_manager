@@ -344,7 +344,7 @@ def _check_preconditions(plan: dict, target_db: "_db.Database",
 
 
 def _copy_snapshot(dst_db: "_db.Database", row: Any) -> None:
-    cols = ["id", "project_id", "snapshot_at", "changed_by",
+    cols = ["id", "project_id", "snapshot_at", "parent_id", "changed_by",
             "change_summary"] + _db.SNAPSHOT_FIELDS
     sql = (f"INSERT OR IGNORE INTO snapshots({','.join(cols)}) "
            f"VALUES ({','.join('?' * len(cols))})")
@@ -388,6 +388,15 @@ def apply_plan(plan: dict, target_db: "_db.Database",
                     "SELECT * FROM snapshots WHERE id=?", (sid,)).fetchone()
                 if row is not None:
                     _copy_snapshot(target_db, row)
+                    # 父快照可能只在 source 里（fork 出来的那条），原样复制会
+                    # 在 target 里指空。这种情况下挂到 target 当前状态上——
+                    # 语义也成立：这条就是接在 target 现有历史后面的
+                    if row["parent_id"] and \
+                            target_db.get_snapshot(row["parent_id"]) is None:
+                        cur = target_db.get_current(pid)
+                        target_db.conn.execute(
+                            "UPDATE snapshots SET parent_id=? WHERE id=?",
+                            (cur["id"] if cur else None, sid))
                     target_db.conn.execute(
                         "UPDATE projects SET current_id=? WHERE id=?",
                         (sid, pid))
