@@ -552,7 +552,7 @@ class Database:
             if c == "id":
                 # v2.7.0：收藏夹模式注入的项目 id 集合（沿用本接口传参，
                 # 不新增查询入口）。空集 = 全不显示。
-                vals = [int(v) for v in spec]
+                vals = [str(v) for v in spec]   # v5.2.0：项目 id 是 uuid
                 if not vals:
                     where.append("1=0")
                 else:

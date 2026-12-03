@@ -66,7 +66,7 @@ def split_by_key(db_src: Database, dest_dir: str, key_field: str,
     from config import CFG
     os.makedirs(dest_dir, exist_ok=True)
     field_label = CFG.labels.get(key_field, key_field)
-    groups: dict[str, list[int]] = {}
+    groups: dict[str, list[str]] = {}
     for pid, key in db_src.conn.execute(
             f"""SELECT p.id, cur.{key_field} FROM projects p
                 JOIN snapshots cur ON cur.id = p.current_id"""):

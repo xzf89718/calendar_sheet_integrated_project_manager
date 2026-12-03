@@ -95,7 +95,7 @@ class MainApp(tk.Tk):
         # 收藏夹模式（v2.7.0）：fav_ids=None 未开启；否则为当前收藏夹的
         # 项目 id 集合。纯视图筛选 —— 数据模型不知道它的存在，
         # 只是 _query_kwargs 给现有筛选接口多传一组 id。
-        self.fav_ids: set[int] | None = None
+        self.fav_ids: set[str] | None = None
         self.fav_coll: tuple | None = None   # (collection_id, name)
         # ---- 上半：通用日历（v3.2.0 仅表格模式不创建） ----
         self.cal: CalendarWidget | None = None
