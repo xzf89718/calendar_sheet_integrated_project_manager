@@ -11,9 +11,10 @@
     `calendar_gui.py`（星期表头）、`reader.py`（屏幕居中）、
     `db_append/append_gui.py`（目标库 / 源库列表 / 日志）——正下方就是
     对应的控件构建或 Label 文本
-  - 删除 73 处**失效的 `# noqa`**（源码 65 + `tests/` 8）：项目从没有
-    flake8 / ruff 配置，也没有 lint CI，这些抑制标注永远不会被读到
-  - 新增守门测试 `test_no_lint_suppressions_in_source`，防止 `# noqa` 长回来；
+  - 删除 78 处**失效的 `# noqa`**（源码 65 + `tests/` 8 + `scripts/` 5）：项目
+    从没有 flake8 / ruff 配置，也没有 lint CI，这些抑制标注永远不会被读到
+  - 新增守门测试 `test_no_lint_suppressions_in_source`（含 `tests/` 与
+    `scripts/`，比 docstring 那条更严），防止 `# noqa` 长回来；
     `# type: ignore` 不受影响（mypy 会读，`warn_unused_ignores` 会核对）
   - 其余 400+ 条注释逐条过完，全部保留：`config.py` 的 95 条是字段语义、
     `db.py` 的 `v1.5.5 起停用（保留代码仅供考古）` 一段是历史决策记录、
