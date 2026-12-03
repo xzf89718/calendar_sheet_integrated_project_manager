@@ -3,6 +3,7 @@
 # Output (all flat in dist/):
 #   sales_pm.exe  db_copy.exe  db_append.exe
 #   weekreport_clean.exe  db_assign.exe  db_split.exe
+#   config_human.exe (read-only config self-check: check / explain)
 #   fields.json (next to the exes, edit to take effect after restart)
 # Prereq: uv sync --group exe   (installs PyInstaller into .venv)
 # Usage: pwsh ./build_exe.ps1
@@ -41,12 +42,13 @@ try {
     Build-One 'weekreport_clean' 'weekreport_clean\clean_gui.py'
     Build-One 'db_assign'        'db_assign\assign_gui.py'
     Build-One 'db_split'         'db_split\split_gui.py'
+    Build-One 'config_human'     'config_human\__main__.py'
 
     Copy-Item 'fields.json' 'dist\fields.json' -Force
 
     Write-Host "`n=== Done ===" -ForegroundColor Green
     Get-ChildItem dist -File | ForEach-Object { Write-Host ("  " + $_.Name) }
-    Write-Host "`nCopy the whole dist folder anywhere. Six exes + fields.json in one dir."
+    Write-Host "`nCopy the whole dist folder anywhere. Seven exes + fields.json in one dir."
 }
 catch {
     Write-Host "`nBuild aborted: $_" -ForegroundColor Red
