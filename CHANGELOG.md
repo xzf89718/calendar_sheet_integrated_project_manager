@@ -2,6 +2,29 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.5.0**（2026-12-03，阶段二第 3 步：跨库合并 db_merge）
+  - 新增独立子模块 `db_merge/`（`merge_core` 纯逻辑 / `merge_gui` 界面 /
+    `__main__` 命令行 / README），形态与 `db_copy` 等一致
+  - **两阶段**：`plan` 只读比对两个库并产出 `<target>.merge_plan_<时间>.json`
+    + **同名 `.md`**（人和机器都能审批）；`apply` 校验后执行
+  - 合并规则（用户定）：**target 权威** —— source 最新快照若更新则先写入
+    target 一条，随后 target 的整段历史覆盖 source；**source 独有的历史会丢弃、
+    source 里的删除会撤销**，因此 CLI 每次运行与 GUI 界面都醒目标注
+    "forking 可以合并，但会丢失历史，谨慎使用"
+  - **删除一律视为冲突**：`deletion_conflict` 动作，`approve` 必须人工裁决
+    （`target_deleted` 批准=删掉 source 里该项目；`source_deleted` 批准=覆盖
+    即撤销删除、不批准=跳过）
+  - 安全：plan 不写库；apply 前校验动作指纹 + 两个库的状态指纹（生成计划后库
+    有变动即拒绝）、拒绝未审动作；执行前强制备份 target 与 source；两边
+    `fields` 数据定义段（name+type 集合）不一致直接拒绝
+  - 审批三种方式等价（都写同一份 JSON）：改 `approve` 字段 / `approve` 命令 /
+    GUI 勾选；默认全部未审
+  - 新增 7 个测试：plan 只读且产出 md、动作清单构成、删除列为冲突、
+    未审批拒绝执行、库变动拒绝执行、覆盖后 source 历史变化、fields 指纹
+  - setup.ps1 / setup.sh 的 shim 名单加入 db_merge；fields.json 的
+    `ui.db_merge` 字体/窗口配置
+  - 340 测试通过 / 2 skipped，mypy 全绿
+
 - **v5.4.0**（2026-12-03，阶段二第 3 步 S1：删除墓碑）
   - 新增 `deletions` 表（`project_id` 主键 + `deleted_at` / `deleted_by` /
     `reason`），与回收站开关无关、数据库初始化即建
