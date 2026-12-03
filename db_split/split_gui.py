@@ -19,6 +19,10 @@ import gui_fonts                 # noqa: E402                        # noqa: E40
 import db_split.split_core as core            # noqa: E402
 
 
+# 按列取值分库的图形界面主窗口：选源库与拆分列，预览各目标库名后执行。
+# 构造：SplitApp()——无参数，库路径与列在界面里选。
+# 成员分组：源库选择、拆分列与文件名配方、预览、执行。
+# 用法：python -m db_split gui 启动；拆分逻辑全在 split_core.py。
 class SplitApp(tk.Tk):
     def __init__(self):
         super().__init__()

@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-# 阅读 UI：项目详情 = 当前状态 + 快照时间线（日记/追溯）+ 任意两版对比。
-#
-# 对比差异用红色高亮。本模块只读数据库，不写。
-# 跟进历史列表只显示每次的改动摘要；最新一条跟进记录单独展示。
+# 职责：项目详情窗（ProjectReader）——当前状态 + 跟进时间线 + 任意两版快照的
+#   逐字段红色高亮对比。
+# 对外入口：ProjectReader、DiffWindow、ConfirmDialog。
+# 依赖：db（只读查询）、config.CFG（列与标签）。
+# 约束：只读，绝不写库；时间线只显示改动摘要，全文在对比窗里。
 
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -15,6 +16,11 @@ DIFF_IGNORE = {"id", "project_id", "snapshot_at", "changed_by",
                "change_summary"}  # 跟进记录纳入统一对比
 
 
+# 项目详情窗：上"当前状态"、中"跟进时间线"、下"两版对比"。
+# 构造：ProjectReader(master, db, project_id, on_changed=None)——db 是
+# Database 实例，on_changed 在窗内改过数据后回调主窗口刷新。
+# 成员分组：时间线渲染、对比窗打开（DiffWindow）、删除确认（ConfirmDialog）。
+# 用法：main.py 双击项目行时打开；只读，改数据走按钮回调出去的编辑器。
 class ProjectReader(tk.Toplevel):
     def __init__(self, master, db, project_id, on_changed=None):
         super().__init__(master)

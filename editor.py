@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
-# 编辑 UI：新建项目 / 保存一次跟进。
-#
-# 保存 = 生成一条完整快照（db.add_snapshot 或 db.create_project）。
-# 本模块只负责收集字段，不认识日历和历史展示。
+# 职责：新建项目 / 添加跟进的表单（SnapshotEditor），按 fields.json 的字段定义
+#   渲染输入控件并收集值。
+# 对外入口：SnapshotEditor。
+# 依赖：config.CFG（字段定义与默认值）、db 的校验函数（写库前统一校验）。
+# 约束：只负责收集与校验提示，写库动作由调用方执行；滚轮绑定有历史 BUG
+#   （_text_wheel / _no_wheel / _combo_no_wheel 三件套），改前先看注释。
 
 import re
 import tkinter as tk

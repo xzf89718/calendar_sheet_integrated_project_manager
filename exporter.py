@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-# 导出 Excel（单一格式）。
-#
-# 列序与《调制器模板.xlsx》完全一致（fields.json 的 fields 顺序），
-# 无标题列。只导出传入的行（即界面上筛选/排序后的结果）。
-# 空值输出空白单元格。
+# 职责：导出——列表结果导出 xlsx / csv，周报模板导出，周报两表导出。
+# 对外入口：export_excel、export_csv、export_with_template、export_weekly、
+#   export_weekly_csv。
+# 依赖：openpyxl、config.CFG（列序、标签、默认值）。
+# 约束：导出列序与 fields.json 的 fields 顺序一致；CSV 一律 utf-8-sig + 纯 LF；
+#   空串 / 零值 / None 的落格口径要与 db._db_value 对齐（禁 truthiness 判断）。
 
 from openpyxl import Workbook
 

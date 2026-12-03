@@ -1,38 +1,10 @@
 # -*- coding: utf-8 -*-
-# GUI 字体方案应用器（v3.15.1）：每个程序独立的 ui.<程序名> 配置。
-#
-# 设计原则：各程序 UI 完全独立配置——主窗口用 ui 段下原有的
-# window/font/columns 等键（main.py 的 _setup_fonts 消费，不动）；
-# 本模块供各工具包 GUI 读各自独立的 ui.<程序名> 段，互不影响：
-#
-# ui.db_append.font    多库追加器
-# ui.db_assign.font    批量赋值器
-# ui.db_copy.font      项目库复制器
-# ui.db_recycled.font  回收站
-# ui.db_split.font     按键分拆器
-# ui.weekreport_clean.font  周报清洗器
-#
-# 每个程序段下两个子段，全部可缺省：
-#
-# font 子段（缺省 12 / 13 / 38 / normal）：
-# default        正文字号 pt
-# heading_size   表格表头字号 pt
-# tree_rowheight 表格行高 px
-# weight         正文字粗 normal / bold（bold 更适合大屏远观）
-#
-# window 子段（缺省 = 代码传入的默认值，各工具不同）：
-# width / height        初始窗口尺寸 px
-# min_width / min_height 最小窗口尺寸 px（仅需要的程序）
-#
-# 用法：tk.Tk()（或 Tk 子类 super().__init__()）之后、创建业务控件
-# 之前调用 apply(root, "db_copy")（第二个参数 = ui 段键名）配字体，
-# apply_window(root, "db_copy", 1520, 780) 配窗口。均幂等。
-#
-# 配置整体缺省 = 用缺省值，JSON 无需预先加段；段不存在或键缺失都不报错。
-# 值非法（非正整数）自动回落缺省值，不抛异常。
-#
-# 用法：tk.Tk()（或 Tk 子类 super().__init__()）之后、创建业务控件
-# 之前调用 apply(root, "db_copy")（第二个参数 = ui 段键名）。幂等。
+# 职责：把 fields.json 的 ui.<程序名>.font / ui.<程序名>.window 应用到各工具包的
+#   独立 Tk 界面（字体族、字号、窗口尺寸与位置）。
+# 对外入口：apply()、apply_window()。
+# 依赖：config.CFG 的 ui 段、tkinter。
+# 约束：缺省值必须能让窗口完整显示（不裁切）；同一份配置对 main.py 与各子包
+#   共用，改默认值要同时回归 test_gui_layout。
 
 from tkinter import font as _tkfont
 from tkinter import ttk as _ttk

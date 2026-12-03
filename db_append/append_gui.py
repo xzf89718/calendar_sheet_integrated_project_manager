@@ -18,6 +18,10 @@ from db import Database                       # noqa: E402
 import db_append.append_core as core          # noqa: E402
 
 
+# 多库追加的图形界面主窗口：选目标库 + 一串源库，整库追加并按源库逐库回滚。
+# 构造：AppendApp()——无参数，库路径全在界面里选。
+# 成员分组：文件选择、预览、执行与结果列表。
+# 用法：python -m db_append gui 启动；逻辑全在 append_core.py。
 class AppendApp(tk.Tk):
     def __init__(self):
         super().__init__()

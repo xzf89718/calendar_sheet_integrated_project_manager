@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
-# 入口：项目管理主窗口 = 项目列表 + 嵌入的通用日历。
-#
-# 三层各自独立：
-# db.py           数据库层
-# calendar_gui.py 通用日历（可被日程排布软件复用）
-# editor/reader   编辑与阅读 UI
+# 职责：GUI 主入口 MainApp——日历 + 按钮行 + 项目列表三块，聚合 / 日历 / 表格
+#   三种视图模式、周报模式、收藏夹，以及搜索、筛选、模板、备份等弹窗。
+# 对外入口：MainApp、main()（argparse：--view / --check-config /
+#   --show-icon / --no-show-icon）。
+# 依赖：db、config、calendar_gui、editor、reader、importer、exporter、
+#   notifier、gui_fonts、show_icon。
+# 约束：只做界面编排与调用，数据逻辑一律走 db.py；布局被 test_gui_layout 钉死
+#   （分页行先 pack(side="bottom")、横幅用 before= 钉位），动前先看测试。
 
 import os
 import sys
@@ -32,6 +34,13 @@ else:
 VIEWS = ("aggregate", "calendar", "table")
 
 
+# 主窗口：三块布局（日历 / 按钮行 / 项目列表），聚合、日历、表格三种视图模式
+# 共享同一份查询结果；周报模式改显追加记录。
+# 构造：MainApp(db_path=None, view=None)——db_path 缺省锚定 fields.json 同目录，
+# view 决定启动视图（由 --view 传入）。
+# 成员分组：界面搭建（_build_*）、数据刷新（_reload / _refresh_*）、日期值守
+# （_date_watch_loop / _notify_now）、各弹窗入口（搜索 / 筛选 / 模板 / 收藏夹）。
+# 用法：main() 里实例化后 mainloop()；退出即进程结束，没有恢复流程。
 class MainApp(tk.Tk):
     def __init__(self, db_path=None, view=None):
         super().__init__()

@@ -292,6 +292,11 @@ class SidePanel(tk.LabelFrame):
         return [int(i) for i in self.tree.selection()]
 
 
+# 双库单项目复制的图形界面主窗口：A 库选项目 → 复制进 B 库（带全部历史）。
+# 构造：CopierApp()——无参数，两个库路径在界面里选。
+# 成员分组：库选择、筛选（FilterPopup / RangePopup）、项目列表（SidePanel）、
+#   执行与结果提示。
+# 用法：python -m db_copy gui 启动；复制语义全在 copy_core.py。
 class CopierApp(tk.Tk):
     def __init__(self):
         super().__init__()

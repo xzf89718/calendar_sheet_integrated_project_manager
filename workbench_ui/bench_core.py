@@ -1,13 +1,10 @@
 # -*- coding: utf-8 -*-
-# workbench_ui 纯逻辑：主窗口全部 GUI 功能的 CLI 内核（v3.3.0）。
-#
-# 纪律：
-# * 不 import tkinter —— 本文件与 GUI 完全解耦；
-# * 运行时取 config.CFG / db 模块量（冻结绑定坑：不 from 绑定）；
-# * 库路径锚定 fields.json 同目录，与 main.py 同一规则（无 --db）；
-# * 校验与 GUI 完全同源（db.validate_* / db.check_date_bounds，
-# v3.3.0 从 editor.py 下沉，两处共用一份）。
-# 业务错误一律 raise BenchError(message)，由 __main__.py 统一打印 + 退出码 1。
+# 职责：workbench_ui 的纯逻辑层——把主窗口全部 GUI 能力做成 CLI 内核（列表、
+#   查看、新建、跟进、导入导出、周报、备份、收藏夹）。
+# 对外入口：BenchError 与各 cmd_* 函数（由 __main__.py 分派）。
+# 依赖：运行时取 config.CFG / db 模块属性（不用 from 绑定，避免冻结量）。
+# 约束：不 import tkinter；库路径锚定 fields.json 同目录（不出 --db）；
+#   业务错误统一 BenchError。
 
 import csv
 import os

@@ -1,15 +1,11 @@
 # -*- coding: utf-8 -*-
-# SQLite 数据库层：只负责存取，不认识任何 GUI。
-#
-# 对外暴露 :class:`Database`。数据结构：
-#
-# - ``projects``：项目主表，只管"当前指针"和开关状态；
-# - ``snapshots``：快照表，一次跟进 = 一条完整快照，只增不改。
-#
-# 一切表结构与字段列由 fields.json 驱动（锚定同目录，不提供路径
-# 参数）；配置新增字段经 :meth:`Database._reconcile_columns` 自动
-# 补列。写库统一走 :func:`_db_value` 规范化，禁止 truthiness 判断
-# （v3.13.0 数据语义红线：空值、零值、缺失值三种语义永不相混）。
+# 职责：SQLite 数据层。建表与按配置补列、项目与快照 CRUD、列表查询引擎、
+#   收藏夹、回收站搬运、日历 / 周报取数，以及 GUI 与 CLI 共用的字段校验。
+# 对外入口：Database、normalize_date、validate_field_input、
+#   validate_snapshot_fields、check_date_bounds、diff_summary。
+# 依赖：config.CFG（import 时冻结 SNAPSHOT_FIELDS / _SCHEMA）、sqlite3。
+# 约束：不认识 GUI，不 import tkinter；空串 / 零值 / None 三种语义永不相混，
+#   写库走 _db_value、比较走 _cmp_value；测试靠 conftest._patch_cfg 替换冻结量。
 
 import re
 import sqlite3

@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
-# 配置加载：fields.json 定义表格内容，启动时读取，运行期不变。
-#
-# 改配置的流程：关闭软件 -> 编辑 fields.json -> 启动软件。
-# 程序启动时会自动核对数据库表结构，缺的列自动补上。
+# 职责：加载并校验根目录 fields.json，import 时实例化全局 CFG；字段、列、
+#   状态、日历类别、界面尺寸全由它驱动，"改配置不改代码"。
+# 对外入口：CFG（names / labels / display_cols / date_fields / field_defaults /
+#   choice_fields / status_options 等派生视图）、Config、validate_config_data。
+# 依赖：仅标准库 + BASE_DIR 下的 fields.json；不 import tkinter。
+# 约束：运行期只读一次，改配置必须重启；配置损坏时 import 抛 ValueError，
+#   由 main.py / workbench_ui 捕获后打印清单退出（不建库、不弹窗、无 traceback）。
 
 import json
 import os
@@ -214,6 +217,12 @@ def validate_config_data(data):
     return errs
 
 
+# fields.json 的内存视图：解析 JSON、剔除 `_` 开头的注释键、派生程序要用的
+# 只读集合（names / labels / display_cols / date_fields / field_defaults /
+# choice_fields / status_options / cal_labels / ui 段等）。
+# 构造：Config(path=None)，默认读 BASE_DIR/fields.json；解析或校验失败直接抛
+# ValueError（由入口打印清单退出，不建库、不弹窗）。
+# 用法：模块级只实例化一次（config.CFG），其余模块 import 时取用；运行期不变。
 class Config:
     def __init__(self, path=None):
         with open(path or _CFG_PATH, encoding="utf-8") as f:

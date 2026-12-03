@@ -1,21 +1,10 @@
 # -*- coding: utf-8 -*-
-# 品牌图标展示（v3.7.1）：GUI 闪屏 + 终端 ASCII 字符画，双通道。
-#
-# show_icon.gui_splash(ms)    GUI 闪屏：屏幕中央 512px 无边框，
-# 透明底（Windows 透明色键控），ms 毫秒自毁
-# show_icon.tty_icon()        终端图标：加载 scripts/ 下薄脚本
-# （ps1 走 [Console] 颜色 / sh 走 ANSI）；
-# 失败静默放弃，无 ANSI 兜底（用户定，
-# 经典控制台兜不住且多占代码）
-#
-# 终端字符画定稿（2026-11-09 用户定）：只用 #$& 三个符号 + 空格，
-# Ubuntu/Debian version 横幅的 ASCII logo 风格——绿区 #、蓝区 &、
-# 红区 $、白色细节以白色 # 呈现。纯 ASCII 字符 + 16 色，不挑终端
-# 编码与字体（半块字符 U+2580/U+2584 在 GBK 控制台退化成 ?，已
-# 弃用；truecolor/256 探测降级链随之整体移除）。
-#
-# PNG 解码只支持本项目图标实际用到的子集：8-bit、color type 6
-# (RGBA) 或 2 (RGB)、非隔行——文件不符时报错，不猜测。
+# 职责：品牌图标双通道展示——终端 ASCII 字符画 + GUI 闪屏；附带把 PNG 重采样
+#   成 show_icon.ps1 / show_icon.sh 两个薄脚本（产物不入逻辑）。
+# 对外入口：tty_icon()、gui_splash()、icon_path()、render_ascii()。
+# 依赖：标准库 zlib（自带 PNG 解码），不依赖 Pillow。
+# 约束：CLI 先播字符画再执行命令，GUI 为 3 秒闪屏；两个 .sh/.ps1 是生成产物，
+#   换图标必须重跑本模块再生。
 
 import os
 import struct

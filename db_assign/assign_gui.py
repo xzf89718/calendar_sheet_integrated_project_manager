@@ -24,6 +24,10 @@ import gui_fonts                 # noqa: E402                        # noqa: E40
 import db_assign.assign_core as core          # noqa: E402
 
 
+# 全库赋值命令行的图形版本：左选目标列，右填新值，先预览再执行。
+# 构造：AssignApp()——无参数，库路径在界面里选。
+# 成员分组：列选择、值输入、预览表、执行按钮。
+# 用法：python -m db_assign gui 启动；写入逻辑全在 assign_core.py。
 class AssignApp(tk.Tk):
     def __init__(self):
         super().__init__()

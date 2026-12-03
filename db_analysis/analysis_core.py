@@ -1,14 +1,10 @@
 # -*- coding: utf-8 -*-
-# db_analysis 内核：只读分析共享层（v3.5.0）。
-#
-# 铁律：绝不写库——本模块只发 SELECT。算法插件（algo_*.py）在此层
-# 之上组合出各子命令的 cmd_* 函数（仿 workbench_ui 的 cmd_ 内核风格：
-# 参数已解析好，业务错误抛 AnalysisError，由 CLI 端转退出码 1）。
-#
-# 日期区间语义（2026-11-07 用户定）：给定区间时，每个项目取窗口内
-# "当时最新"的一条快照来统计（按 snapshot_at 取最大）；不给区间时
-# 用当前行（projects.current_id），与列表默认口径一致。
-
+# 职责：db_analysis 的只读内核——按日期口径选快照、解析 --where、聚合计数，
+#   供 algo_pie / algo_timeline / algo_chi2 复用。
+# 对外入口：AnalysisError、collect_rows、collect_pairs、aggregate、parse_where。
+# 依赖：db（只读查询）、config.CFG。
+# 约束：只发 SELECT，绝不写库；字段参数一律用 fields.json 的英文 name；
+#   业务错误统一抛 AnalysisError（CLI 打印 stderr、退出码 1、不打 traceback）。
 
 from config import CFG
 from db import normalize_date

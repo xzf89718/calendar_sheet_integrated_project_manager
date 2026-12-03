@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
-# Windows 通知推送（当天事项）。
-#
-# 可选依赖（Windows）：
-# uv sync                 # 装 pyproject.toml 里的 windows-toasts
-# # （Win10/11 原生通知，Python>=3.9）
-# win10toast 是备选后端，需自行安装，不在 pyproject.toml 里。
-# 未安装时 notify() 静默返回 False，不影响其他功能。
+# 职责：当天事项的 Windows 通知推送，探测 windows-toasts / win10toast 两个后端。
+# 对外入口：available()、notify()、build_today_message()。
+# 依赖：可选第三方 windows-toasts（Python>=3.9 且 Windows 才装）。
+# 约束：非 Windows 或后端缺失时静默返回 False，不影响任何其它功能；
+#   workbench_ui notify 按设计只打印终端、不弹系统通知。
 
 import platform
 

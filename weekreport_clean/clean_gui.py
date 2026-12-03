@@ -20,6 +20,10 @@ import gui_fonts                 # noqa: E402                             # noqa
 import weekreport_clean.clean_core as core         # noqa: E402
 
 
+# 周报清洗的图形界面主窗口：选原始周报 xlsx → 预览命中行 → 导出去污结果。
+# 构造：CleanApp()——无参数，文件在界面里选。
+# 成员分组：文件选择、预览表格、导出。
+# 用法：python -m weekreport_clean gui 启动；匹配逻辑全在 clean_core.py。
 class CleanApp(tk.Tk):
     def __init__(self):
         super().__init__()

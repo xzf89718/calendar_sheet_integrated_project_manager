@@ -1,12 +1,9 @@
 # -*- coding: utf-8 -*-
-# 通用日历组件（Tkinter）。
-#
-# 不认识任何业务：只管显示"日期 + 文本条目"，通过回调与外界通信。
-# get_entries(year, month) -> [dict(date,text,kind,payload...)]
-# on_entry_click(payload)  点击条目
-# on_day_click(date_str)   点击空白日期
-#
-# 项目管理、日程排布两个软件各自提供 get_entries 即可共用本组件。
+# 职责：通用月历控件，只负责画"日期格子 + 文本条目"和点击回调，不认识任何业务。
+# 对外入口：CalendarWidget（吃 get_entries / on_entry_click 回调）、JumpDialog
+#   （跳转到指定年月的小弹窗）。
+# 依赖：仅 tkinter / calendar / datetime。
+# 约束：不 import config / db——业务语义由调用方（main.py）注入。
 
 import calendar
 import tkinter as tk
@@ -23,6 +20,11 @@ KIND_COLORS = {          # kind -> 颜色，调用方可覆盖
 WEEK = ["一", "二", "三", "四", "五", "六", "日"]
 
 
+# 通用月历控件：按月份画 7 列日期格，每格塞若干条"文本 + 类别色"的条目。
+# 构造：CalendarWidget(master, get_entries, on_entry_click, ...)——条目由
+#   get_entries(year, month) 供给，点击回调把 payload 交回调用方。
+# 对外方法：set_month / refresh 一类，全部围绕"换月重画"。
+# 用法：main.py 的日历视图与周报模式各挂一个实例，业务语义全在回调里。
 class CalendarWidget(tk.Frame):
     def __init__(self, master, get_entries,
                  on_entry_click=None, on_day_click=None,

@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
-# Excel/CSV 导入：把旧项目批量导入为 项目 + 初始快照。
-#
-# 规则：
-# 表头与《调制器模板.xlsx》一致（中文字段名），也兼容常见别名；
-# 每一行 = 一个项目，项目名自动生成（厂家-客户-产品）；
-# 空单元格一律存数据库空值（界面显示空白）；
-# 日期统一转成 YYYY-MM-DD，空的或无法识别的留空（日历自动跳过）。
+# 职责：xlsx / csv 导入——把一行记录还原成"项目 + 一条起始快照"。
+# 对外入口：import_file。
+# 依赖：openpyxl、config.CFG（列序与别名）、db 的校验与写库接口。
+# 约束：单元格转换口径与 exporter 对称（空串不写库、日期统一 YYYY-MM-DD）；
+#   列序与《导入模板.xlsx》保持一致。
 
 import csv
 from datetime import datetime
