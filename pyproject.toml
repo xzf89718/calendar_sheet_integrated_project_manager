@@ -5,19 +5,16 @@ description = "日历表格聚合项目跟进工作台：Tkinter 桌面端 + 单
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Ken", email = "zifeng.xu@foxmail.com" }]
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 dependencies = [
     "openpyxl>=3.1",
     "scipy>=1.10",
-    # windows-toasts 1.1+ 要求 Python>=3.9；3.8 上按设计静默不装，
-    # notifier 探测不到库就不发通知，不影响其它功能。
-    "windows-toasts>=1.1; sys_platform == 'win32' and python_version >= '3.9'",
+    "windows-toasts>=1.1; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
-# 可选：db_analysis pie --png 出图。matplotlib 3.8+ 要求 Python>=3.9，
-# 3.8 上装不上这个 extra，饼图退化为计数表（与未安装时行为一致）。
-plot = ["matplotlib>=3.8; python_version >= '3.9'"]
+# 可选：db_analysis pie --png 出图；不装时退化为只出计数表。
+plot = ["matplotlib>=3.8"]
 
 [dependency-groups]
 dev = ["pytest>=8.0"]

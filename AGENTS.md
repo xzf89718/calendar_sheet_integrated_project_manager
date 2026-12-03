@@ -15,7 +15,7 @@
 | 5 | 源码 UTF-8 + 首行 `# -*- coding: utf-8 -*-`；注释、提交信息、README 用中文；`.ps1` 与 `tests/pytest.ini` 必须纯 ASCII | 自动：`uv run python -m pytest tests/ -q`（test_config 覆盖 ini 编码）；人工：diff 里 `.ps1` 无中文 |
 | 6 | **注释分三层**（v5.0.0 起，不再写函数 docstring）：① 文件级——每个 `.py` 顶部一段 `#` 注释写清职责 / 对外入口 / 依赖 / 约束；② class 级——class 上方 `#` 注释写用途 / 构造 / 方法分组概览 / 典型用法；③ 函数级——**不写 docstring**，只在有坑、有用户决策、有历史 BUG 时写行内 `#`。`scripts/` 与 `tests/` 例外：保留 docstring（人与机器的接口、用例意图） | 人工：改动过的文件三层齐备；`git diff` 里函数体内不出现新的 `"""` |
 | 7 | 测试只读写临时目录，**绝不**读写源码目录的 `fields.json` 或真实 `.db` | 自动：`tests/conftest.py` 构造最小配置；人工：测试后 `git status` 无新 `.db` |
-| 8 | 目标 Python 3.8+：不用 3.9+ 语法（`list[str]` 运行时求值、`match`、`X \| Y` 类型） | 人工：新增代码里无上述语法 |
+| 8 | 目标 Python **3.9+**（v5.0.0 起）：可以直接用 `list[str]` / `X \| None` 类型注解；不用 3.10+ 才有的语法（`match`、`X \| Y` 裸联合值） | 人工：新增代码里不出现 3.10+ 语法 |
 | 9 | 面向用户的错误：中文、进 stderr、退出码 1、不打 traceback | 自动：`tests/test_submodule_cli.py` 等断言 stderr 与退出码 |
 | 10 | 不要写复述代码的注释；注释只记设计约束、历史 BUG、版本决策 | 人工：code review 时逐条判定 |
 | 11 | **只读写仓库目录内的文件**：不碰仓库外的路径（`C:\Users\…`、桌面、下载、系统临时目录）。临时文件 / 日志 / 草稿一律放仓库根 `.tmp/`（已 gitignore，完工即删） | 人工：命令里出现的读写路径全部在仓库根之下；`git status` 无 `.tmp/` 内容 |
@@ -77,7 +77,7 @@
 
 ## ⑤ 环境与部署
 
-- **解释器**：Python 3.8~3.14；`.python-version` 钉 3.14（3.15 装不上依赖）。
+- **解释器**：Python 3.9~3.14；`.python-version` 钉 3.14（3.15 装不上依赖）。
 - **装依赖**：`uv sync` → 仓库根 `.venv`。非默认组按需：`uv sync --group exe`
   （PyInstaller）、`uv sync --extra plot`（matplotlib）。
 - **启动 / 校验**：`uv run python main.py`；`uv run python main.py --check-config`

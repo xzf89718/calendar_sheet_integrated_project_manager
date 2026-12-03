@@ -22,8 +22,8 @@ SQLite 数据库 .db 文件**里——复制即备份，任何 SQLite 工具可�
 
 ## 一、安装与启动
 
-需要 Python 3.8+（python.org 官方版，自带 tkinter）。
-实测 3.8 ~ 3.14 stable 可顺利安装运行；**3.15 目前装不上依赖，**
+需要 Python 3.9+（python.org 官方版，自带 tkinter）。
+实测 3.9 ~ 3.14 stable 可顺利安装运行；**3.15 目前装不上依赖，**
 **暂不建议使用**（仓库里的 `.python-version` 已钉在 3.14）。
 
 包管理与环境管理统一用 [uv](https://docs.astral.sh/uv/)（v4.0.0 起，
@@ -47,7 +47,7 @@ uv run python -m db_analysis pie --field city
 数据文件首次启动自动创建，与程序同目录。
 
 排障：装依赖报 `Failed building wheel for winrt-runtime` = Python 太新
-（如 3.15）没有预编译 wheel，改用 3.8~3.14（`.python-version` 或
+（如 3.15）没有预编译 wheel，改用 3.9~3.14（`.python-version` 或
 `uv python pin 3.14` 可指定解释器）；Windows 通知库装不上时功能静默
 失效，不影响其它功能。`pyproject.toml` 里默认配了清华 PyPI 镜像
 （国内直连 pypi.org 慢一个数量级），海外使用可以把那三行
@@ -66,7 +66,7 @@ uv run python -m db_analysis pie --field city
 请帮我部署 pm_workbench（日历表格聚合项目跟进工作台）：
 1. 从仓库获取源码（Gitee: https://gitee.com/xu-zifeng/cal-sheet-combine-management-framework
    或 GitHub: https://github.com/xzf89718/calendar_sheet_integrated_project_manager.git）；
-2. 按仓库 README.md 的「安装与启动」一节安装依赖并启动（需要 Python 3.8~3.14）；
+2. 按仓库 README.md 的「安装与启动」一节安装依赖并启动（需要 Python 3.9~3.14）；
 3. 启动失败时阅读报错并修复，可参考 README 的排障段落与 FIELDS-CONFIG.md；
 4. 部署完成后告诉我：如何启动、数据文件在哪、如何备份。
 ```
