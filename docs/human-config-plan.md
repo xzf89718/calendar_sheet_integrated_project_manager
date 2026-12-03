@@ -122,7 +122,7 @@ python -m config_human explain city          # 某个键/字段是干什么的�
 
 | 步 | 内容 | 验收 |
 |---|---|---|
-| S1 | `config_human/` 子包 + `parse_core`（位置扫描 + 语法错中文翻译）+ 测试 | 现有 `fields.json` / `example/*.json` 的键路径行号全部指对；6 类语法错的中文提示有快照 |
+| S1 ✅ | `config_human/parse_core.py`：位置扫描 + 语法错中文翻译（v5.14.0 已完成） | `fields.json` / `example/*.json` 的键路径行号全部指对（取该行看是否含该键）；6 类语法错 + 中文标点都有中文提示；17 个用例 |
 | S2 | `lint_core`：复用 `validate_config_data` 的规则，报错带行号 + 片段 + 建议 | 4 类典型错误的快照测试（重复字段 / type 非法 / 日期类别绑错 / 缺段） |
 | S3 | `check [--path]` + `explain` CLI + 库列兼容性预检，`FIELDS-CONFIG.md` 顶部加这两条命令 | 手工实测；CLI README 更新（AGENTS ①-4） |
 | S4 | `config.py` 换用新内核（等价替换） | 全量测试 + `--check-config` 行为不变；mypy 全绿 |
