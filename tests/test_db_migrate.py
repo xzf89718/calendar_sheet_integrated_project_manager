@@ -149,3 +149,78 @@ def test_migration_failure_rolls_back(pkg, monkeypatch):
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+# ---------- 版本账本守门 + golden 库升级 ----------
+
+FIXTURES = PROJECT_ROOT / "tests" / "fixtures"
+DOC = PROJECT_ROOT / "docs" / "tasks" / "task_db_migrations.md"
+
+
+def test_migration_ladder_is_consistent():
+    """版本号 = 步骤序号，连续无跳号；每步都有说明与 docstring。"""
+    versions = [v for v, _d, _f in db_migrate.MIGRATIONS]
+    assert versions == list(range(1, len(versions) + 1))
+    assert db_migrate.CURRENT_VERSION == len(db_migrate.MIGRATIONS)
+    for v, desc, fn in db_migrate.MIGRATIONS:
+        assert desc, f"v{v} 缺说明"
+        assert fn.__doc__, f"v{v} 的步骤函数缺 docstring"
+
+
+def test_doc_ledger_matches_code():
+    """docs/tasks/task_db_migrations.md 的版本表格与代码双向对账。"""
+    import re
+    text = DOC.read_text(encoding="utf-8")
+    listed = [int(m) for m in re.findall(r"^\|\s*(\d+)\s*\|", text, re.M)]
+    assert sorted(listed) == [v for v, _d, _f in db_migrate.MIGRATIONS]
+
+
+def test_upgrade_from_golden_v1_fixture(tmp_path):
+    """从 tests/fixtures/db_v1.db 升级：版本到 CURRENT、数据一条不丢。"""
+    import shutil
+    src = FIXTURES / "db_v1.db"
+    assert src.exists(), "缺 tests/fixtures/db_v1.db"
+    dst = tmp_path / "golden.db"
+    shutil.copy2(src, dst)
+
+    conn = sqlite3.connect(str(dst))
+    before = (conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0],
+              conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0],
+              conn.execute("SELECT COUNT(*) FROM recycled_projects").fetchone()[0])
+    conn.close()
+
+    d = db_mod.Database(str(dst))
+    try:
+        assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
+            db_migrate.CURRENT_VERSION
+        after = (d.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0],
+                 d.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0],
+                 d.conn.execute("SELECT COUNT(*) FROM recycled_projects").fetchone()[0])
+        assert after == before                      # 行数一致
+        rows = d.list_projects(include_closed=True)
+        assert len(rows) == before[0]
+        for r in rows:                              # 每行都能读出完整快照
+            assert d.get_current(r["id"]) is not None
+        assert len(d.list_collections()) >= 1       # 收藏夹索引还在
+    finally:
+        d.close()
+
+
+def test_user_version_lost_but_structure_is_current(tmp_path):
+    """.dump 恢复的库会丢 user_version：结构已是 uuid 就直接盖章，不跑迁移。"""
+    import shutil
+    dst = tmp_path / "dumped.db"
+    shutil.copy2(FIXTURES / "db_v1.db", dst)
+    conn = sqlite3.connect(str(dst))
+    conn.execute("PRAGMA user_version=0")           # 模拟 dump 后丢版本
+    conn.commit()
+    conn.close()
+
+    d = db_mod.Database(str(dst))
+    try:
+        assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
+            db_migrate.CURRENT_VERSION
+        assert len(d.list_projects(include_closed=True)) == 2
+    finally:
+        d.close()
+    assert not list(tmp_path.glob("dumped.db.backup_*.db"))   # 没跑迁移、没备份

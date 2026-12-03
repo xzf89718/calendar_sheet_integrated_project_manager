@@ -1,5 +1,6 @@
 *.cmd
 *.db
+!tests/fixtures/*.db
 *.pyc
 __pycache__
 .venv/
