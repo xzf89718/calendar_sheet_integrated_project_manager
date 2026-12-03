@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-# 职责：跨库合并的图形界面——选 target/source -> 生成计划 -> 逐条勾选审批 -> 执行。
+# 职责：跨库合并的图形界面（v5.12.0 三方合并）——选 target/source -> 生成计划 ->
+#   逐条裁决（删除冲突同意/跳过，字段冲突取 target/取 source/手填）-> 执行。
 # 对外入口：run_gui()。
 # 依赖：db（Database）、db_merge.merge_core、gui_fonts。
-# 约束：红字规则必须始终可见；未勾选"我已理解"不许执行；执行前有二次确认。
+# 约束：红字规则必须始终可见；未勾"我已理解"不许执行；冲突没裁决完不许执行；
+#   执行前有二次确认。
 
 import os
-import sys
+from tkinter import filedialog, messagebox, simpledialog, ttk
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
 import db as _db
@@ -17,12 +18,12 @@ from db_merge import merge_core as core
 
 
 class MergeApp(tk.Tk):
-    # 合并窗口：左选库、下计划表、底部规则与执行按钮
+    # 合并窗口：左选库、中计划表、底部规则与执行按钮
     def __init__(self, default_target: str | None = None) -> None:
         super().__init__()
         gui_fonts.apply(self, "db_merge")
-        self.title("跨库合并 v5.4.0")
-        gui_fonts.apply_window(self, "db_merge", 1180, 720)
+        self.title("跨库合并（三方合并）v5.12.0")
+        gui_fonts.apply_window(self, "db_merge", 1240, 760)
         self.plan: dict | None = None
         self.plan_path: str | None = None
         self.target_var = tk.StringVar(value=default_target or "")
@@ -33,14 +34,14 @@ class MergeApp(tk.Tk):
     def _build(self) -> None:
         top = tk.Frame(self, padx=8, pady=6)
         top.pack(fill="x")
-        tk.Label(top, text="target（权威）：").pack(side="left")
+        tk.Label(top, text="target（主库）：").pack(side="left")
         tk.Entry(top, textvariable=self.target_var, width=52).pack(
             side="left", fill="x", expand=True)
         tk.Button(top, text="选择…", command=self._pick_target).pack(
             side="left", padx=4)
         row2 = tk.Frame(self, padx=8)
         row2.pack(fill="x", pady=(0, 6))
-        tk.Label(row2, text="source（将被覆盖）：").pack(side="left")
+        tk.Label(row2, text="source（被合并进来）：").pack(side="left")
         tk.Entry(row2, textvariable=self.source_var, width=52).pack(
             side="left", fill="x", expand=True)
         tk.Button(row2, text="选择…", command=self._pick_source).pack(
@@ -50,61 +51,68 @@ class MergeApp(tk.Tk):
         bar.pack(fill="x")
         tk.Button(bar, text="生成合并计划", bg="#1565c0", fg="white",
                   command=self._make_plan).pack(side="left")
-        tk.Button(bar, text="全部同意", command=self._approve_all).pack(
-            side="left", padx=6)
-        tk.Button(bar, text="全部跳过", command=self._skip_all).pack(
-            side="left")
         tk.Button(bar, text="同意选中", command=self._approve_selected).pack(
-            side="left", padx=6)
+            side="left", padx=(10, 2))
         tk.Button(bar, text="跳过选中", command=self._skip_selected).pack(
             side="left")
+        tk.Button(bar, text="取 target", command=self._take_target).pack(
+            side="left", padx=(10, 2))
+        tk.Button(bar, text="取 source", command=self._take_source).pack(
+            side="left")
+        tk.Button(bar, text="手填…", command=self._set_value).pack(
+            side="left", padx=(2, 10))
+        tk.Button(bar, text="同意全部删除冲突",
+                  command=self._approve_all_other).pack(side="left")
 
         mid = tk.Frame(self, padx=8, pady=6)
         mid.pack(fill="both", expand=True)
-        cols = ("id", "type", "project", "detail", "approve")
+        cols = ("id", "type", "project", "detail", "state")
         self.tree = ttk.Treeview(mid, columns=cols, show="headings",
                                  selectmode="extended", height=16)
-        for c, h, w in (("id", "动作", 60), ("type", "类型", 150),
-                        ("project", "项目", 220), ("detail", "说明", 460),
-                        ("approve", "审批", 80)):
+        for c, h, w in (("id", "动作", 60), ("type", "类型", 170),
+                        ("project", "项目", 200), ("detail", "说明", 520),
+                        ("state", "裁决", 150)):
             self.tree.heading(c, text=h)
             self.tree.column(c, width=w, anchor="w")
         ysb = ttk.Scrollbar(mid, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=ysb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         ysb.pack(side="right", fill="y")
+        self.tree.tag_configure("conflict", foreground="#b71c1c")
+        self.tree.tag_configure("auto", foreground="#555555")
 
         warn = tk.Label(
             self, justify="left", anchor="w", fg="#b71c1c", bg="#fdecea",
-            padx=8, pady=6, wraplength=1120,
-            text=("合并规则：target 为权威方——source 的最新快照若更新，会先写入 "
-                  "target 一条；随后 target 的整段历史覆盖 source。"
-                  "source 独有的历史会被丢弃，source 里的删除也会被撤销。\n"
-                  "forking 可以合并，但会丢失历史，谨慎使用。"
-                  "执行前会自动备份两边（.backup_日期_时间.db）。"))
+            padx=8, pady=6, wraplength=1180,
+            text=("合并规则：先按快照的父子关系判断——一边落后就快进；两边都改过就生成"
+                  "合并快照（两个父：target 原 HEAD + source 原 HEAD），"
+                  "随后两个库同步成一致。\n"
+                  "历史不会丢：source 独有的进展作为合并快照的第二父保留下来。"
+                  "删除一律算冲突，必须逐条裁决；"
+                  "执行前自动备份两个库（.backup_日期_时间.db）。"))
         warn.pack(fill="x", padx=8)
 
         bottom = tk.Frame(self, padx=8, pady=8)
         bottom.pack(fill="x")
         tk.Checkbutton(
             bottom, variable=self.ack_var,
-            text="我已理解：执行会覆盖 source 并丢弃其独有历史"
+            text="我已理解：执行会生成合并快照，并把两个库同步成一致"
         ).pack(side="left")
-        tk.Button(bottom, text="执行合并（覆盖 source）", bg="#b71c1c",
+        tk.Button(bottom, text="执行合并", bg="#b71c1c",
                   fg="white", command=self._apply).pack(side="right")
         self.status = tk.Label(bottom, text="尚未生成计划", anchor="w")
         self.status.pack(side="left", padx=12)
 
     def _pick_target(self) -> None:
         path = filedialog.askopenfilename(
-            title="选择 target 库（权威方）",
+            title="选择 target 库（主库）",
             filetypes=[("SQLite 库", "*.db"), ("全部", "*.*")])
         if path:
             self.target_var.set(path)
 
     def _pick_source(self) -> None:
         path = filedialog.askopenfilename(
-            title="选择 source 库（将被覆盖）",
+            title="选择 source 库（被合并进来）",
             filetypes=[("SQLite 库", "*.db"), ("全部", "*.*")])
         if path:
             self.source_var.set(path)
@@ -115,7 +123,8 @@ class MergeApp(tk.Tk):
         return _db.Database(path)
 
     def _make_plan(self) -> None:
-        t_path, s_path = self.target_var.get().strip(), self.source_var.get().strip()
+        t_path = self.target_var.get().strip()
+        s_path = self.source_var.get().strip()
         if not t_path or not s_path:
             messagebox.showwarning("缺少库文件", "请先选择 target 与 source 库")
             return
@@ -125,75 +134,136 @@ class MergeApp(tk.Tk):
         try:
             t_db, s_db = self._open(t_path), self._open(s_path)
             try:
-                self.plan = core.build_plan(t_db, s_db, target_path=t_path,
-                                            source_path=s_path)
+                self.plan = core.build_plan_3way(
+                    t_db, s_db, target_path=t_path, source_path=s_path)
             finally:
                 t_db.close()
                 s_db.close()
         except (core.MergeError, db_migrate.MigrationError) as e:
             messagebox.showerror("生成计划失败", str(e), parent=self)
             return
-        out = core.plan_path_for(t_path)
-        self.plan_path, md_path = core.write_plan(self.plan, out)
+        self.plan_path, md_path = core.write_plan(
+            self.plan, core.plan_path_for(t_path))
+        self.ack_var.set(False)
         self._fill_tree()
+        left = core.unresolved_actions(self.plan)
         self.status.config(
             text=f"计划已生成：{os.path.basename(self.plan_path)}"
-                 f"（说明文件：{os.path.basename(md_path)}）")
-        self.ack_var.set(False)
+                 f"（说明：{os.path.basename(md_path)}）；"
+                 f"待裁决 {len(left)} 条")
 
     def _fill_tree(self) -> None:
         self.tree.delete(*self.tree.get_children())
         if not self.plan:
             return
         for a in self.plan["actions"]:
-            d = a["detail"]
-            if a["type"] == "import_project":
-                desc = f"并入 {d['snapshots']} 条快照（{d['range']}）"
-            elif a["type"] == "append_latest_snapshot":
-                desc = f"追加 source 最新快照（{d['snapshot_at']}）"
-            elif a["type"] == "overwrite_source_history":
-                desc = f"覆盖 source：丢弃 {d['will_drop']} 条（{d['drop_range']}）"
-            elif a["type"] == "import_to_source":
-                desc = f"补入 source：{d['snapshots']} 条快照"
-            elif a["type"] == "deletion_conflict":
-                desc = d["detail"]
-            else:
-                desc = str(d)
-            self.tree.insert("", "end", iid=a["id"],
-                             values=(a["id"], a["type"],
-                                     a["project"]["title"], desc,
-                                     self._mark(a["approve"])))
+            self.tree.insert(
+                "", "end", iid=a["id"],
+                values=(a["id"], a["type"], a["project"]["title"],
+                        core._describe_v2(a), self._state_text(a)),
+                tags=("auto" if a["auto"] else "conflict",))
 
     @staticmethod
-    def _mark(approve: Any) -> str:
-        if approve is None:
-            return "未审"
-        return "同意" if approve else "跳过"
+    def _state_text(a: dict) -> str:
+        if a["auto"]:
+            return "自动执行"
+        if a["type"] == "field_conflict":
+            res = a.get("resolution")
+            if res is None:
+                return "未裁决"
+            if res == "target":
+                return "取 target"
+            if res == "source":
+                return "取 source"
+            return f"手填 {res}"
+        if a.get("approve") is None:
+            return "未裁决"
+        return "同意" if a["approve"] else "跳过"
+
+    def _save(self) -> None:
+        if self.plan and self.plan_path:
+            core.save_plan(self.plan, self.plan_path)
+        self._fill_tree()
+        left = core.unresolved_actions(self.plan or {"actions": []})
+        self.status.config(text=f"待裁决 {len(left)} 条")
+
+    def _selected(self) -> list:
+        return list(self.tree.selection())
 
     def _set_approve(self, ids: Any, value: bool) -> None:
         if not self.plan:
             return
-        for a in self.plan["actions"]:
-            if a["id"] in ids:
-                a["approve"] = value
-        if self.plan_path:
-            core.save_plan(self.plan, self.plan_path)
-        self._fill_tree()
-
-    def _all_ids(self) -> list:
-        return [a["id"] for a in (self.plan or {}).get("actions", [])]
-
-    def _approve_all(self) -> None:
-        self._set_approve(self._all_ids(), True)
-
-    def _skip_all(self) -> None:
-        self._set_approve(self._all_ids(), False)
+        by_id = {a["id"]: a for a in self.plan["actions"]}
+        for aid in ids:
+            a = by_id.get(aid)
+            if a is None or a["auto"] or a["type"] == "field_conflict":
+                continue
+            a["approve"] = value
+        self._save()
 
     def _approve_selected(self) -> None:
-        self._set_approve(set(self.tree.selection()), True)
+        self._set_approve(self._selected(), True)
 
     def _skip_selected(self) -> None:
-        self._set_approve(set(self.tree.selection()), False)
+        self._set_approve(self._selected(), False)
+
+    def _approve_all_other(self) -> None:
+        if not self.plan:
+            return
+        try:
+            core.approve_plan_3way(self.plan, all_ok=True)
+        except core.MergeError as e:
+            messagebox.showerror("裁决失败", str(e), parent=self)
+            return
+        self._save()
+
+    def _resolve_fields(self, ids: list, resolution: Any) -> None:
+        if not self.plan:
+            return
+        by_id = {a["id"]: a for a in self.plan["actions"]}
+        picked = [i for i in ids
+                  if i in by_id and by_id[i]["type"] == "field_conflict"]
+        if not picked:
+            messagebox.showinfo(
+                "没有字段冲突",
+                "请选中「字段冲突」类型的行（表格里类型列写着 field_conflict）")
+            return
+        for aid in picked:
+            by_id[aid]["resolution"] = resolution
+        self._save()
+
+    def _take_target(self) -> None:
+        self._resolve_fields(self._selected(), "target")
+
+    def _take_source(self) -> None:
+        self._resolve_fields(self._selected(), "source")
+
+    def _set_value(self) -> None:
+        if not self.plan:
+            return
+        ids = self._selected()
+        by_id = {a["id"]: a for a in self.plan["actions"]}
+        picked = [i for i in ids
+                  if i in by_id and by_id[i]["type"] == "field_conflict"]
+        if len(picked) != 1:
+            messagebox.showinfo("请只选一行",
+                                "手填值一次只能处理一个字段冲突")
+            return
+        field = by_id[picked[0]]["detail"]["field"]
+        raw = simpledialog.askstring(
+            "手工填值", f"字段 {field} 的新值：", parent=self)
+        if raw is None:
+            return
+        value = raw.strip()
+        if value == "":
+            messagebox.showwarning("值不能为空", "手填值不能为空", parent=self)
+            return
+        try:
+            core.approve_plan_3way(self.plan, sets=[f"{picked[0]}={value}"])
+        except core.MergeError as e:
+            messagebox.showerror("取值不合法", str(e), parent=self)
+            return
+        self._save()
 
     def _apply(self) -> None:
         if not self.plan or not self.plan_path:
@@ -201,24 +271,24 @@ class MergeApp(tk.Tk):
             return
         if not self.ack_var.get():
             messagebox.showwarning(
-                "请先确认", "请勾选「我已理解：执行会覆盖 source 并丢弃其独有历史」")
+                "请先确认",
+                "请勾选「我已理解：执行会生成合并快照，并把两个库同步成一致」")
             return
-        pending = [a["id"] for a in self.plan["actions"]
-                   if a["approve"] is None]
-        if pending:
+        left = core.unresolved_actions(self.plan)
+        if left:
             messagebox.showwarning(
-                "还有未审动作", f"这些动作还没审批：{'、'.join(pending)}")
+                "还有冲突未裁决", f"这些动作还没裁决：{'、'.join(left)}")
             return
         if not messagebox.askyesno(
                 "确认执行",
-                f"将按计划覆盖 source：\n{self.plan['source']['path']}\n\n"
-                f"并先备份两边。继续？"):
+                f"将按计划合并，并把 source 同步成 target：\n"
+                f"{self.plan['source']['path']}\n\n并先备份两个库。继续？"):
             return
         t_db = s_db = None
         try:
             t_db = self._open(self.plan["target"]["path"])
             s_db = self._open(self.plan["source"]["path"])
-            result = core.apply_plan(self.plan, t_db, s_db)
+            result = core.apply_plan_3way(self.plan, t_db, s_db)
         except (core.MergeError, db_migrate.MigrationError) as e:
             messagebox.showerror("合并失败", str(e), parent=self)
             return
