@@ -896,6 +896,101 @@ def apply_plan_3way(plan: dict, target_db: "_db.Database",
     }
 
 
+# ---------------- FORMAT_V2 的裁决层（v5.12.0） ----------------
+
+# 合并快照里的字段取值三种合法形态："target" / "source" / 字面值
+RESOLUTIONS = ("target", "source")
+
+
+def _split(ids: "list | None") -> list:
+    out: list = []
+    for item in ids or []:
+        out.extend(x for x in str(item).split(",") if x)
+    return out
+
+
+# 把 ids 里不属于该类型的动作挑出来报错，其余原样返回
+def _touch(plan: dict, ids: list, tag: str) -> list:
+    by_id = {a["id"]: a for a in plan["actions"]}
+    unknown = [i for i in ids if i not in by_id]
+    if unknown:
+        raise MergeError(f"动作 id 不存在：{'、'.join(sorted(unknown))}")
+    wrong = [i for i in ids
+             if by_id[i]["auto"] or by_id[i]["type"] != tag]
+    if wrong:
+        raise MergeError(f"这些动作不能用该参数处理：{'、'.join(wrong)}"
+                         f"（{tag} 只对应 {tag} 类型的动作）")
+    return ids
+
+
+# 写裁决结果：自动动作不接受裁决；字段冲突只能取 target / 取 source / 手填
+def approve_plan_3way(plan: dict, all_ok: bool = False,
+                      only: "list | None" = None,
+                      skip: "list | None" = None,
+                      take_target: "list | None" = None,
+                      take_source: "list | None" = None,
+                      sets: "list | None" = None) -> dict:
+    if plan.get("format") != FORMAT_V2:
+        raise MergeError(f"计划文件不是三方合并格式：{plan.get('format')}")
+    only_l, skip_l = _split(only), _split(skip)
+    tt_l, ts_l = _split(take_target), _split(take_source)
+    set_l = list(sets or [])
+    others = only_l + skip_l + tt_l + ts_l + set_l
+    if all_ok and others:
+        raise MergeError("--all 不能与其它裁决参数同时使用")
+
+    by_id = {a["id"]: a for a in plan["actions"]}
+    for aid in only_l + skip_l:
+        act = by_id.get(aid)
+        if act is None:
+            raise MergeError(f"动作 id 不存在：{aid}")
+        if act["auto"]:
+            raise MergeError(f"{aid} 是自动动作，不需要裁决")
+        if act["type"] == "field_conflict":
+            raise MergeError(f"{aid} 是字段冲突，请用 --take-target / "
+                             f"--take-source / --set 裁决")
+
+    _touch(plan, tt_l, "field_conflict")
+    _touch(plan, ts_l, "field_conflict")
+    parsed_sets = []
+    for item in set_l:
+        if "=" not in str(item):
+            raise MergeError(f"--set 的写法是 <动作id>=<值>：{item}")
+        aid, _, raw = str(item).partition("=")
+        parsed_sets.append((aid, raw))
+    _touch(plan, [a for a, _v in parsed_sets], "field_conflict")
+
+    for act in plan["actions"]:
+        if act["auto"]:
+            continue
+        if all_ok:
+            if act["type"] != "field_conflict":
+                act["approve"] = True
+            continue
+        if act["id"] in only_l:
+            act["approve"] = True
+        elif act["id"] in skip_l:
+            act["approve"] = False
+
+    for aid in tt_l:
+        by_id[aid]["resolution"] = "target"
+    for aid in ts_l:
+        by_id[aid]["resolution"] = "source"
+    for aid, raw in parsed_sets:
+        field = by_id[aid]["detail"]["field"]
+        value, err = _db.validate_field_input(field, raw)
+        if err:
+            raise MergeError(f"字段 {field} 的取值不合法：{err}")
+        by_id[aid]["resolution"] = value
+    return plan
+
+
+# 还没裁决的动作（字段冲突看 resolution，其余看 approve）
+def unresolved_actions(plan: dict) -> list:
+    return [a["id"] for a in plan["actions"]
+            if not a["auto"] and not _decided(a)]
+
+
 def apply_plan(plan: dict, target_db: "_db.Database",
                source_db: "_db.Database") -> dict:
     _check_preconditions(plan, target_db, source_db)
