@@ -1,0 +1,263 @@
+# -*- coding: utf-8 -*-
+"""三方合并的执行层（v5.11.0）：快进 / 合并快照 / 回写同步 / 删除裁决。
+
+强性质（方案 §10.1）在这里逐条断言：两边快照集合相同、current 相同、墓碑一致、
+合并快照两个父都走得通。
+"""
+import os
+import shutil
+
+import pytest
+
+import db as db_mod
+from db_merge import judge_core as judge
+from db_merge import merge_core as core
+
+
+def _fork(tmp_path):
+    """A 库建项目 -> 复制成 B -> 返回 (A, B, pid)。"""
+    a = db_mod.Database(str(tmp_path / "A.db"))
+    pid = a.create_project(customer="甲", product="A型", amount=100)
+    a.close()
+    shutil.copy2(tmp_path / "A.db", tmp_path / "B.db")
+    a = db_mod.Database(str(tmp_path / "A.db"))
+    b = db_mod.Database(str(tmp_path / "B.db"))
+    return a, b, pid
+
+
+def _plan(a, b, tmp_path):
+    return core.build_plan_3way(a, b, str(tmp_path / "A.db"),
+                                str(tmp_path / "B.db"))
+
+
+def _decide_all(plan, **over):
+    """默认：字段冲突取 target、删除冲突同意；可按键覆盖。"""
+    for act in plan["actions"]:
+        if act["auto"]:
+            continue
+        if act["type"] == "field_conflict":
+            act["resolution"] = over.get(act["id"], "target")
+        else:
+            act["approve"] = over.get(act["id"], True)
+    return plan
+
+
+def _assert_same(a, b, pid):
+    """方案 §10.1 的强性质：两边该项目的快照集合与 current 完全一致。"""
+    sa, sb = a.get_snapshots(pid), b.get_snapshots(pid)
+    assert [x["id"] for x in sa] == [x["id"] for x in sb]
+    assert a.get_current(pid)["id"] == b.get_current(pid)["id"]
+    for row in sa:
+        assert a.parents_of(row["id"]) == b.parents_of(row["id"])
+
+
+def test_fast_forward_source(cfg, tmp_path):
+    """target 领先：source 快进，**不产生合并快照**。"""
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120)
+        n_before = len(b.get_snapshots(pid))
+        core.apply_plan_3way(_decide_all(_plan(a, b, tmp_path)), a, b)
+        assert len(b.get_snapshots(pid)) == n_before + 1
+        _assert_same(a, b, pid)
+    finally:
+        a.close()
+        b.close()
+
+
+def test_fast_forward_target(cfg, tmp_path):
+    a, b, pid = _fork(tmp_path)
+    try:
+        b.add_snapshot(pid, product="B型")
+        core.apply_plan_3way(_decide_all(_plan(a, b, tmp_path)), a, b)
+        _assert_same(a, b, pid)
+    finally:
+        a.close()
+        b.close()
+
+
+def test_merge_creates_two_parent_snapshot(cfg, tmp_path):
+    """分叉：生成合并快照，第一父 = target 原 HEAD，第二父 = source 原 HEAD。"""
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120, note="target 改金额")
+        b.add_snapshot(pid, product="C型", note="source 改产品")
+        head_t = a.get_current(pid)["id"]
+        head_s = b.get_current(pid)["id"]
+        plan = _decide_all(_plan(a, b, tmp_path))
+        result = core.apply_plan_3way(plan, a, b)
+
+        merge = a.get_current(pid)
+        assert a.parents_of(merge["id"]) == [head_t, head_s]
+        assert merge["changed_by"] == "合并"
+        assert "合并" in merge["change_summary"]
+        # 字段各自取自己改的那边
+        assert merge["amount"] == 120.0
+        assert merge["product"] == "C型"
+        _assert_same(a, b, pid)
+        # 第二父那条线还在，能走回 source 原来的历史
+        assert head_s in [r["id"] for r in
+                          a.snapshot_ancestors(head_s)]
+        assert len(result["done"]) >= 1
+    finally:
+        a.close()
+        b.close()
+
+
+def test_field_conflict_take_source(cfg, tmp_path):
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120)
+        b.add_snapshot(pid, amount=150)
+        plan = _plan(a, b, tmp_path)
+        conf = [x for x in plan["actions"] if x["type"] == "field_conflict"][0]
+        _decide_all(plan, **{conf["id"]: "source"})
+        core.apply_plan_3way(plan, a, b)
+        assert a.get_current(pid)["amount"] == 150.0
+        _assert_same(a, b, pid)
+    finally:
+        a.close()
+        b.close()
+
+
+def test_field_conflict_manual_value_is_coerced(cfg, tmp_path):
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120)
+        b.add_snapshot(pid, amount=150)
+        plan = _plan(a, b, tmp_path)
+        conf = [x for x in plan["actions"] if x["type"] == "field_conflict"][0]
+        _decide_all(plan, **{conf["id"]: "135"})
+        core.apply_plan_3way(plan, a, b)
+        assert a.get_current(pid)["amount"] == 135.0     # 字符串按 float 落库
+        _assert_same(a, b, pid)
+    finally:
+        a.close()
+        b.close()
+
+
+def test_manual_value_rejected_when_invalid(cfg, tmp_path):
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120)
+        b.add_snapshot(pid, amount=150)
+        plan = _plan(a, b, tmp_path)
+        conf = [x for x in plan["actions"] if x["type"] == "field_conflict"][0]
+        _decide_all(plan, **{conf["id"]: "不是数字"})
+        with pytest.raises(core.MergeError):
+            core.apply_plan_3way(plan, a, b)
+    finally:
+        a.close()
+        b.close()
+
+
+def test_unresolved_conflict_blocks_apply(cfg, tmp_path):
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120)
+        b.add_snapshot(pid, amount=150)
+        with pytest.raises(core.MergeError):
+            core.apply_plan_3way(_plan(a, b, tmp_path), a, b)
+    finally:
+        a.close()
+        b.close()
+
+
+def test_tampered_plan_is_rejected(cfg, tmp_path):
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120)
+        b.add_snapshot(pid, amount=150)
+        plan = _decide_all(_plan(a, b, tmp_path))
+        plan["actions"][0]["detail"]["base"] = "改一下"
+        with pytest.raises(core.MergeError):
+            core.apply_plan_3way(plan, a, b)
+    finally:
+        a.close()
+        b.close()
+
+
+def test_changed_db_is_rejected(cfg, tmp_path):
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120)
+        b.add_snapshot(pid, amount=150)
+        plan = _decide_all(_plan(a, b, tmp_path))
+        a.add_snapshot(pid, note="计划生成后又改了一条")
+        with pytest.raises(core.MergeError):
+            core.apply_plan_3way(plan, a, b)
+    finally:
+        a.close()
+        b.close()
+
+
+def test_deletion_conflict_approve_deletes_in_source(cfg_rec, tmp_path):
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.delete_project(pid)
+        plan = _decide_all(_plan(a, b, tmp_path))
+        core.apply_plan_3way(plan, a, b)
+        assert b.get_project(pid) is None
+        assert pid in {d[0] for d in b.list_deletions()}
+    finally:
+        a.close()
+        b.close()
+
+
+def test_deletion_conflict_skip_changes_nothing(cfg_rec, tmp_path):
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.delete_project(pid)
+        plan = _plan(a, b, tmp_path)
+        for act in plan["actions"]:
+            act["approve"] = False           # 明确不同意
+        result = core.apply_plan_3way(plan, a, b)
+        assert b.get_project(pid) is not None
+        assert result["skipped"]
+    finally:
+        a.close()
+        b.close()
+
+
+def test_source_deleted_approve_revives(cfg_rec, tmp_path):
+    a, b, pid = _fork(tmp_path)
+    try:
+        b.delete_project(pid)
+        plan = _decide_all(_plan(a, b, tmp_path))
+        core.apply_plan_3way(plan, a, b)
+        assert b.get_project(pid) is not None
+        assert pid not in {d[0] for d in b.list_deletions()}
+        _assert_same(a, b, pid)
+    finally:
+        a.close()
+        b.close()
+
+
+def test_import_both_directions(cfg, tmp_path):
+    a, b, pid = _fork(tmp_path)
+    try:
+        only_s = b.create_project(customer="只在 B")
+        only_t = a.create_project(customer="只在 A")
+        plan = _decide_all(_plan(a, b, tmp_path))
+        core.apply_plan_3way(plan, a, b)
+        assert a.get_project(only_s) is not None
+        assert b.get_project(only_t) is not None
+        _assert_same(a, b, only_s)
+        _assert_same(a, b, only_t)
+        _assert_same(a, b, pid)
+    finally:
+        a.close()
+        b.close()
+
+
+def test_backups_are_created(cfg, tmp_path):
+    a, b, pid = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120)
+        result = core.apply_plan_3way(_decide_all(_plan(a, b, tmp_path)), a, b)
+        assert result["backup_target"] and result["backup_source"]
+        for bak in (result["backup_target"], result["backup_source"]):
+            assert os.path.exists(bak)          # 备份真的落盘了
+    finally:
+        a.close()
+        b.close()

@@ -303,7 +303,7 @@ S1 ── S4 ── S5 ──┘         parent2 = S5（第二父）
 | S1 | `snapshot_parents(snapshot_id, parent_id, seq)` 表 + 迁移 v4（把现有 `parent_id` 抄成 seq=0）+ `db` 增"取全部父"的读接口 + 版本账本加行 | 三个 golden 库升上来后等值可查；`snapshot_ancestors()` 行为不变；`mypy` 绿 |
 | S2 ✅ | `db_merge/judge_core.py`：`effective_values` / `ancestors` / `common_ancestor` / `classify` / `three_way` / `judge_project`（v5.9.0 已完成） | 覆盖 6 类关系（含两边缺项目）+ 4 类字段决策 + "部分快照 NULL" + "0 是合法值"；10 个用例 |
 | S3 ✅ | `build_plan_3way`（`FORMAT=2`）：新动作类型、冲突带 base/target/source 三列值、md 重写（v5.10.0 已完成；旧的 `build_plan` 保留，CLI/GUI 未切） | 计划产出可读的 md，冲突项一眼能看出三边差异；9 个用例 |
-| S4 | `apply` 改造：自动执行 + 冲突审批 + **回写同步**（§10 的 ③），指纹与备份沿用（合并快照要参与 `state_fingerprint`） | §10.1 的五条强性质全部成立；同一个计划重复执行必须被拒（指纹）；执行前必有备份 |
+| S4 ✅ | `apply_plan_3way`：自动执行 + 冲突审批 + **回写同步**（§10 的 ③），指纹与备份沿用（v5.11.0 已完成；旧 `apply_plan` 保留，CLI/GUI 未切） | §10.1 的五条强性质全部成立（14 个用例逐条断言）；同一个计划重复执行被拒；执行前必有备份 |
 | S5 | CLI/GUI：冲突标红、自动动作只读、`--only` 只作用于冲突；逐字段裁决三件套（`--take-target` / `--take-source` / `--set`），GUI 每行下拉 + 输入框 | 手工跑通"快进 / 干净合并 / 字段冲突（含手工填第三值）/ 删除冲突"四个场景 |
 | S6 | 文档：`db_merge/README.md`、CLI 帮助、红字规则、CHANGELOG；`reader.py` 时间线给合并快照标「合并」 | 红字规则改写："合并会产生一条合并快照，随后两边同步成一致；历史不会丢" |
 

@@ -2,6 +2,32 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.11.0**（2026-12-03，三方合并 S4：执行层）
+  - `merge_core` 新增 `apply_plan_3way()` + `_check_plan_3way()`：S3 产出的
+    计划现在能真正执行。旧的 `apply_plan()`（覆盖式）保留，CLI/GUI 还没切
+  - 前置校验：格式、动作指纹、两个库的状态指纹，以及**所有冲突已裁决**
+    （字段冲突看 `resolution`，其余看 `approve`）；手填值先过
+    `db.validate_field_input`，非法值在动库之前就拒
+  - 五类动作怎么执行：
+    - `import_project` / `import_to_source`：搬项目行 + 整段快照
+    - `fast_forward_source` / `fast_forward_target`：搬快照并把 current 前移，
+      **不产生合并快照**
+    - `merge_project`：先把 source 的新历史搬进 target（第二父要查得到），
+      按 base/target/source 三方结果 + 人工裁决算字段值，写一条**两个父**的
+      合并快照（`changed_by="合并"`，摘要自动写"取 target N 个字段 / 取 source
+      M / 人工裁决 K"），再把 target 的历史回写同步到 source
+    - `deletion_conflict`：同意 = 按方向执行（删掉 source 里那份 / 用 target
+      复活），不同意 = 跳过不动
+    - `unrelated_project`：字段以 target 为准，source 历史留作第二父
+  - **强性质（方案 §10.1）逐条被测试断言**：两边该项目的快照集合相同、
+    `current_id` 相同、每个快照的父指针列表相同、墓碑一致、第二父那条线走得通
+  - 修一处执行器的判定错误：字段冲突没有 `approve` 字段，原来会被当成"未批准"
+    直接跳过，等于裁决了也不落值；现在按 `resolution` 判是否已裁决
+  - 新增 14 个测试（`tests/test_merge_apply_v2.py`）：两个方向的快进、合并快照
+    的两个父与字段取值、冲突取 source / 手填值（含类型转换与非法值拒绝）、
+    未裁决与指纹不符与库已变动三种拒绝、两个方向的删除裁决、双向并入、备份落盘
+  - mypy 全绿
+
 - **v5.10.0**（2026-12-03，三方合并 S3：计划层）
   - `merge_core` 新增 `build_plan_3way()`（`FORMAT=2`），用 S2 的判定内核产出
     三方合并计划；旧的 `build_plan()`（`FORMAT=1` 覆盖式）原样保留，CLI/GUI

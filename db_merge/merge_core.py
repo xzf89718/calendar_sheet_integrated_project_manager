@@ -3,8 +3,8 @@
 #   校验通过后按计划执行。分两阶段：plan（只读，产出中间文件）-> apply（校验后写）。
 # 对外入口：MergeError、build_plan()（旧，FORMAT=1 覆盖式）、
 #   build_plan_3way()（三方合并，FORMAT_V2）、render_review()、write_plan()、
-#   load_plan()、approve_plan()、apply_plan()、fields_fingerprint()、
-#   state_fingerprint()。
+#   apply_plan_3way()、load_plan()、approve_plan()、apply_plan()、
+#   fields_fingerprint()、state_fingerprint()。
 # 依赖：db（Database / SNAPSHOT_FIELDS）、config.CFG。
 # 约束：plan 阶段绝不写库；apply 前必须校验两个库的状态指纹与动作指纹，
 #   并且所有动作都要人工审批（approve 字段非 null）才执行。
@@ -350,13 +350,53 @@ def _check_preconditions(plan: dict, target_db: "_db.Database",
                          f"（用 approve 命令审批后再执行）")
 
 
-def _copy_snapshot(dst_db: "_db.Database", row: Any) -> None:
+def _copy_snapshot(dst_db: "_db.Database", row: Any,
+                   src_db: "_db.Database | None" = None) -> None:
     cols = ["id", "project_id", "snapshot_at", "parent_id", "changed_by",
             "change_summary"] + _db.SNAPSHOT_FIELDS
     sql = (f"INSERT OR IGNORE INTO snapshots({','.join(cols)}) "
            f"VALUES ({','.join('?' * len(cols))})")
     dst_db.conn.execute(sql, [row[c] for c in cols])
-    _db.record_parents(dst_db.conn, row["id"], [row["parent_id"]])
+    # 合并快照有两个父，父指针表要照抄；单父时就是 [parent_id]
+    parents = src_db.parents_of(row["id"]) if src_db is not None \
+        else [row["parent_id"]]
+    _db.record_parents(dst_db.conn, row["id"], parents)
+
+
+# 只把某个项目的快照搬过去（不动项目行、不动 current），返回搬了几条
+def _copy_snapshots_only(dst_db: "_db.Database", src_db: "_db.Database",
+                         pid: str) -> int:
+    rows = _snapshots_of(src_db, pid)
+    for row in rows:
+        _copy_snapshot(dst_db, row, src_db)
+    return len(rows)
+
+
+# 让 dst 里该项目的"快照集合 + 项目行"与 src 完全一致（多了补、少了不动）。
+# 合并/快进/并入之后都调它，这样两边任何读路径下表现一致。
+def _align_project(dst_db: "_db.Database", src_db: "_db.Database",
+                   pid: str) -> None:
+    prow = _project_row(src_db, pid)
+    if prow is None:
+        return
+    cur = dst_db.conn.execute("SELECT 1 FROM projects WHERE id=?",
+                              (pid,)).fetchone()
+    if cur is None:
+        dst_db.conn.execute(
+            "INSERT INTO projects(id, title, status, current_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (pid, prow["title"], prow["status"], prow["current_id"],
+             prow["created_at"]))
+    else:
+        dst_db.conn.execute(
+            "UPDATE projects SET title=?, status=?, current_id=? WHERE id=?",
+            (prow["title"], prow["status"], prow["current_id"], pid))
+    _copy_snapshots_only(dst_db, src_db, pid)
+
+
+def _clear_tombstone(db: "_db.Database", pid: str) -> None:
+    if db._table_exists("deletions"):
+        db.conn.execute("DELETE FROM deletions WHERE project_id=?", (pid,))
 
 
 # 用 src 的整段历史覆盖 dst 里该项目，连项目行一起重写。
@@ -686,6 +726,174 @@ def _render_review_v2(plan: dict) -> str:
               f"（动作指纹：`{plan['actions_fp']}`；两个库的状态指纹已记录，"
               "生成计划后库有变动，apply 会拒绝执行。）", ""]
     return "\n".join(lines)
+
+
+# ---------------- FORMAT_V2 的执行层（v5.11.0） ----------------
+
+# 一条冲突是否已裁决：字段冲突看 resolution，其余看 approve
+def _decided(action: dict) -> bool:
+    if action["type"] == "field_conflict":
+        return action.get("resolution") is not None
+    return action.get("approve") is not None
+
+
+# 把裁决值按字段类型转成真正入库的值（"135" -> 135.0 之类），不合法就报错。
+# 手填的值走的是与录入完全相同的校验器，口径不会漂。
+def _coerce(field: str, raw: object) -> object:
+    value, err = _db.validate_field_input(field, str(raw))
+    if err:
+        raise MergeError(f"字段 {field} 的裁决值不合法：{err}")
+    return value
+
+
+def _check_plan_3way(plan: dict, target_db: "_db.Database",
+                     source_db: "_db.Database") -> None:
+    if plan.get("format") != FORMAT_V2:
+        raise MergeError(f"计划文件不是三方合并格式：{plan.get('format')}")
+    if actions_fingerprint(plan) != plan["actions_fp"]:
+        raise MergeError("计划文件的动作内容被改动过（指纹不符），请重新生成计划")
+    if state_fingerprint(target_db) != plan["preconditions"]["target_state_fp"]:
+        raise MergeError("生成计划后 target 库已变动，请重新生成计划")
+    if state_fingerprint(source_db) != plan["preconditions"]["source_state_fp"]:
+        raise MergeError("生成计划后 source 库已变动，请重新生成计划")
+    pending = [a["id"] for a in plan["actions"]
+               if not a["auto"] and not _decided(a)]
+    if pending:
+        raise MergeError(f"还有冲突未裁决：{'、'.join(pending)}"
+                         f"（用 --only/--skip/--take-target/--take-source/"
+                         f"--set 裁决后再执行）")
+    for a in plan["actions"]:
+        if a["type"] != "field_conflict":
+            continue
+        res = a["resolution"]
+        if res in ("target", "source"):
+            continue
+        _coerce(a["detail"]["field"], res)      # 只校验，真正取值在 _merge_values
+
+
+# 按 base/target/source 三方结果 + 人工裁决，算出合并快照的字段值
+def _merged_values(plan: dict, action: dict) -> dict:
+    pid_res = {a["detail"]["field"]: a["resolution"]
+               for a in plan["actions"]
+               if a["type"] == "field_conflict" and a.get("of") == action["id"]}
+    values: dict = {}
+    for f in action["detail"]["fields"]:
+        name, decision = f["field"], f["decision"]
+        if decision == judge.TAKE_TARGET or decision == judge.FIELD_SAME:
+            values[name] = f["target"]
+        elif decision == judge.TAKE_SOURCE:
+            values[name] = f["source"]
+        else:                            # 冲突：只能来自人工裁决
+            res = pid_res.get(name)
+            if res == "target":
+                values[name] = f["target"]
+            elif res == "source":
+                values[name] = f["source"]
+            else:
+                values[name] = _coerce(name, res)
+    return values
+
+
+# 分叉项目：把 source 的新历史搬进 target -> 写合并快照（两个父）-> 回写同步 source
+def _do_merge(plan: dict, action: dict, target_db: "_db.Database",
+              source_db: "_db.Database") -> str:
+    pid = action["project"]["id"]
+    detail = action["detail"]
+    _copy_snapshots_only(target_db, source_db, pid)   # 第二父要在 target 里查得到
+    values = _merged_values(plan, action)
+    n_target = sum(1 for f in detail["fields"]
+                   if f["decision"] in (judge.TAKE_TARGET, judge.FIELD_SAME))
+    n_source = sum(1 for f in detail["fields"]
+                   if f["decision"] == judge.TAKE_SOURCE)
+    n_human = sum(1 for f in detail["fields"]
+                  if f["decision"] == judge.CONFLICT)
+    summary = (f"合并：base {detail['base'][:8]}；"
+               f"取 target {n_target} 个字段、取 source {n_source} 个字段、"
+               f"人工裁决 {n_human} 个字段")
+    sid = target_db.add_snapshot(pid, changed_by="合并",
+                                 change_summary=summary, **values)
+    with target_db.conn:            # add_snapshot 自己提交过，这里再补第二父
+        _db.record_parents(target_db.conn, sid,
+                           [detail["target_head"], detail["source_head"]])
+    _align_project(source_db, target_db, pid)     # 回写：source 对齐 target
+    _clear_tombstone(source_db, pid)
+    return sid
+
+
+def apply_plan_3way(plan: dict, target_db: "_db.Database",
+                    source_db: "_db.Database") -> dict:
+    _check_plan_3way(plan, target_db, source_db)
+    t_path = plan["target"]["path"]
+    s_path = plan["source"]["path"]
+    backup_t = _backup(t_path)
+    backup_s = _backup(s_path)
+
+    done, skipped = [], []
+    with target_db.conn:
+        for a in plan["actions"]:
+            pid = a["project"]["id"]
+            kind = a["type"]
+            if not a["auto"]:
+                if not _decided(a):
+                    skipped.append(a["id"])      # 还没裁决
+                    continue
+                if kind != "field_conflict" and not a.get("approve"):
+                    skipped.append(a["id"])      # 明确不同意
+                    continue
+            if kind == "field_conflict":
+                done.append(a["id"])             # 由所属的 merge_project 落值
+                continue
+            if kind == "import_project":
+                _align_project(target_db, source_db, pid)
+                _clear_tombstone(target_db, pid)
+            elif kind == "fast_forward_target":
+                _align_project(target_db, source_db, pid)
+                _clear_tombstone(target_db, pid)
+            elif kind == "merge_project":
+                _do_merge(plan, a, target_db, source_db)
+            elif kind == "deletion_conflict":
+                if a["detail"]["side"] == "target_deleted":
+                    source_db.delete_project(
+                        pid, reason="合并：target 侧已删除")
+                else:
+                    _revive_from_target(source_db, target_db, pid)
+            elif kind == "unrelated_project":
+                # 没有共同祖先：字段以 target 为准，source 的历史留作第二父
+                _copy_snapshots_only(target_db, source_db, pid)
+                head_t = _project_row(target_db, pid)["current_id"]
+                head_s = _project_row(source_db, pid)["current_id"]
+                names = list(_db.SNAPSHOT_FIELDS)
+                values = judge.effective_values(target_db, head_t, names)
+                sid = target_db.add_snapshot(
+                    pid, changed_by="合并",
+                    change_summary="合并：两边历史不相干，字段以 target 为准",
+                    **values)
+                with target_db.conn:
+                    _db.record_parents(target_db.conn, sid, [head_t, head_s])
+                _align_project(source_db, target_db, pid)
+            done.append(a["id"])
+
+    with source_db.conn:
+        for a in plan["actions"]:
+            if not a["auto"] and not a.get("approve"):
+                continue
+            pid = a["project"]["id"]
+            if a["type"] == "import_to_source":
+                _align_project(source_db, target_db, pid)
+                _clear_tombstone(source_db, pid)
+            elif a["type"] == "fast_forward_source":
+                _align_project(source_db, target_db, pid)
+                _clear_tombstone(source_db, pid)
+
+    # 最后把 source 侧的事务提交掉（上面 with 块已提交，这里只兜底）
+    source_db.conn.commit()
+    return {
+        "applied_at": datetime.now().isoformat(sep=" ", timespec="seconds"),
+        "done": done,
+        "skipped": skipped,
+        "backup_target": backup_t,
+        "backup_source": backup_s,
+    }
 
 
 def apply_plan(plan: dict, target_db: "_db.Database",
