@@ -2,6 +2,18 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.0.1**（2026-12-03，阶段一 3.2：exporter 导出语义对齐零值红线）
+  - `exporter._fill` 去 truthiness：`CFG.field_defaults.get(field) or None`
+    会把默认值 0 / 0.0 一起吞成空（金额、概率、数量为 0 都是合法数据）。
+    改成显式判空串与 None，默认值原样返回（`field_defaults` 构造时已剔除
+    空值，不需要再兜一层）
+  - 补 4 个回归用例：`_fill` 对 0 / "0" / 空串 / 无默认 / 默认值为 0 的
+    行为；端到端 xlsx 里 amount=0、qty=0 必须落 0；周报格子同样不吃 0
+  - 审计其余落格路径：`_weekly_cell` / `_weekly_plan_cell` /
+    `export_weekly_csv` 用的都是 `not in (None, "")` 或 `is None`，
+    本来就正确，未改
+  - 306 测试通过 / 2 skipped，mypy 全绿
+
 - **v5.0.0**（2026-12-03，弃用 Sphinx 与函数 docstring，注释改三层）
   - 工程结构变更（按规则动第一位）：删除 Sphinx 文档子系统——
     `docs/*.rst`（20 页）、`docs/conf.py`、`scripts/build_docs.ps1`、

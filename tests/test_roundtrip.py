@@ -130,3 +130,54 @@ def test_normalize_date_is_importer_dependency():
     # normalize_date 是导入管线的根基，独立锁一下行为
     assert normalize_date("２０２６／１２／３１") == "2026-12-31"
     assert normalize_date("12/31/2026") is None     # 非 ISO 顺序不认
+
+
+# ---------- v5.0.1：0 值与空串的导出语义（沿用 v3.13.0 红线） ----------
+
+def test_fill_zero_is_value_not_blank(cfg):
+    """0 / 0.0 是合法数据，不能被默认值或空值顶掉。"""
+    import exporter
+    assert exporter._fill(0, "qty") == 0
+    assert exporter._fill(0.0, "amount") == 0.0
+    assert exporter._fill("0", "note") == "0"
+
+
+def test_fill_blank_uses_default_but_zero_default_survives(cfg, monkeypatch):
+    """空串/None 才补默认值；默认值本身是 0 时必须落 0（老实现 `or None` 会吞掉）。"""
+    import exporter
+    assert exporter._fill("", "note") is None            # 无默认值 -> 空
+    assert exporter._fill(None, "start_date") == "2026-01-01"
+    monkeypatch.setitem(exporter.CFG.field_defaults, "qty", 0)
+    assert exporter._fill(None, "qty") == 0
+    assert exporter._fill("", "qty") == 0
+
+
+def test_export_keeps_zero_cells(seeded, cfg, tmp_path):
+    """端到端：amount=0 / qty=0 落进 xlsx 的必须是 0，不是空也不是默认值。"""
+    import db as db_mod
+    path = tmp_path / "zero.db"
+    d = db_mod.Database(str(path))
+    try:
+        d.create_project(manufacturer="甲", customer="乙", product="丙",
+                         amount=0, qty=0, start_date="2026-01-01",
+                         status="进行中", followup_note="立项")
+        rows, _ = d.query_projects(include_closed=True)
+    finally:
+        d.close()
+
+    out = tmp_path / "zero.xlsx"
+    assert export_excel(rows, str(out)) == 1
+    ws = load_workbook(out).active
+    heads = [c.value for c in ws[1]]
+    cells = {h: v for h, v in zip(heads, [c.value for c in ws[2]])}
+    assert cells["金额"] == 0
+    assert cells["数量"] == 0
+
+
+def test_weekly_cell_keeps_zero(cfg):
+    """周报两表的格子同样：0 不许变成空。"""
+    import exporter
+    snap = {"snapshot_at": "2026-01-05 10:00:00", "ptitle": "甲-乙",
+            "amount": 0, "note": ""}
+    assert exporter._weekly_cell(snap, "amount") == 0
+    assert exporter._weekly_cell(snap, "note") is None

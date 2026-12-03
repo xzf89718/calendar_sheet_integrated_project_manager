@@ -16,9 +16,13 @@ HEADS = [CFG.labels[c] for c in COLS]
 
 
 def _fill(v: object, field: str) -> object:
-    if v not in (None, ""):
+    # v5.0.1（沿用 v3.13.0 数据语义红线）：空串与 None 才算"没填"；
+    # 0 / 0.0 是合法数据（金额、概率、数量都可能为 0），不能被当成空。
+    # CFG.field_defaults 构造时已剔除 None/""，所以这里不能用 `or None`
+    # 兜底——那会把默认值 0 一起吞掉。
+    if v is not None and v != "":
         return v
-    return CFG.field_defaults.get(field) or None
+    return CFG.field_defaults.get(field)
 
 
 def export_excel(rows: list[dict], path: str) -> int:
