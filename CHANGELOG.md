@@ -2,6 +2,26 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.17.0**（2026-12-03，CLI 中文编码：Windows 的 Git Bash / mintty 不再乱码）
+  - 现象：在 Git Bash（mintty）里跑 `python -m config_human check` 等命令，中文
+    显示成 `����У��ͨ��`；同样的命令在 PowerShell / conhost 里正常
+  - 原因：Windows 上 Python 默认按**本地代码页**（中文系统 = GBK）往 stdout 写
+    字节；真实控制台里 Python 走宽字符 API 没问题，而 mintty 这类 pty 按 UTF-8
+    解释字节，于是中文成乱码
+  - 新增 `console_io.py`：`needs_utf8()` / `enable_utf8()`。判定收得很紧——四条
+    齐了才动手：Windows + 是 tty + 当前编码不是 UTF-8 + 有 MSYS/mintty 或
+    `TERM=xterm` 痕迹。**管道、重定向、测试捕获（isatty=False）一律不碰**，
+    真实控制台也不必动（那里编码本来就是 utf-8）
+  - 11 个命令行入口的 `main()` 开头统一调用：`main.py` + `workbench_ui` /
+    `db_analysis` / `db_copy` / `db_append` / `db_assign` / `db_split` /
+    `db_recycled` / `db_merge` / `weekreport_clean` / `config_human`
+  - 判定函数做成可传参（stream / env / osname），测试直接递假对象——不去 patch
+    全局 `sys.stdout`（pytest 的 capture 会把它抢回去）
+  - 新增 9 个测试：mintty 中文系统要切、TERM=xterm 也要切、已是 utf-8 不切、
+    管道不切、无终端环境变量不切、非 Windows 不切、两个流都切成 utf-8+replace、
+    不需要时不动、**11 个入口都调了**（守门：以后加子包忘了调会红）
+  - mypy 全绿（56 个文件）
+
 - **v5.16.0**（2026-12-03，人性化配置 S3：check / explain 两条命令）
   - 新增 `config_human/__main__.py`：
     - `check [--path 文件]`：默认校验程序目录下的 `fields.json`（源码运行 =

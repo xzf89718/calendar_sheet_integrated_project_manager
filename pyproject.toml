@@ -1,6 +1,6 @@
 [project]
 name = "pm-workbench"
-version = "5.16.0"
+version = "5.17.0"
 description = "日历表格聚合项目跟进工作台：Tkinter 桌面端 + 单 SQLite 文件的数据跟进工具"
 readme = "README.md"
 license = "MIT"
