@@ -13,6 +13,7 @@ import argparse
 import os
 import sys
 
+import db_migrate
 from db import Database
 import db_append.append_core as core
 
@@ -65,4 +66,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except db_migrate.MigrationError as e:
+        # v5.3.0：库升级失败不许带病运行——打中文原因（含备份路径）后退出码 1
+        print(f"数据库升级失败：{e}", file=sys.stderr)
+        sys.exit(1)

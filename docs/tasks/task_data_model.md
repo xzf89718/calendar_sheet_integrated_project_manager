@@ -42,6 +42,16 @@ uv run python -m pytest tests/test_db.py tests/test_roundtrip.py -q
 
 > 期望：末行 `NN passed`，无 `F`；耗时秒级（纯逻辑层）。
 
+## 库结构升级（v5.3.0）
+
+- 版本号存 `PRAGMA user_version`，`db_migrate.CURRENT_VERSION` 与
+  `MIGRATIONS` 步数保持一致；
+- 新增一步：写 `_step_00N_xxx(conn, ctx)`，追加到 `MIGRATIONS`，
+  `CURRENT_VERSION += 1`；迁移前会自动备份、失败回滚；
+- **不要绕过迁移改表**：`_reconcile_columns` 只负责"按配置补列"，行级/结构级
+  演进一律走迁移阶梯；
+- 迁移失败时程序拒绝启动（这是设计），排障看 stderr 里的版本号与备份路径。
+
 ## 验收
 
 - [ ] 新增 / 改动的字段语义有空串、零值、`None` 三种输入的用例。
