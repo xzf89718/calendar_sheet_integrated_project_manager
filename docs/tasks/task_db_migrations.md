@@ -1,6 +1,6 @@
 # 任务：库结构迁移（版本账本）
 
-> 最后核对：2026-12-03（v5.3.0）
+> 最后核对：2026-12-03（v5.7.0）
 > 验证方式：`uv run python -m pytest tests/test_db_migrate.py -q`（期望全绿）+ 本文表格与
 >   `db_migrate.MIGRATIONS` 的守门测试
 > 用途：动数据库结构、加迁移步骤时必读。改字段配置（加字段）不用走这里，见
@@ -13,6 +13,7 @@
 |---|---|---|---|
 | 1 | 2026-12-03 | 整数主键 → uuid 内容寻址（项目随机、快照 sha256 前 32 位） | v5.3.0 |
 | 2 | 2026-12-03 | 新增删除墓碑表 `deletions`，并回填回收站里的历史删除 | v5.4.0 |
+| 3 | 2026-12-03 | 快照加 `parent_id` 父指针（首条为 NULL），按 (snapshot_at, rowid) 回填历史链 | v5.7.0 |
 
 > 加新步骤时必须同时改这张表和 `db_migrate.MIGRATIONS`，守门测试会双向对账。
 
@@ -36,6 +37,11 @@
      不要假设后续版本才有的列；
    - 一步只做一件事；"为什么改"写进 `MIGRATIONS` 的说明文字与本文账本
      （按 AGENTS ①-6，函数级不写 docstring）；
+   - **非主 schema 的表要自己建**：`ctx["schema"]` 只有 `projects` /
+     `snapshots`；`recycled_*` 由 `ctx["recycled_schema"]`、
+     `collections` / `collection_items` 由 `ctx["fav_schema"]` 提供，都要在
+     往它们回填之前先 `executescript`。v1 步骤漏了这一步，导致"整数主键 +
+     回收站/收藏夹有数据"的库迁移直接报 `no such table`（v5.7.0 修）；
    - 迁移期间外键已由引擎关闭、整段在一个事务里，**不要自己 commit**。
 3. **登记**：`MIGRATIONS` 追加 `(N, "一句话", _step_00N_xxx)`，
    `CURRENT_VERSION = N`，并更新本文上面的版本账本。

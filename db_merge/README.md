@@ -64,7 +64,11 @@ JSON 给机器，同名 `.md` 给人。要点：
 | `append_latest_snapshot` | source 有更新的快照 → 先追加到 target 一条 | 需审批 |
 | `overwrite_source_history` | 用 target 的历史覆盖 source（会丢弃 source 独有的中间快照） | 需审批 |
 | `import_to_source` | target 独有的项目补进 source | 需审批 |
-| `deletion_conflict` | 一侧删除、另一侧存活。`target_deleted` = 批准则删掉 source 里该项目；`source_deleted` = 批准则覆盖（撤销删除），不批准则跳过 | **必须人工裁决** |
+| `deletion_conflict` | 一侧删除、另一侧存活。`target_deleted` = 批准则删掉 source 里该项目；`source_deleted` = 批准则覆盖（撤销删除，连回收站里的副本一起清掉），不批准则跳过 | **必须人工裁决** |
+
+> `source_deleted` 批准的语义是"复活"：清墓碑 → 清回收站里的副本（开着回收站时
+> 删除是"搬进回收站"，不清会同时活在主表与回收站）→ 用 target 的历史重写该项目。
+> v5.5.0 这里只有说明没有实现，批准是空操作，v5.7.0 补上并加了回归测试。
 
 ## 安全设计
 

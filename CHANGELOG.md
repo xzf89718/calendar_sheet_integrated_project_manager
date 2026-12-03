@@ -2,6 +2,52 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.7.0**（2026-12-03，快照父指针 parent_id）
+  - 用户定：每条快照（首条除外）记下它的父快照，为后续的合并历史、跨库
+    时间线、两版 diff、分叉可视化留地基
+  - `snapshots` / `recycled_snapshots` 各加一列 `parent_id TEXT`
+    （NULL = 首条快照），新建索引 `idx_snap_parent(project_id, parent_id)`
+  - **根用 NULL 表示**（用户定）：不引入 `ROOT` 之类哨兵字符串——与 git 的
+    根提交同构（git 那边是干脆不写 `parent` 行，这边是不存值），一列只有
+    "id 或没有"一种含义，`WHERE parent_id IS NULL` 即可找根；将来要给人看
+    "根"这层皮，放在展示层渲染成 `ROOT`。口径与三条推论写进
+    `docs/tasks/task_data_model.md`
+  - 写入时父 = **当时的 `projects.current_id`**，不是"按时间排序的前一条"
+    ——真正回答"这条是谁生出来的"
+  - **父指针不进内容哈希**：进了会让所有历史快照 id 全变，跨库复制与去重
+    全乱；它是结构信息，不是内容（`test_parent_is_not_part_of_fingerprint` 守）
+  - 跨库四条路径都要重挂父：`db_copy` / `db_append`（新项目新 id，按复制
+    顺序串链）、`db_recycled` 恢复（走 old→new 映射，映射不到就落 NULL，
+    不猜）、`db_merge`（同 id 原样复制；`append_latest_snapshot` 时若父只在
+    source 里，挂到 target 当前状态上，链不许指空）
+  - 新增读 API：`get_snapshot(sid)`、`snapshot_ancestors(sid)`（沿 parent
+    回溯到首条，自带环保护）
+  - 迁移 **v3**：加列 + 按 `(snapshot_at, rowid)` 把历史串成一条链（老库没有
+    真实的父子信息，只能按时间序重建；同一秒多条时靠 rowid 保插入序）
+  - 顺带修一个隐患：`.dump` 恢复丢 `user_version` 的库，原来只凭"是 uuid
+    主键"就直接盖章到最新版——现在要看全结构（有没有 `parent_id`），缺列
+    就退到 v2 起跑增量步骤，否则会盖出"版本是新的、列是旧的"的僵库
+  - **修一个会挡住老客户的迁移失败**（本轮实测发现）：整数主键（v5.1.x 及
+    更早）且**回收站或收藏夹里有数据**的库，v1 迁移直接失败——
+    `no such table: recycled_projects` / `collections`。原因：这两组表由
+    `_ensure_recycled_tables` / `_ensure_fav_tables` 按配置创建，不在主
+    schema 里，而 v1 步骤是"先改名旧表、只建主 schema、马上去回填"。
+    现在 ctx 多传 `recycled_schema` / `fav_schema`，旧表存在就先建新表再
+    回填；失败时引擎本来就回滚并留备份，所以**不会损坏数据**，但这个库在
+    修好前根本打不开。新增回归测试（旧库 + 回收站 2 条快照 + 收藏夹 1 项）
+  - 新增 9 个测试（`tests/test_snapshot_parent.py`）；`test_db_migrate.py`
+    里两个写死 v2 的断言改成 `CURRENT_VERSION`，`.dump` 用例拆成"缺列要迁移"
+    与"结构已最新直接盖章"两条
+  - **修合并的一个空操作**（用户点名要修）：`source_deleted` 冲突的说明写着
+    "批准 = 覆盖（撤销 source 的删除）"，但 `apply` 里只有 `target_deleted`
+    的分支，`build_plan` 又在 `source_deleted` 处 `continue` 掉了
+    `overwrite_source_history`——结果**批准等于什么都没做**，source 里项目
+    还是删着的、墓碑还在。现在批准会真正复活：清墓碑 → 清回收站里的副本
+    （开回收站时删除是"搬进回收站"，不清会同时活在两张表里）→ 用 target 的
+    历史重写项目行与整段快照（id 与 parent 链原样保留）。不批准仍然是跳过。
+    新增 3 个测试：回收站关时复活、回收站开时不留重复副本、不批准时原样不动
+  - mypy 全绿
+
 - **v5.6.0**（2026-12-03，全量注释排查）
   - **排查口径**（用户定）：只留三类——文件头四段、class 上方、必要的
     "解释功能 / 输入输出 / 坑 / 版本决策"行内注释；复述代码或函数名的删掉；
@@ -11,9 +57,10 @@
     `calendar_gui.py`（星期表头）、`reader.py`（屏幕居中）、
     `db_append/append_gui.py`（目标库 / 源库列表 / 日志）——正下方就是
     对应的控件构建或 Label 文本
-  - 删除 73 处**失效的 `# noqa`**（源码 65 + `tests/` 8）：项目从没有
-    flake8 / ruff 配置，也没有 lint CI，这些抑制标注永远不会被读到
-  - 新增守门测试 `test_no_lint_suppressions_in_source`，防止 `# noqa` 长回来；
+  - 删除 78 处**失效的 `# noqa`**（源码 65 + `tests/` 8 + `scripts/` 5）：项目
+    从没有 flake8 / ruff 配置，也没有 lint CI，这些抑制标注永远不会被读到
+  - 新增守门测试 `test_no_lint_suppressions_in_source`（含 `tests/` 与
+    `scripts/`，比 docstring 那条更严），防止 `# noqa` 长回来；
     `# type: ignore` 不受影响（mypy 会读，`warn_unused_ignores` 会核对）
   - 其余 400+ 条注释逐条过完，全部保留：`config.py` 的 95 条是字段语义、
     `db.py` 的 `v1.5.5 起停用（保留代码仅供考古）` 一段是历史决策记录、

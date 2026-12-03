@@ -206,13 +206,47 @@ def test_upgrade_from_golden_v1_fixture(tmp_path):
         d.close()
 
 
-def test_user_version_lost_but_structure_is_current(tmp_path):
-    """.dump 恢复的库会丢 user_version：结构已是 uuid 就直接盖章，不跑迁移。"""
+def test_user_version_lost_needs_column_check(tmp_path):
+    """dump 丢 user_version 的库要看结构决定怎么走（v5.7.0 起有两档）。
+
+    golden 库是 v1 结构（没有 parent_id）：不能直接盖章到最新版，得从 v2 起
+    补列——这次要动结构，所以必须有备份。
+    """
     import shutil
     dst = tmp_path / "dumped.db"
     shutil.copy2(FIXTURES / "db_v1.db", dst)
     conn = sqlite3.connect(str(dst))
     conn.execute("PRAGMA user_version=0")           # 模拟 dump 后丢版本
+    conn.commit()
+    conn.close()
+
+    d = db_mod.Database(str(dst))
+    try:
+        assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
+            db_migrate.CURRENT_VERSION
+        assert len(d.list_projects(include_closed=True)) == 2
+        cols = [r[1] for r in d.conn.execute("PRAGMA table_info(snapshots)")]
+        assert "parent_id" in cols
+    finally:
+        d.close()
+    assert list(tmp_path.glob("dumped.db.backup_*.db"))       # 补列要动结构
+
+
+def test_user_version_lost_and_structure_is_current(tmp_path):
+    """.dump 恢复的库丢了版本、但结构已经是最新：直接盖章，不跑迁移不备份。"""
+    import shutil
+    dst = tmp_path / "dumped.db"
+    shutil.copy2(FIXTURES / "db_v1.db", dst)
+    conn = sqlite3.connect(str(dst))
+    conn.execute("PRAGMA user_version=0")
+    conn.commit()
+    conn.close()
+    db_mod.Database(str(dst)).close()               # 先升到最新结构
+    for bak in tmp_path.glob("dumped.db.backup_*.db"):
+        bak.unlink()                                # 清掉上一次的备份
+
+    conn = sqlite3.connect(str(dst))
+    conn.execute("PRAGMA user_version=0")           # 再丢一次版本
     conn.commit()
     conn.close()
 
@@ -266,8 +300,8 @@ def test_restore_clears_tombstone(db_rec):
         assert pid not in {r[0] for r in d.list_deletions()}
 
 
-def test_migration_v1_to_v2_backfills_tombstones(tmp_path):
-    """从 golden v1 库升到 v2：墓碑表建出来，回收站里的删除被回填成墓碑。"""
+def test_migration_v1_backfills_tombstones(tmp_path):
+    """从 golden v1 库升到最新：墓碑表建出来，回收站里的删除被回填成墓碑。"""
     import shutil
     dst = tmp_path / "g.db"
     shutil.copy2(FIXTURES / "db_v1.db", dst)
@@ -279,8 +313,73 @@ def test_migration_v1_to_v2_backfills_tombstones(tmp_path):
 
     d = db_mod.Database(str(dst))
     try:
-        assert d.conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
+            db_migrate.CURRENT_VERSION
         tombs = {r[0] for r in d.list_deletions()}
         assert set(recycled) <= tombs
     finally:
         d.close()
+
+
+# ---------- v5.7.0：golden 库参数化——从每个历史版本升到当前 ----------
+
+GOLDEN = sorted(FIXTURES.glob("db_v*.db"))
+
+
+@pytest.mark.parametrize("fixture", GOLDEN, ids=lambda p: p.stem)
+def test_upgrade_from_each_golden_fixture(fixture, tmp_path):
+    """每个历史结构的 golden 库都能升到当前版本，且一条数据都不丢。
+
+    断言口径只认**行数**与**链的完整性**，不认具体 id：v0 走 uuid 化会重编
+    项目 id，这是设计。
+    """
+    import shutil
+    dst = tmp_path / fixture.name
+    shutil.copy2(fixture, dst)
+
+    conn = sqlite3.connect(str(dst))
+    tables = ("projects", "snapshots", "recycled_projects",
+              "recycled_snapshots", "collections", "collection_items")
+    before = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+              for t in tables}
+    ver_before = conn.execute("PRAGMA user_version").fetchone()[0]
+    conn.close()
+
+    d = db_mod.Database(str(dst))
+    try:
+        assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
+            db_migrate.CURRENT_VERSION, f"{fixture.stem} 版本不对"
+        after = {t: d.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                 for t in tables}
+        assert after == before, f"{fixture.stem} 迁移后行数变了"
+
+        # 主表与回收表的父链：首条 NULL，其余逐条相扣
+        for table, getter in (("snapshots", d.get_snapshots),
+                              ("recycled_snapshots", None)):
+            if table == "snapshots":
+                for r in d.list_projects(include_closed=True):
+                    snaps = getter(r["id"])
+                    ids = [s["id"] for s in snaps]
+                    assert [s["parent_id"] for s in snaps] == \
+                        [None] + ids[:-1], f"{fixture.stem} 链断了"
+            else:
+                for row in d.conn.execute(
+                        "SELECT DISTINCT project_id FROM recycled_snapshots"):
+                    rows = d.conn.execute(
+                        "SELECT id, parent_id FROM recycled_snapshots "
+                        "WHERE project_id=? ORDER BY snapshot_at, rowid",
+                        (row[0],)).fetchall()
+                    ids = [x["id"] for x in rows]
+                    assert [x["parent_id"] for x in rows] == [None] + ids[:-1], \
+                        f"{fixture.stem} 回收表链断了"
+
+        # 每个项目都有当前快照可读（迁移最怕 current_id 指丢）
+        for r in d.list_projects(include_closed=True):
+            assert d.get_current(r["id"]) is not None
+    finally:
+        d.close()
+
+    # 真的动过结构就要留备份
+    if ver_before != db_migrate.CURRENT_VERSION:
+        assert list(tmp_path.glob(f"{fixture.name}.backup_*.db")), \
+            f"{fixture.stem} 迁移前应留备份"

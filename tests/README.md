@@ -9,6 +9,7 @@
 | `test_roundtrip.py` | L1 纯逻辑 | 导入导出往返一致性、单元格转换规则 |
 | `test_gui_layout.py` | L2 GUI | 布局防回归（lrow 第一个 pack/bottom、收藏夹横幅钉位、reader 历史横幅钉位），需 DISPLAY |
 | `smoke.py` | L3 冒烟 | 发布前手动跑：启动→翻页→搜索→收藏夹→导出→截图存档，不入 pytest |
+| `fixtures/` | 数据 | **历史版本的 golden 库**（`db_v0_legacy.db` / `db_v1.db` / `db_v2.db`），见 [fixtures/README.md](fixtures/README.md)。加迁移步骤时必须加一个 |
 
 ## 运行
 

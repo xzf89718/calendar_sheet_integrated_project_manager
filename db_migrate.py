@@ -13,7 +13,7 @@ import sqlite3
 import sys
 from datetime import datetime
 
-CURRENT_VERSION = 2
+CURRENT_VERSION = 3
 
 
 class MigrationError(RuntimeError):
@@ -92,6 +92,18 @@ def _step_001_uuid(conn: sqlite3.Connection, ctx: dict) -> None:
             conn.execute(f"ALTER TABLE {table} RENAME TO {table}__old")
 
     conn.executescript(ctx["schema"])
+    # 旧库有回收站数据时，主 schema 里没有那三张表——必须当时就建出来，
+    # 否则下面回填 recycled_projects 会 no such table（v5.7.0 修：整数主键 +
+    # 回收站非空的库原来根本升不上来）
+    if any(_table_exists(conn, f"{t}__old") for t in
+           ("recycled_projects", "recycled_snapshots",
+            "recycled_collection_items")):
+        conn.executescript(ctx["recycled_schema"])
+    # 同理：收藏夹两张表也不在主 schema 里（由 _ensure_fav_tables 按配置建），
+    # 旧库有收藏夹数据时要先建表才能回填
+    if any(_table_exists(conn, f"{t}__old") for t in
+           ("collections", "collection_items")):
+        conn.executescript(ctx["fav_schema"])
 
     pid_map = {}
     if _table_exists(conn, "projects__old"):
@@ -208,10 +220,41 @@ def _step_002_deletions(conn: sqlite3.Connection, ctx: dict) -> None:
                 (str(row["id"]), row["recycled_at"]))
 
 
+# 加 parent_id 列并按时间序把每个项目的快照串成一条链。父为 NULL 表示"这是
+# 根"（项目第一条），与 git 的根提交同构——这里不写 ROOT 之类哨兵。
+#
+# 历史库里没有真实的"谁生成谁"信息，只能按 (snapshot_at, rowid) 重建：
+# snapshot_at 是微秒级 ISO 文本，字典序即时间序；旧库是秒级精度、同一秒
+# 多条时靠 rowid 保持插入顺序。串错的可能只存在于"事后补录了更早时间的
+# 快照"，这类库在界面上本来也是按时间排的。
+def _step_003_parent(conn: sqlite3.Connection, ctx: dict) -> None:
+    idx = ("CREATE INDEX IF NOT EXISTS idx_snap_parent "
+           "ON snapshots(project_id, parent_id)")
+    for table in ("snapshots", "recycled_snapshots"):
+        if not _table_exists(conn, table):
+            continue
+        if "parent_id" not in _columns(conn, table):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN parent_id TEXT")
+        pids = [r[0] for r in conn.execute(
+            f"SELECT DISTINCT project_id FROM {table}")]
+        for pid in pids:
+            prev = None
+            rows = conn.execute(
+                f"SELECT rowid AS rid, id FROM {table} WHERE project_id=? "
+                f"ORDER BY snapshot_at, rowid", (pid,)).fetchall()
+            for row in rows:
+                conn.execute(
+                    f"UPDATE {table} SET parent_id=? WHERE rowid=?",
+                    (prev, row["rid"]))
+                prev = row["id"]
+    conn.execute(idx)
+
+
 MIGRATIONS = [
     (1, "整数主键 -> uuid（项目随机、快照内容寻址）", _step_001_uuid),
     (2, "新增删除墓碑表 deletions，并回填回收站里的历史删除",
      _step_002_deletions),
+    (3, "新增 parent_id 父快照指针，按时间序回填历史链", _step_003_parent),
 ]
 
 
@@ -233,8 +276,12 @@ def migrate(conn: sqlite3.Connection, db_path: str,
     if version == 0 and not _is_legacy(conn):
         # v5.3.0：.dump 恢复/手工建的"当前结构"库会丢掉 user_version。
         # 结构特征已是 uuid 主键 -> 直接盖章，不跑迁移（不会误伤数据）
-        mark_current(conn)
-        return []
+        # v5.7.0：但"当前结构"要看全——缺 parent_id 的库（v5.7.0 之前
+        # dump 出来的）不能直接盖到最新版，从 v2 起跑增量步骤补列
+        if "parent_id" in _columns(conn, "snapshots"):
+            mark_current(conn)
+            return []
+        version = 2
     todo = _pending(conn, version)
     if not todo:
         mark_current(conn)             # 已是当前结构：幂等盖章
