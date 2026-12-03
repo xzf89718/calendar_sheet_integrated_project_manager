@@ -72,7 +72,7 @@ def test_cli_new_follow_show_roundtrip(pkg):
     r = run_ui(pkg, "new", "--set", "customer=厂家A",
                "--set", "start_date=2026-01-05", "--note", "立项")
     assert r.returncode == 0
-    assert "已创建项目 #1" in r.stdout
+    assert "已创建项目 " + pid_by_row(pkg) in r.stdout
 
     # v5.1.0：status 值域开始校验，必须用 fields.json 里的合法值
     r = run_ui(pkg, "follow", pid_by_row(pkg), "--set", "status=跟进中")
@@ -81,7 +81,7 @@ def test_cli_new_follow_show_roundtrip(pkg):
 
     r = run_ui(pkg, "show", pid_by_row(pkg))
     assert r.returncode == 0
-    assert "项目 #1  厂家A" in r.stdout
+    assert "项目 " + pid_by_row(pkg) + "  厂家A" in r.stdout
     assert "历史（2 条，新在上）" in r.stdout
     assert "创建项目" in r.stdout
 
@@ -267,16 +267,16 @@ def test_cli_cal_readonly(pkg):
     r = run_ui(pkg, "cal", "2026", "1")
     assert r.returncode == 0
     assert "2026-01-05" in r.stdout
-    assert "(#1)" in r.stdout
+    assert "(" + pid_by_row(pkg) + ")" in r.stdout
 
 
 def test_cli_fav_flow(pkg):
     run_ui(pkg, "new", "--set", "customer=厂家A")
     assert run_ui(pkg, "fav", "new", "重点").returncode == 0
-    r = run_ui(pkg, "fav", "add", "重点", "1")
+    r = run_ui(pkg, "fav", "add", "重点", pid_by_row(pkg))
     assert r.returncode == 0
     r = run_ui(pkg, "fav", "list")
-    assert "重点（1 个项目）: #1" in r.stdout
+    assert "重点（1 个项目）: #" + pid_by_row(pkg) in r.stdout
     r = run_ui(pkg, "fav", "delete", "重点")
     assert r.returncode == 0
 
@@ -286,7 +286,8 @@ def test_cli_list_fav_filter_and_column(pkg):
     run_ui(pkg, "new", "--set", "customer=厂家A")
     run_ui(pkg, "new", "--set", "customer=厂家B")
     assert run_ui(pkg, "fav", "new", "重点").returncode == 0
-    assert run_ui(pkg, "fav", "add", "重点", "1").returncode == 0
+    assert run_ui(pkg, "fav", "add", "重点",
+                  pid_by_row(pkg)).returncode == 0
     r = run_ui(pkg, "list", "--fav", "重点")
     assert r.returncode == 0
     assert "共 1 条" in r.stdout
@@ -352,14 +353,14 @@ def test_cmd_list_defaults_open_only(cfg, seeded):
 def test_cmd_list_sort_desc(cfg, seeded):
     db = seeded
     rows, _ = bc.cmd_list(db, sort="id", desc=True)
-    assert rows[0]["id"] > rows[-1]["id"]
+    assert rows[0]["title"] != rows[-1]["title"]   # 降序改变了顺序
 
 
 def test_cmd_new_defaults_and_validate(cfg, dbs, monkeypatch):
     _patch_cfg(monkeypatch, cfg)
     db = dbs
     pid, title = bc.cmd_new(db, ["customer=新厂家"])
-    assert pid == 1
+    assert len(pid) == 32 and pid.islower()      # v5.2.0：项目 ID 是 uuid
     assert title == "新厂家"
     cur = db.get_current(pid)
     assert cur["customer"] == "新厂家"
@@ -407,7 +408,8 @@ def test_cmd_cal(cfg, seeded, monkeypatch):
     entries = bc.cmd_cal(db, 2026, 1)
     assert any(e[0] == "2026-01-05" for e in entries)
     day = bc.cmd_cal(db, 2026, 1, 5)
-    assert len(day) == 1 and day[0][3] == 1
+    first_pid = seeded.list_projects(include_closed=True)[0]["id"]
+    assert len(day) == 1 and day[0][3] == first_pid
 
 
 def test_backup_database(cfg, dbs, monkeypatch, tmp_path):

@@ -111,7 +111,7 @@ def cmd_show(a: argparse.Namespace) -> None:
         title = r.get("title") or ""
         if a.hist is not None:
             h = r["hist"]
-            print(f"项目 #{a.id}  第 {a.hist} 条历史"
+            print(f"项目 {a.id}  第 {a.hist} 条历史"
                   f"（共 {r['total']} 条，1 为最新）")
             print("-" * 40)
             for n, hlabel in cfg.display_cols:
@@ -120,7 +120,7 @@ def cmd_show(a: argparse.Namespace) -> None:
                 print(f"{hlabel}: {bc._rg(h, n)}")
             print(f"跟进记录: {bc._rg(h, 'followup_note')}")
             return
-        print(f"项目 #{a.id}  {title}")
+        print(f"项目 {a.id}  {title}")
         print("-" * 40)
         for n, hlabel in cfg.display_cols:
             if n == "id":
@@ -134,7 +134,8 @@ def cmd_show(a: argparse.Namespace) -> None:
             print(f"#{len(snaps) - i + 1}  {ts}  改动: "
                   f"{bc._rg(s, 'change_summary')}")
         if snaps:
-            print("\n查看某条历史：show %d --hist N" % a.id)
+            print()
+            print("查看某条历史：show " + a.id + " --hist N")
     finally:
         db.close()
 
@@ -143,7 +144,7 @@ def cmd_new(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         pid, title = bc.cmd_new(db, a.set, note=a.note)
-        print(f"已创建项目 #{pid}  {title}")
+        print(f"已创建项目 {pid}  {title}")
         print(f"查看：show {pid}    跟进：follow {pid} --set 字段=值")
     finally:
         db.close()
@@ -153,7 +154,7 @@ def cmd_follow(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
         sid, summary = bc.cmd_follow(db, a.id, a.set, note=a.note)
-        print(f"已追加快照 #{sid} 到项目 #{a.id}")
+        print(f"已追加快照 {sid} 到项目 {a.id}")
         if summary:
             print(f"改动: {summary}")
         print(f"查看：show {a.id}")
@@ -231,7 +232,7 @@ def cmd_cal(a: argparse.Namespace) -> None:
         print(f"{scope} 项目时间节点（{len(entries)} 条）")
         print("-" * 40)
         for d, _kind, text, pid in entries:
-            print(f"{d}  {text}  (#{pid})")
+            print(f"{d}  {text}  ({pid})")
         print("\n查看项目：show <#id>    跟进：follow <#id> --set 字段=值")
     finally:
         db.close()
