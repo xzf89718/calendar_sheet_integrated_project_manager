@@ -206,13 +206,47 @@ def test_upgrade_from_golden_v1_fixture(tmp_path):
         d.close()
 
 
-def test_user_version_lost_but_structure_is_current(tmp_path):
-    """.dump 恢复的库会丢 user_version：结构已是 uuid 就直接盖章，不跑迁移。"""
+def test_user_version_lost_needs_column_check(tmp_path):
+    """dump 丢 user_version 的库要看结构决定怎么走（v5.7.0 起有两档）。
+
+    golden 库是 v1 结构（没有 parent_id）：不能直接盖章到最新版，得从 v2 起
+    补列——这次要动结构，所以必须有备份。
+    """
     import shutil
     dst = tmp_path / "dumped.db"
     shutil.copy2(FIXTURES / "db_v1.db", dst)
     conn = sqlite3.connect(str(dst))
     conn.execute("PRAGMA user_version=0")           # 模拟 dump 后丢版本
+    conn.commit()
+    conn.close()
+
+    d = db_mod.Database(str(dst))
+    try:
+        assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
+            db_migrate.CURRENT_VERSION
+        assert len(d.list_projects(include_closed=True)) == 2
+        cols = [r[1] for r in d.conn.execute("PRAGMA table_info(snapshots)")]
+        assert "parent_id" in cols
+    finally:
+        d.close()
+    assert list(tmp_path.glob("dumped.db.backup_*.db"))       # 补列要动结构
+
+
+def test_user_version_lost_and_structure_is_current(tmp_path):
+    """.dump 恢复的库丢了版本、但结构已经是最新：直接盖章，不跑迁移不备份。"""
+    import shutil
+    dst = tmp_path / "dumped.db"
+    shutil.copy2(FIXTURES / "db_v1.db", dst)
+    conn = sqlite3.connect(str(dst))
+    conn.execute("PRAGMA user_version=0")
+    conn.commit()
+    conn.close()
+    db_mod.Database(str(dst)).close()               # 先升到最新结构
+    for bak in tmp_path.glob("dumped.db.backup_*.db"):
+        bak.unlink()                                # 清掉上一次的备份
+
+    conn = sqlite3.connect(str(dst))
+    conn.execute("PRAGMA user_version=0")           # 再丢一次版本
     conn.commit()
     conn.close()
 
@@ -266,8 +300,8 @@ def test_restore_clears_tombstone(db_rec):
         assert pid not in {r[0] for r in d.list_deletions()}
 
 
-def test_migration_v1_to_v2_backfills_tombstones(tmp_path):
-    """从 golden v1 库升到 v2：墓碑表建出来，回收站里的删除被回填成墓碑。"""
+def test_migration_v1_backfills_tombstones(tmp_path):
+    """从 golden v1 库升到最新：墓碑表建出来，回收站里的删除被回填成墓碑。"""
     import shutil
     dst = tmp_path / "g.db"
     shutil.copy2(FIXTURES / "db_v1.db", dst)
@@ -279,7 +313,8 @@ def test_migration_v1_to_v2_backfills_tombstones(tmp_path):
 
     d = db_mod.Database(str(dst))
     try:
-        assert d.conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
+            db_migrate.CURRENT_VERSION
         tombs = {r[0] for r in d.list_deletions()}
         assert set(recycled) <= tombs
     finally:
