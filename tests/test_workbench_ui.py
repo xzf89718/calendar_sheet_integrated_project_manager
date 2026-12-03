@@ -72,7 +72,7 @@ def test_cli_new_follow_show_roundtrip(pkg):
     r = run_ui(pkg, "new", "--set", "customer=厂家A",
                "--set", "start_date=2026-01-05", "--note", "立项")
     assert r.returncode == 0
-    assert "已创建项目 " + pid_by_row(pkg) in r.stdout
+    assert "已创建项目 " + pid_by_row(pkg)[:8] in r.stdout
 
     # v5.1.0：status 值域开始校验，必须用 fields.json 里的合法值
     r = run_ui(pkg, "follow", pid_by_row(pkg), "--set", "status=跟进中")
@@ -81,7 +81,7 @@ def test_cli_new_follow_show_roundtrip(pkg):
 
     r = run_ui(pkg, "show", pid_by_row(pkg))
     assert r.returncode == 0
-    assert "项目 " + pid_by_row(pkg) + "  厂家A" in r.stdout
+    assert "项目 " + pid_by_row(pkg)[:8] + "  厂家A" in r.stdout
     assert "历史（2 条，新在上）" in r.stdout
     assert "创建项目" in r.stdout
 
@@ -93,7 +93,7 @@ def test_cli_new_follow_show_roundtrip(pkg):
 def test_cli_show_missing_id_exit_1(pkg):
     r = run_ui(pkg, "show", "99")
     assert r.returncode == 1
-    assert "不存在" in r.stderr
+    assert "找不到" in r.stderr
     assert "Traceback" not in r.stderr
 
 
@@ -267,7 +267,7 @@ def test_cli_cal_readonly(pkg):
     r = run_ui(pkg, "cal", "2026", "1")
     assert r.returncode == 0
     assert "2026-01-05" in r.stdout
-    assert "(" + pid_by_row(pkg) + ")" in r.stdout
+    assert "(" + pid_by_row(pkg)[:8] + ")" in r.stdout
 
 
 def test_cli_fav_flow(pkg):

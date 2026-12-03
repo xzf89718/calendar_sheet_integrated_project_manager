@@ -29,6 +29,9 @@ class BenchError(Exception):
     pass
 
 
+short_id = _db.short_id        # 界面/命令行只显示前 8 位
+
+
 def _cfg() -> Any:
     return _config.CFG
 
@@ -139,6 +142,10 @@ def cmd_list(db: "_db.Database", closed: bool = False,
 # ---------- show / new / follow ----------
 
 def _require_project(db: "_db.Database", pid: str) -> Any:
+    try:
+        pid = db.resolve_project_id(pid)  # v5.2.0：允许只写前 8 位
+    except ValueError as e:
+        raise BenchError(str(e)) from None
     row = db.get_current(pid)
     if row is None:
         raise BenchError(f"项目 {pid} 不存在")

@@ -12,8 +12,36 @@
 import argparse
 import sys
 
+import db as _db
 from db import Database
 import db_recycled.recycled_core as core
+
+
+def _resolve(db: Database, prefix: str, recycled: bool = False) -> str:
+    """把"id 或其前缀"解析成完整 id（回收站表按需查）。
+
+    v5.2.0：CLI 允许只写前 8 位。前缀必须唯一，命中多个就列候选。
+
+    :param db: 数据库连接。
+    :type db: Database
+    :param prefix: 完整 id 或前缀。
+    :type prefix: str
+    :param recycled: True 时在 recycled_projects 里找。
+    :type recycled: bool
+    :return: 完整 id。
+    :rtype: str
+    :raises ValueError: 找不到或前缀命中多个。
+    """
+    table = "recycled_projects" if recycled else "projects"
+    text = str(prefix).strip()
+    rows = [r["id"] for r in db.conn.execute(
+        f"SELECT id FROM {table} WHERE id LIKE ?", (text + "%",))]
+    if len(rows) == 1:
+        return rows[0]
+    if not rows:
+        raise ValueError(f"找不到以 {text} 开头的项目")
+    cands = "、".join(_db.short_id(r) for r in rows[:5])
+    raise ValueError(f"前缀 {text} 命中 {len(rows)} 个，请写长一点：{cands}")
 
 
 def _cmd_list(db: Database) -> None:
@@ -65,13 +93,14 @@ def main(argv: list[str] | None = None) -> int:
                           (f"（新 id={nid}）" if changed else ""))
                 print(f"共恢复 {len(rows)} 个项目。")
             else:
-                nid, changed = core.restore_project(db, args.restore)
+                nid, changed = core.restore_project(
+                    db, _resolve(db, args.restore))
                 print(f"已恢复 {nid}" +
                       (f"（原 id={args.restore} 被占用，换了新 id）"
                        if changed else ""))
             return 0
         if args.purge is not None:
-            core.purge_project(db, args.purge)
+            core.purge_project(db, _resolve(db, args.purge, recycled=True))
             print(f"已永久删除回收项目 {args.purge}。")
             return 0
         if args.empty:

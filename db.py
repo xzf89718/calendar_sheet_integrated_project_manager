@@ -38,6 +38,18 @@ def new_id() -> str:
     return uuid.uuid4().hex
 
 
+def short_id(value: str) -> str:
+    """uuid 的显示用短形式：前 8 位（列表/详情/命令行提示都用它）。
+
+    :param value: 完整 id（32 位 hex）。
+    :type value: str
+    :return: 前 8 位；长度不足时原样返回。
+    :rtype: str
+    """
+    text = str(value)
+    return text[:8] if len(text) > 8 else text
+
+
 def _typed_repr(value: object) -> str:
     """值 -> 带类型标签的稳定文本（哈希输入用）。
 
@@ -327,6 +339,38 @@ class Database:
             if row[1] == "id":
                 return str(row[2]).upper().startswith("INT")
         return False
+
+    def resolve_project_id(self, prefix: str) -> str:
+        """把"id 或其前缀"解析成完整项目 id（CLI 只写前 8 位也能用）。
+
+        前缀必须唯一：命中 0 条报"找不到"，命中多条列出候选让人补全，
+        不做"取第一个"这种猜。
+
+        :param prefix: 完整 id 或它的前缀（至少 4 位）。
+        :type prefix: str
+        :return: 完整项目 id。
+        :rtype: str
+        :raises ValueError: 找不到、前缀太短或命中多个项目。
+        """
+        text = str(prefix).strip()
+        if not text:
+            raise ValueError("项目 id 不能为空")
+        exact = self.conn.execute(
+            "SELECT id FROM projects WHERE id=?", (text,)).fetchone()
+        if exact is not None:
+            return exact["id"]
+        if len(text) < 4:
+            raise ValueError(f"找不到项目 {text}（id 前缀至少 4 位）")
+        rows = [r["id"] for r in self.conn.execute(
+            "SELECT id FROM projects WHERE id LIKE ? ORDER BY created_at",
+            (text + "%",))]
+        if not rows:
+            raise ValueError(f"找不到以 {text} 开头的项目")
+        if len(rows) > 1:
+            cands = "、".join(short_id(r) for r in rows[:5])
+            raise ValueError(
+                f"前缀 {text} 命中 {len(rows)} 个项目，请写长一点：{cands}")
+        return rows[0]
 
     def require_writable(self) -> None:
         """写操作前的守卫：旧库只读打开时抛业务错误。

@@ -25,7 +25,7 @@ CFG: Any
 _CFG_ERR: str | None
 
 try:
-    from db import Database, SNAPSHOT_FIELDS
+    from db import Database, SNAPSHOT_FIELDS, short_id
     from editor import LABELS
     from config import BASE_DIR, CFG
     from calendar_gui import CalendarWidget
@@ -938,6 +938,9 @@ class MainApp(tk.Tk):
 
     def _display(self, r: Any, c: Any)-> Any:
         v = str(r[c])
+        if c in ("id", "project_id"):
+            # v5.2.0：uuid 在界面上只显示前 8 位（完整值仍在库里与 CLI）
+            v = short_id(v)
         kws = [k.casefold() for k in self.search_var.get().split()]
         if kws and c in CFG.search_fields and \
                 any(k in v.casefold() for k in kws):

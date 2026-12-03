@@ -561,3 +561,41 @@ def test_new_db_is_writable(tmp_path, cfg):
         assert len(d.list_projects()) == 1
     finally:
         d.close()
+
+
+# ---------- v5.2.0：id 前缀定位（CLI 只写前 8 位） ----------
+
+def test_resolve_project_id_prefix(cfg, dbs):
+    """前缀唯一时解析成完整 id；完整 id 原样返回。"""
+    pid = dbs.create_project(customer="甲")
+    assert dbs.resolve_project_id(pid) == pid
+    assert dbs.resolve_project_id(pid[:8]) == pid
+    with pytest.raises(ValueError):
+        dbs.resolve_project_id("zzzz")          # 找不到
+    with pytest.raises(ValueError):
+        dbs.resolve_project_id(pid[:2])         # 前缀太短
+
+
+def test_resolve_project_id_ambiguous(cfg, dbs, monkeypatch):
+    """前缀命中多个时列候选，不猜第一个。"""
+    a = dbs.create_project(customer="甲")
+    b = dbs.create_project(customer="乙")
+    # 造一个共同前缀：连同快照的 project_id 一起改（有外键）
+    with dbs.conn:
+        dbs.conn.execute("PRAGMA foreign_keys=OFF")
+        dbs.conn.execute("UPDATE snapshots SET project_id='abcd0001' "
+                         "WHERE project_id=?", (a,))
+        dbs.conn.execute("UPDATE projects SET id='abcd0001' WHERE id=?", (a,))
+        dbs.conn.execute("UPDATE snapshots SET project_id='abcd0002' "
+                         "WHERE project_id=?", (b,))
+        dbs.conn.execute("UPDATE projects SET id='abcd0002' WHERE id=?", (b,))
+        dbs.conn.execute("PRAGMA foreign_keys=ON")
+    with pytest.raises(ValueError) as ei:
+        dbs.resolve_project_id("abcd")
+    assert "命中 2 个" in str(ei.value)
+
+
+def test_short_id_display(cfg):
+    from db import short_id
+    assert short_id("0123456789abcdef") == "01234567"
+    assert short_id("abc") == "abc"
