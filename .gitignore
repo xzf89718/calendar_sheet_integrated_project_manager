@@ -3,6 +3,7 @@
 *.pyc
 __pycache__
 .venv/
+.tmp/
 db_analysis/pie/
 db_analysis/timeline/
 db_analysis/chi2/

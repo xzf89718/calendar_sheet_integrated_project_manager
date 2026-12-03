@@ -22,6 +22,58 @@ from test_workbench_ui import copy_pkg, run_ui
 HAS_MPL = importlib.util.find_spec("matplotlib") is not None
 
 
+def _rel(days):
+    """相对今天的日期字符串（YYYY-MM-DD）。
+
+    用例数据不写死具体日期：写死的日期在"下一个跟进"过完之后会让
+    日差变负、让项目掉出 rolling 窗口，断言随运行日翻脸。
+
+    :param days: 相对今天的天数偏移（可负）。
+    :type days: int
+    :return: 形如 ``2026-12-03`` 的日期字符串。
+    :rtype: str
+    """
+    from datetime import date, timedelta
+    return (date.today() + timedelta(days=days)).isoformat()
+
+
+def _rolling_labels():
+    """rolling 窗口的 12 个月列标签（与 CLI 同一份 window_months）。
+
+    :return: 12 个 ``YY-MM`` 标签，第 0 个是窗口首月、第 6 个是当月。
+    :rtype: list
+    """
+    from datetime import date
+    from db_analysis.algo_timeline import window_months
+    return [lab for _y, _m, lab in window_months("rolling", today=date.today())]
+
+
+def _year_labels():
+    """year 模式的 12 个月列标签（当年 1~12 月）。
+
+    :return: 12 个 ``YY-MM`` 标签，第 0 个是 1 月、最后一个 12 月。
+    :rtype: list
+    """
+    from datetime import date
+    from db_analysis.algo_timeline import window_months
+    return [lab for _y, _m, lab in window_months("year", today=date.today())]
+
+
+def _month_first(index):
+    """rolling 窗口第 index 个月（0 起）的 1 号。
+
+    :param index: 窗口内月份下标，0 = 首月，6 = 当月。
+    :type index: int
+    :return: 该月 1 号的 ``date``。
+    :rtype: datetime.date
+    """
+    from datetime import date
+    from db_analysis.algo_timeline import window_months
+    y, m, _lab = window_months("rolling", today=date.today())[index]
+    return date(y, m, 1)
+
+
+
 def run_ana(pkg, *argv):
     return subprocess.run(
         [sys.executable, "-m", "db_analysis", *argv],
@@ -350,9 +402,13 @@ def test_timeline_nondump_prints_summary_and_writes_file(pkg):
 
 def test_timeline_title_row_and_fixed_col_names(pkg):
     """v3.8.4（用户定）：项目名不是列，是每个表格的第一行；首行带
-    3 日期值/日差/状态；线段行只有 # 线 + 备注。"""
-    _mk(pkg, "甲", "2026-11-01", "2026-11-20")
-    _mk(pkg, "乙", "2026-09-15", "2026-11-25")
+    3 日期值/日差/状态；线段行只有 # 线 + 备注。
+
+    v4.0.0：日期改成相对今天，日差恒为正——原先写死 2026-11 数据，
+    「下一个跟进」一过期日差就变负，断言随运行日翻脸。"""
+    start, nxt = _rel(-20), _rel(10)
+    _mk(pkg, "甲", start, nxt)
+    _mk(pkg, "乙", _rel(-45), _rel(15))
     r = run_ana(pkg, "timeline")
     assert r.returncode == 0, r.stderr
     text = list(pkg.glob("db_analysis/timeline/timeline_*.html"))[0] \
@@ -362,7 +418,7 @@ def test_timeline_title_row_and_fixed_col_names(pkg):
     rows = _tbl_rows(text, "甲")
     assert len(rows) == 5                # 表头 + 4 线段行
     lead = [c for c in _row_cells(rows[1]) if c and not c.startswith("<font")]
-    assert lead[:2] == ["2026-11-01", "2026-11-20"]
+    assert lead[:2] == [start, nxt]
     assert lead[2].isdigit() and lead[3] == "跟进中"
     for i, lab in enumerate(["最近跟进", "今日", "下一个跟进", "关闭"]):
         assert _row_cells(rows[1 + i])[-1] == f"开始-{lab}"
@@ -370,24 +426,30 @@ def test_timeline_title_row_and_fixed_col_names(pkg):
 
 def test_timeline_line_partial_cell_dash_filled(pkg):
     """v3.8.9（用户定）：连线模式被触月格内，范围外用 - 填充（每格
-    恒 4 字符）；点模式用 $ 标记。"""
+    恒 4 字符）；点模式用 $ 标记。
+
+    v4.0.0：锚定到「当月 1 号」，不再写死 2026-11——周位置与月份标签
+    都随运行日重算。"""
     import re
-    _mk(pkg, "甲", "2026-11-01", "2026-11-20")
+    from datetime import timedelta
+    base = _month_first(6)                       # 当月 1 号
+    _mk(pkg, "甲", base.isoformat(),
+        (base + timedelta(days=19)).isoformat())  # 当月 20 号
     # v3.13.1：「最近跟进」端点 = 最新快照日，回写钉死，
     # 否则预期随运行日漂移（日期敏感时间炸弹修复）
     with _db(pkg) as c:
-        c.execute("UPDATE snapshots SET snapshot_at='2026-11-10 12:00:00' "
-                  "WHERE project_id=1")
+        c.execute("UPDATE snapshots SET snapshot_at=? WHERE project_id=1",
+                  ((base + timedelta(days=9)).isoformat() + " 12:00:00",))
     r = run_ana(pkg, "timeline")
     assert r.returncode == 0, r.stderr
     text = list(pkg.glob("db_analysis/timeline/timeline_*.html"))[0] \
         .read_text(encoding="utf-8")
     rows = _tbl_rows(text, "甲")
-    col = _row_cells(rows[0]).index("26-11")
+    col = _row_cells(rows[0]).index(_rolling_labels()[6])
     clean = lambda s: re.sub(r"</?font[^>]*>|#\w{6}", "", s)
-    # 开始-下一个跟进（11-01 ~ 11-20，周 1→3）：26-11 格 = ###-
+    # 开始-下一个跟进（当月 1 号 ~ 20 号，周 1→3）：当月格 = ###-
     assert clean(_row_cells(rows[3])[col]) == "###-"
-    # 开始-最近跟进（11-01 ~ 11-10，周 1→2）：26-11 格 = ##--
+    # 开始-最近跟进（当月 1 号 ~ 10 号，周 1→2）：当月格 = ##--
     assert clean(_row_cells(rows[1])[col]) == "##--"
 
 
@@ -436,8 +498,11 @@ def test_timeline_seg_missing_endpoint_keeps_blank_row(pkg):
 
 def test_timeline_head_tail_marks_when_outside(pkg):
     """头/尾列 = 延伸出窗口时画满 4 个标记（v3.8.10 用户定：填 #，
-    不再填文字标注）。"""
-    _mk(pkg, "老单", "2024-03-10", close="2027-06-15")
+    不再填文字标注）。
+
+    v4.0.0：起止日期相对今天（-800 / +500 天）保证恒在 12 个月窗口外，
+    窗口首月标签从 window_months 取，不再写死 26-05。"""
+    _mk(pkg, "老单", _rel(-800), close=_rel(500))
     with _db(pkg) as c:
         c.execute("UPDATE projects SET status='closed' WHERE id=1")
     r = run_ana(pkg, "timeline")
@@ -451,8 +516,8 @@ def test_timeline_head_tail_marks_when_outside(pkg):
     assert _n_hash(close_row[head_i]) == 4   # 更早列画满 4 个 #
     assert _n_hash(close_row[tail_i]) == 4   # 更晚列画满 4 个 #
     # v3.8.8：延伸出窗口的边缘月格一律填满 4 个 #（不画残格）
-    first_col = _row_cells(rows[0]).index("26-05")
-    seg_cells = _row_cells(rows[1])            # 开始-最近跟进（开始 2024 年）
+    first_col = _row_cells(rows[0]).index(_rolling_labels()[0])
+    seg_cells = _row_cells(rows[1])            # 开始-最近跟进（开始远在窗口前）
     assert _n_hash(seg_cells[first_col]) == 4
     assert _n_hash(rows[4]) == 56    # 12 个月格 48 + 更早更晚各 4
 
@@ -582,17 +647,20 @@ def test_timeline_html_fit_zoom_output(pkg):
     text = hits[0].read_text(encoding="utf-8")
     assert "<table>" in text and 'class="pname"' in text
     assert 'id="page"' in text and "function fit()" in text
-    assert "26-05" in text and "开始-下一个跟进" in text
+    assert _rolling_labels()[0] in text and "开始-下一个跟进" in text
     # v3.8.13：不再产出 markdown 管道表
     assert "| 开始 |" not in text
 
 
 def test_timeline_split_chapters_order_and_nav_links(pkg):
-    """四章顺序 + 文首章导航超链接（用户定）。"""
-    _mk(pkg, "逾期", "2026-09-01", "2026-11-01")
-    _mk(pkg, "正常", "2026-11-01", "2026-11-25")
-    _mk(pkg, "无排期", "2026-08-01")
-    _mk(pkg, "已成单", "2026-05-01", close="2026-10-01")
+    """四章顺序 + 文首章导航超链接（用户定）。
+
+    v4.0.0：四章的判定靠「下一个跟进 - 今天」的正负，日期全部改成相对
+    今天——原先写死 2026-11-25 当「待跟进」，那天一过就掉进「逾期」。"""
+    _mk(pkg, "逾期", _rel(-80), _rel(-10))
+    _mk(pkg, "正常", _rel(-80), _rel(10))
+    _mk(pkg, "无排期", _rel(-60))
+    _mk(pkg, "已成单", _rel(-200), close=_rel(-30))
     with _db(pkg) as c:
         c.execute("UPDATE projects SET status='closed' "
                   "WHERE id=(SELECT MAX(id) FROM projects)")
@@ -647,23 +715,25 @@ def test_timeline_path_explicit_dir_and_refuses_file(pkg):
 
 def test_timeline_dump_prints_csv_only(pkg):
     """--dump：终端只出 csv 文本（无文件写出）。"""
-    _mk(pkg, "甲", "2026-11-01", "2026-11-20")
+    _mk(pkg, "甲", _rel(-20), _rel(10))
     r = run_ana(pkg, "timeline", "--dump")
     assert r.returncode == 0, r.stderr
-    assert "开始,下一个跟进,关闭,日差,更早,26-05,26-06" in r.stdout
+    roll = _rolling_labels()
+    assert f"开始,下一个跟进,关闭,日差,更早,{roll[0]},{roll[1]}" in r.stdout
     assert "<font" not in r.stdout
     assert not list(pkg.glob("db_analysis/timeline/*.html"))
 
 
 def test_timeline_mode_year_columns(pkg):
     """year 模式：月列换成当年 1~12 月。"""
-    _mk(pkg, "甲", "2026-11-01", "2026-11-20")
+    _mk(pkg, "甲", _rel(-20), _rel(10))
     r = run_ana(pkg, "timeline", "--mode", "year")
     assert r.returncode == 0, r.stderr
     text = list(pkg.glob("db_analysis/timeline/timeline_*.html"))[0] \
         .read_text(encoding="utf-8")
-    assert "<th>更早</th><th>26-01</th>" in text
-    assert "<th>26-12</th><th>更晚</th>" in text
+    year = _year_labels()
+    assert f"<th>更早</th><th>{year[0]}</th>" in text
+    assert f"<th>{year[-1]}</th><th>更晚</th>" in text
 
 
 # ---------- timeline 纯逻辑单元测试（不 subprocess） ----------
