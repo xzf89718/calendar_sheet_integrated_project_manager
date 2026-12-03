@@ -60,6 +60,28 @@ def snapshot_fingerprint(project_id: str, snapshot_at: str,
     return hashlib.sha256(raw).hexdigest()[:32]
 
 
+# 把这条快照的全部父指针写进 snapshot_parents：先清后写，seq 从 0 起。
+# 单父场景传一个 id 即可；合并快照传 [第一父, 第二父]。空值（根）直接不写。
+def record_parents(conn: sqlite3.Connection, snapshot_id: str,
+                   parent_ids: list) -> None:
+    conn.execute("DELETE FROM snapshot_parents WHERE snapshot_id=?",
+                 (snapshot_id,))
+    rows = [(snapshot_id, pid, i)
+            for i, pid in enumerate(parent_ids) if pid]
+    if rows:
+        conn.executemany(
+            "INSERT INTO snapshot_parents(snapshot_id, parent_id, seq) "
+            "VALUES (?, ?, ?)", rows)
+
+
+# 删快照前清掉它们的父指针行：snapshot_parents 只是"活快照的索引"，
+# 回收站里的快照不保留（恢复时会按 recycled_snapshots.parent_id 重建）
+def forget_parents(conn: sqlite3.Connection, project_id: str) -> None:
+    conn.execute(
+        "DELETE FROM snapshot_parents WHERE snapshot_id IN "
+        "(SELECT id FROM snapshots WHERE project_id=?)", (project_id,))
+
+
 def _check_bounds(name: str, value: float) -> str | None:
     spec = next((f for f in CFG.fields if f.get("name") == name), None)
     if not spec:
@@ -181,6 +203,22 @@ CREATE INDEX IF NOT EXISTS idx_snap_parent
     ON snapshots(project_id, parent_id);
 """
 
+# 快照的全部父指针（v5.8.0）。seq=0 与 snapshots.parent_id 同值（冗余，链遍历
+# 继续读 parent_id 列，不用改一行），seq=1.. 是额外父——合并快照有两个来路：
+# 第一父 = target 原 HEAD，第二父 = source 原 HEAD。现有所有写入路径都只有一个
+# 父，所以表里 seq=0 是唯一一行；多父由 db_merge 写入。
+_PARENTS_SQL = """
+CREATE TABLE IF NOT EXISTS snapshot_parents (
+    snapshot_id TEXT NOT NULL,
+    parent_id   TEXT NOT NULL,
+    seq         INTEGER NOT NULL,                  -- 0 = 第一父，1.. = 额外父
+    PRIMARY KEY (snapshot_id, seq)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sparent_parent
+    ON snapshot_parents(parent_id);
+"""
+
 _FAV_SQL = """
 CREATE TABLE IF NOT EXISTS collections(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -299,6 +337,7 @@ class Database:
         # v5.3.0：先跑版本迁移（旧库在这里就地升级），再建表/补列
         db_migrate.migrate(self.conn, path, {
             "schema": _SCHEMA,
+            "parents_sql": _PARENTS_SQL,
             "recycled_schema": _recycled_schema_sql(),
             "fav_schema": _FAV_SQL,
             "deletions_sql": _DELETIONS_SQL,
@@ -307,6 +346,7 @@ class Database:
             "snapshot_fields": SNAPSHOT_FIELDS,
         })
         self.conn.executescript(_SCHEMA)
+        self.conn.executescript(_PARENTS_SQL)   # v5.8.0：父指针全量表（含额外父）
         db_migrate.mark_current(self.conn)   # 空库/已升级库幂等盖章
         self._reconcile_columns()
         self._ensure_fav_tables()
@@ -498,6 +538,7 @@ class Database:
             self._recycle_project(project_id)
             return
         with self.conn:
+            forget_parents(self.conn, project_id)
             self.conn.execute("DELETE FROM snapshots WHERE project_id=?",
                               (project_id,))
             self.conn.execute("DELETE FROM projects WHERE id=?",
@@ -532,6 +573,7 @@ class Database:
                 f"({','.join(snap_cols)}, recycled_at) "
                 f"SELECT {','.join(snap_cols)}, datetime('now','localtime') "
                 f"FROM snapshots WHERE project_id=?", (project_id,))
+            forget_parents(self.conn, project_id)
             self.conn.execute("DELETE FROM snapshots WHERE project_id=?",
                               (project_id,))
             # 项目行搬运
@@ -804,6 +846,7 @@ class Database:
         self.conn.execute(
             f"INSERT INTO snapshots({','.join(cols)}) "
             f"VALUES ({','.join('?'*len(cols))})", vals)
+        record_parents(self.conn, sid, [old["id"] if old else None])
         # 联动判定只信"有效信息"：快照本体按传入字段原样落库（部分字段
         # 快照的未传列 = NULL，属调用方约定），但项目行的标题/开关不能
         # 凭部分字段判定——未传时从项目当前行继承（v3.3.2 修复的 BUG：
@@ -848,6 +891,13 @@ class Database:
     def get_snapshot(self, snapshot_id: str) -> "sqlite3.Row | None":
         return self.conn.execute(
             "SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
+
+    # 这条快照的全部父指针，按 seq 排（[0] = 第一父，与 parent_id 同值）。
+    # 单父快照长度为 1；合并快照长度 2（第一父 target、第二父 source）；根为空
+    def parents_of(self, snapshot_id: str) -> list:
+        return [r["parent_id"] for r in self.conn.execute(
+            "SELECT parent_id FROM snapshot_parents WHERE snapshot_id=? "
+            "ORDER BY seq", (snapshot_id,))]
 
     # 沿 parent_id 从这条快照回溯到首条（含自己，自己在前）。NULL = 根，
     # 走到它为止；迁移前的老库 parent_id 全是 NULL，此时只返回自己这一条。
