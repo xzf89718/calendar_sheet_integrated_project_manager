@@ -1,4 +1,4 @@
-# 日历表格聚合项目跟进工作台 v5.1.0
+# 日历表格聚合项目跟进工作台 v5.1.1
 
 <img src="icon/pm_workbench_icon.png" width="300" alt="日历·表格·分析">
 
@@ -64,8 +64,8 @@ uv run python -m db_analysis pie --field city
 
 ```text
 请帮我部署 pm_workbench（日历表格聚合项目跟进工作台）：
-1. 从仓库获取源码（Gitee: https://gitee.com/xu-zifeng/cal-sheet-combine-management-framework
-   或 GitHub: https://github.com/xzf89718/calendar_sheet_integrated_project_manager.git）；
+1. 从仓库获取源码（主库 Gitee：https://gitee.com/xu-zifeng/cal-sheet-combine-management-framework
+   ；GitHub 镜像：https://github.com/xzf89718/calendar_sheet_integrated_project_manager.git）；
 2. 按仓库 README.md 的「安装与启动」一节安装依赖并启动（需要 Python 3.9~3.14）；
 3. 启动失败时阅读报错并修复，可参考 README 的排障段落与 FIELDS-CONFIG.md；
 4. 部署完成后告诉我：如何启动、数据文件在哪、如何备份。
@@ -73,8 +73,10 @@ uv run python -m db_analysis pie --field city
 
 仓库地址（手动下载用）：
 
-- Gitee：https://gitee.com/xu-zifeng/cal-sheet-combine-management-framework
-- GitHub：https://github.com/xzf89718/calendar_sheet_integrated_project_manager
+- **Gitee（主库）**：https://gitee.com/xu-zifeng/cal-sheet-combine-management-framework
+  ——开发、PR、issue 都在这里
+- **GitHub（镜像）**：https://github.com/xzf89718/calendar_sheet_integrated_project_manager
+  ——只同步 `main` 与 tag，不接收 PR/issue；两边内容可能短暂不一致，以 Gitee 为准
 
 > **免责声明**：AI 会在你的机器上执行命令，关键操作（删除、覆盖、
 > 修改系统配置）请自行核对后再放行；作者不为 AI 执行结果导致的
@@ -188,4 +190,4 @@ uv run python -m db_analysis timeline --split        # 项目时间线（HTML，
 ---
 
 LICENSE: MIT（Copyright (c) 2026 Ken）。开发历史由 git 管理，
-Gitee/GitHub 双远程仓库同步。
+主库在 Gitee（`origin`），GitHub 只做 `main` 与 tag 的镜像。
