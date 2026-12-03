@@ -40,7 +40,7 @@ CORE_APPEND_KEY = "append"
 CORE_CALENDAR_KEYS = CORE_DATE_KEYS + (CORE_APPEND_KEY,)
 
 
-def validate_config_data(data):
+def validate_config_data(data: object) -> list[str]:
     errs = []
     if not isinstance(data, dict):
         return ["fields.json 的根节点必须是 JSON 对象"]
@@ -224,7 +224,7 @@ def validate_config_data(data):
 # ValueError（由入口打印清单退出，不建库、不弹窗）。
 # 用法：模块级只实例化一次（config.CFG），其余模块 import 时取用；运行期不变。
 class Config:
-    def __init__(self, path=None):
+    def __init__(self, path: str | None = None) -> None:
         with open(path or _CFG_PATH, encoding="utf-8") as f:
             data = json.load(f)
         # 配置校验器（v2.6.0）：启动即全量核对 fields.json，错误逐条列出
@@ -490,7 +490,7 @@ class Config:
             })
 
 
-    def io_format(self, key):
+    def io_format(self, key: str) -> str:
         return "csv" if self.io_ui.get(key) == "csv" else "excel"
 
 

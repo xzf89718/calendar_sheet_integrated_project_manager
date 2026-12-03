@@ -6,6 +6,7 @@
 # 约束：缺省值必须能让窗口完整显示（不裁切）；同一份配置对 main.py 与各子包
 #   共用，改默认值要同时回归 test_gui_layout。
 
+import tkinter as tk
 from tkinter import font as _tkfont
 from tkinter import ttk as _ttk
 
@@ -15,15 +16,16 @@ _FONT_NAMES = ("TkDefaultFont", "TkTextFont", "TkHeadingFont",
                "TkMenuFont", "TkFixedFont")
 
 
-def _pos_int(v, fallback):
+def _pos_int(v: int | str | None, fallback: int) -> int:
     try:
-        n = int(v)
+        # v 来自 fields.json 的松散 JSON（可能是 int / 数字字符串 / None）
+        n = int(v)  # type: ignore[arg-type]
         return n if n > 0 else fallback
     except (TypeError, ValueError):
         return fallback
 
 
-def apply(root, name):
+def apply(root: tk.Tk | tk.Toplevel, name: str) -> None:
     ui = CFG.ui if isinstance(CFG.ui, dict) else {}
     sec = ui.get(name, {})
     f = sec.get("font", {}) if isinstance(sec, dict) else {}
@@ -43,8 +45,10 @@ def apply(root, name):
                     font=("", _pos_int(f.get("heading_size"), 13), "bold"))
 
 
-def apply_window(root, name, default_w, default_h,
-                 default_min_w=None, default_min_h=None):
+def apply_window(root: tk.Tk | tk.Toplevel, name: str,
+                 default_w: int, default_h: int,
+                 default_min_w: int | None = None,
+                 default_min_h: int | None = None) -> None:
     ui = CFG.ui if isinstance(CFG.ui, dict) else {}
     sec = ui.get(name, {})
     w = sec.get("window", {}) if isinstance(sec, dict) else {}

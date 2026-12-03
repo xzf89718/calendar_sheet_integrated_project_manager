@@ -40,6 +40,7 @@ files = ["."]
 exclude = '(^|/)(\.venv|\.tmp|build|dist|docs|scripts|tests)/'
 disallow_untyped_defs = true
 warn_unused_ignores = true
-warn_return_any = true
+# 暂不开 warn_return_any：CFG / 配置字典这类动态取值会让它大量误报，
+# 等 CFG 视图本身加上 TypedDict 再开。
 no_implicit_optional = true
 ignore_missing_imports = true

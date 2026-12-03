@@ -18,7 +18,7 @@ from db import Database
 import db_assign.assign_core as core
 
 
-def _resolve_field(name_or_label):
+def _resolve_field(name_or_label: str) -> str | None:
     from config import CFG
     cols = [c for c, _h in CFG.display_cols if c != "id"]
     if name_or_label in cols:
@@ -29,7 +29,7 @@ def _resolve_field(name_or_label):
     return None
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="db_assign", description="对整个库统一给一列赋值（走快照可回溯）")
     ap.add_argument("db", nargs="?", help="数据库路径")

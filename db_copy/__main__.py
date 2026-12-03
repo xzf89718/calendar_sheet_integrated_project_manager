@@ -16,7 +16,7 @@ from db import Database
 import db_copy.copy_core as core
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="db_copy", description="把源库项目（含全部历史）追加到目标库")
     ap.add_argument("src", nargs="?", help="源库 A 路径")

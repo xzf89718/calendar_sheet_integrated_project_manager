@@ -8,7 +8,7 @@
 import csv
 from datetime import datetime
 
-from db import normalize_date
+from db import Database, normalize_date
 from config import CFG
 
 DATE_FIELDS = set(CFG.date_fields)
@@ -19,7 +19,7 @@ FLOAT_FIELDS = set(CFG.float_fields)
 ALIASES = CFG.header_map
 
 
-def _cell_to_field(field, val):
+def _cell_to_field(field: dict, val: object) -> object:
     if val is None:
         return None
     if isinstance(val, datetime):
@@ -52,7 +52,9 @@ def _cell_to_field(field, val):
     return s
 
 
-def import_file(db, path, template=None, changed_by="导入", fmt=None):
+def import_file(db: Database, path: str, template: dict | None = None,
+                changed_by: str = "导入",
+                fmt: str | None = None) -> tuple[int, list[int], list[str]]:
     lower = path.lower()
     if fmt == "csv" and not lower.endswith(".csv"):
         raise ValueError("--csv 只接受 .csv 文件："

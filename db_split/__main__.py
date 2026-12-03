@@ -16,7 +16,7 @@ from db import Database
 import db_split.split_core as core
 
 
-def _resolve_field(name_or_label):
+def _resolve_field(name_or_label: str) -> str | None:
     from config import CFG
     cols = [c for c, _h in CFG.display_cols if c != "id"]
     if name_or_label in cols:
@@ -27,7 +27,7 @@ def _resolve_field(name_or_label):
     return None
 
 
-def _cmd_preview(db, field, label):
+def _cmd_preview(db: Database, field: str, label: str) -> int:
     counts = core.preview(db, field)
     if not counts:
         print("源库里没有项目。")
@@ -38,7 +38,7 @@ def _cmd_preview(db, field, label):
     return 0
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="db_split", description="按某列取值把源库拆成多个库文件")
     ap.add_argument("db", nargs="?", help="源库路径，如 xxx.db")
