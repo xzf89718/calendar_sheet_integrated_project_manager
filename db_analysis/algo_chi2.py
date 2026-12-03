@@ -1,19 +1,19 @@
 # -*- coding: utf-8 -*-
-"""卡方列联表算法（v3.17.0）：两个分类变量的独立性检验。
+# 卡方列联表算法（v3.17.0）：两个分类变量的独立性检验。
+#
+# 给证据不给结论：输出列联表 + Pearson 卡方统计量 + 自由度 + p 值 +
+# Cramér's V 效应量 + 期望频数体检，不判定"相关/无关"。2×2 表且最小
+# 期望频数 <5 时另给 Fisher 精确检验（双侧），输出注明本次用了什么检验。
+#
+# - 默认不合并长尾（v3.17.0 用户定）；--top N 才把行/列取值数压到 N，
+# 超出合并「其他」（合并改变检验口径，故默认关闭）
+# - 可用字段由 fields.json 的 chi2.fields 配置；缺省 = 全部
+# choice/status 字段；date、数值型（int/float）与 multiline（跟进简介
+# 类长文本）永不纳入（v3.17.1）；--row/--col 同字段直接拒绝（对角表
+# 必然假「完全相关」，v3.17.1）
+# - 输出 HTML 整页（仿 timeline）；--dump 导出用到的观测数据 csv
+# （utf-8-sig + 纯 LF，与导出端编码纪律一致）
 
-给证据不给结论：输出列联表 + Pearson 卡方统计量 + 自由度 + p 值 +
-Cramér's V 效应量 + 期望频数体检，不判定"相关/无关"。2×2 表且最小
-期望频数 <5 时另给 Fisher 精确检验（双侧），输出注明本次用了什么检验。
-
-- 默认不合并长尾（v3.17.0 用户定）；--top N 才把行/列取值数压到 N，
-  超出合并「其他」（合并改变检验口径，故默认关闭）
-- 可用字段由 fields.json 的 chi2.fields 配置；缺省 = 全部
-  choice/status 字段；date、数值型（int/float）与 multiline（跟进简介
-  类长文本）永不纳入（v3.17.1）；--row/--col 同字段直接拒绝（对角表
-  必然假「完全相关」，v3.17.1）
-- 输出 HTML 整页（仿 timeline）；--dump 导出用到的观测数据 csv
-  （utf-8-sig + 纯 LF，与导出端编码纪律一致）
-"""
 import csv
 
 from config import CFG
@@ -25,26 +25,10 @@ OTHER = "其他"
 
 
 def _bucket(v):
-    """原始取值 -> 归段名：None/空串归「（空）」，其余转字符串。
-
-    :param v: 数据库原始取值。
-    :type v: object
-    :return: 归段名。
-    :rtype: str
-    """
     return str(v) if v not in (None, "") else EMPTY
 
 
 def _axis_order(names_totals, top):
-    """一个轴的取值排序：合计降序（同值按名升序），top>0 时尾部并入「其他」。
-
-    :param names_totals: {取值: 边缘合计}。
-    :type names_totals: dict
-    :param top: 取值数上限；0 = 不合并。
-    :type top: int
-    :return: (保留取值有序列表, 被合并取值列表)。
-    :rtype: tuple
-    """
     ordered = sorted(names_totals.items(), key=lambda kv: (-kv[1], kv[0]))
     if top and len(ordered) > top:
         return [k for k, _n in ordered[:top]], \
@@ -53,15 +37,6 @@ def _axis_order(names_totals, top):
 
 
 def _build_table(pairs, top):
-    """原始配对 -> 列联表：归段、双轴 top 合并、边际合计。
-
-    :param pairs: [(行原始值, 列原始值), ...]。
-    :type pairs: list
-    :param top: 每轴取值数上限；0 = 不合并。
-    :type top: int
-    :return: (rows, cols, obs, rtot, ctot, n)。
-    :rtype: tuple
-    """
     cells = {}
     rtot, ctot = {}, {}
     for rv, cv in pairs:
@@ -93,27 +68,6 @@ def _build_table(pairs, top):
 
 
 def _stats(rows, cols, obs, rtot, ctot, n):
-    """列联表统计量：Pearson 卡方 + 自由度 + p 值 + Cramér's V。
-
-    2×2 且最小期望频数 <5 时附 Fisher 精确检验（双侧）。p 值需要
-    scipy；缺失时抛 AnalysisError（v3.17.0 起 scipy 为必需依赖，
-    此处保留防御）。
-
-    :param rows: 行取值列表。
-    :type rows: list
-    :param cols: 列取值列表。
-    :type cols: list
-    :param obs: 观测频数二维表。
-    :type obs: list
-    :param rtot: 行边缘合计。
-    :type rtot: list
-    :param ctot: 列边缘合计。
-    :type ctot: list
-    :param n: 总样本量。
-    :type n: int
-    :return: {chi2, dof, p, cramers_v, fisher_p, method, warnings}。
-    :rtype: dict
-    """
     try:
         from scipy import stats
     except ImportError:
@@ -146,14 +100,6 @@ def _stats(rows, cols, obs, rtot, ctot, n):
 
 
 def _validate_axis(name, field):
-    """校验 chi2 的行/列字段：存在、且在 chi2 允许清单内。
-
-    :param name: 选项名（"--row"/"--col"，报错文案用）。
-    :type name: str
-    :param field: 字段英文 name。
-    :type field: str
-    :raises AnalysisError: 字段不存在或不允许时。
-    """
     if field not in CFG.names:
         raise AnalysisError(f"{name} 不存在的字段：{field}"
                             f"（可用：{'、'.join(CFG.names)}）")
@@ -167,31 +113,6 @@ def _validate_axis(name, field):
 
 def cmd_chi2(db, row, col, closed=False, top=0, where=None,
              date_field=None, d1=None, d2=None):
-    """卡方列联表内核：取配对、建表、算统计量，结果字典交渲染层。
-
-    :param db: 已打开的库。
-    :type db: db.Database
-    :param row: 行字段英文 name。
-    :type row: str
-    :param col: 列字段英文 name。
-    :type col: str
-    :param closed: 是否含已归档项目。
-    :type closed: bool
-    :param top: 每轴取值数上限；0 = 不合并（默认）。
-    :type top: int
-    :param where: --where 筛选列表。
-    :type where: list 或 None
-    :param date_field: 日期区间作用的列。
-    :type date_field: str 或 None
-    :param d1: 区间起点。
-    :type d1: str 或 None
-    :param d2: 区间终点。
-    :type d2: str 或 None
-    :return: 结果字典（表、边际、统计量、method、warnings、字段名与 label）。
-    :rtype: dict
-    :raises AnalysisError: 字段不允许、行列同字段、无匹配项目或表
-        退化为 1 格时。
-    """
     if row == col:
         raise AnalysisError(f"--row 与 --col 是同一字段（{row}）：对角列"
                             f"联表必然呈现「完全相关」，没有分析意义；"
@@ -217,28 +138,10 @@ def cmd_chi2(db, row, col, closed=False, top=0, where=None,
 
 
 def _fmt_p(p):
-    """p 值格式化：常规 %.4g，极小值显 <0.0001。
-
-    :param p: p 值。
-    :type p: float
-    :return: 格式化字符串。
-    :rtype: str
-    """
     return "<0.0001" if p < 0.0001 else f"{p:.4g}"
 
 
 def format_text(res, conds, scope):
-    """终端文本：观测表（含边际）+ 统计量 + 检验方法 + 告警。
-
-    :param res: cmd_chi2 的结果字典。
-    :type res: dict
-    :param conds: 筛选摘要（文件名同款，终端回显）。
-    :type conds: str
-    :param scope: 口径说明文字。
-    :type scope: str
-    :return: 完整终端输出文本。
-    :rtype: str
-    """
     out = [f"行：{res['row_label']}（{res['row_field']}）  "
            f"列：{res['col_label']}（{res['col_field']}）  "
            f"共 {res['n']} 个项目"]
@@ -306,38 +209,9 @@ window.addEventListener('load',fit);
 
 
 def render_html(res, conds, scope):
-    """HTML 整页渲染：观测表 + 期望表 + 统计量 + 告警 + 口径页脚。
-
-    观测表中 |标准化残差| >= 2 的格子染色（正残差浅红 = 超预期，
-    负残差浅蓝 = 低于预期）——给证据，不给"相关"结论。
-
-    :param res: cmd_chi2 的结果字典。
-    :type res: dict
-    :param conds: 筛选摘要。
-    :type conds: str
-    :param scope: 口径说明文字。
-    :type scope: str
-    :return: 完整 HTML 文本。
-    :rtype: str
-    """
     width = max(12, max(len(c) for c in res["cols"]) + 2)
 
     def _table(title, matrix, margins_r, margins_c, hi=False):
-        """渲染一张矩阵表（观测或期望），可按要求染标准化残差格子。
-
-        :param title: 表标题（h2）。
-        :type title: str
-        :param matrix: 二维数据（与 res 维度一致）。
-        :type matrix: list
-        :param margins_r: 行边缘合计。
-        :type margins_r: list
-        :param margins_c: 列边缘合计。
-        :type margins_c: list
-        :param hi: True = 按标准化残差染 |残差| >= 2 的格子。
-        :type hi: bool
-        :return: 表的 HTML 片段。
-        :rtype: str
-        """
         out = [f"<h2>{title}</h2>", "<table>",
                "<tr><th></th>" + "".join(f"<th>{c}</th>"
                                          for c in res["cols"])
@@ -395,17 +269,6 @@ def render_html(res, conds, scope):
 
 
 def dump_csv(res, path):
-    """列联表观测数据 -> csv 文件（utf-8-sig + 纯 LF）。
-
-    宽表 + 边际合计：首列行取值，其后每列一个列取值，末列合计，
-    末行合计——即检验实际用到的全部数据。
-
-    :param res: cmd_chi2 的结果字典。
-    :type res: dict
-    :param path: 输出路径，必须 .csv 结尾。
-    :type path: str
-    :raises AnalysisError: 路径不是 .csv 时。
-    """
     if not str(path).lower().endswith(".csv"):
         raise AnalysisError("--dump 只支持 .csv 路径："
                             f"{path}")

@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""库复制器命令行入口。
+# 库复制器命令行入口。
+#
+# 用法：
+# python -m db_copy <A.db> <B.db> <pid...>   把 A 库选中的项目复制到 B 库
+# python -m db_copy <A.db> <B.db> --all      复制 A 库全部项目
+# python -m db_copy gui [--show-icon|--no-show-icon]   图形界面（A/B 对照视图）
+#
+# 只新增：B 库已有数据不会被修改或删除；项目与快照在 B 库获得全新 id，
+# 快照时间与内容原样保留（含完整历史）。
 
-用法：
-  python -m db_copy <A.db> <B.db> <pid...>   把 A 库选中的项目复制到 B 库
-  python -m db_copy <A.db> <B.db> --all      复制 A 库全部项目
-  python -m db_copy gui [--show-icon|--no-show-icon]   图形界面（A/B 对照视图）
-
-只新增：B 库已有数据不会被修改或删除；项目与快照在 B 库获得全新 id，
-快照时间与内容原样保留（含完整历史）。
-"""
 import argparse
 import sys
 
@@ -17,16 +17,6 @@ import db_copy.copy_core as core
 
 
 def main(argv=None):
-    """db_copy CLI 总入口（python -m db_copy）。
-
-    gui 子命令转交图形界面；CLI 要求源库/目标库 + 项目 id（或 --all），
-    先做兼容性检查再复制，失败整体回滚。
-
-    :param argv: 参数列表，None = sys.argv[1:]。
-    :type argv: list 或 None
-    :return: 进程退出码（0 成功 / 1 业务错误 / 2 参数错误）。
-    :rtype: int
-    """
     ap = argparse.ArgumentParser(
         prog="db_copy", description="把源库项目（含全部历史）追加到目标库")
     ap.add_argument("src", nargs="?", help="源库 A 路径")

@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""阅读 UI：项目详情 = 当前状态 + 快照时间线（日记/追溯）+ 任意两版对比。
+# 职责：项目详情窗（ProjectReader）——当前状态 + 跟进时间线 + 任意两版快照的
+#   逐字段红色高亮对比。
+# 对外入口：ProjectReader、DiffWindow、ConfirmDialog。
+# 依赖：db（只读查询）、config.CFG（列与标签）。
+# 约束：只读，绝不写库；时间线只显示改动摘要，全文在对比窗里。
 
-对比差异用红色高亮。本模块只读数据库，不写。
-跟进历史列表只显示每次的改动摘要；最新一条跟进记录单独展示。
-"""
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -15,19 +16,13 @@ DIFF_IGNORE = {"id", "project_id", "snapshot_at", "changed_by",
                "change_summary"}  # 跟进记录纳入统一对比
 
 
+# 项目详情窗：上"当前状态"、中"跟进时间线"、下"两版对比"。
+# 构造：ProjectReader(master, db, project_id, on_changed=None)——db 是
+# Database 实例，on_changed 在窗内改过数据后回调主窗口刷新。
+# 成员分组：时间线渲染、对比窗打开（DiffWindow）、删除确认（ConfirmDialog）。
+# 用法：main.py 双击项目行时打开；只读，改数据走按钮回调出去的编辑器。
 class ProjectReader(tk.Toplevel):
     def __init__(self, master, db, project_id, on_changed=None):
-        """构造项目详情窗：左"当前状态"（可滚动）+ 右"跟进历史"时间线 + 对比入口。
-
-        :param master: 父窗口
-        :type master: tkinter.Misc
-        :param db: 数据库连接
-        :type db: db.Database
-        :param project_id: 项目 id
-        :type project_id: int
-        :param on_changed: 数据变动回调（编辑/删除后由主窗口刷新用）
-        :type on_changed: callable 或 None
-        """
         super().__init__(master)
         self.db = db
         self.project_id = project_id
@@ -40,8 +35,6 @@ class ProjectReader(tk.Toplevel):
         self.grab_set()
 
     def _build(self):
-        """搭界面：历史版本横幅（默认隐藏，before= 钉顶）+ 左可滚动画布（限高字段给
-        固定行数 + 滚动条）+ 右时间线列表与"最新跟进记录"区。"""
         self.geometry("1300x760")      # 默认窗口更宽，富余宽度全给当前状态
         root = tk.Frame(self, padx=8, pady=8)
         root.pack(fill="both", expand=True)
@@ -132,38 +125,21 @@ class ProjectReader(tk.Toplevel):
         self.snap_rows = []
 
     def _reflow(self, canvas, win, e):
-        """画布宽度变化：内容窗跟着宽，字段值换行宽度跟随实际宽度。
-
-        不换行的病根：wraplength 写死 360，窗口拉窄时长行超出画布边缘被裁。
-        改为 wraplength = 画布宽 - 标签列宽，文字永远在可视区内换行。
-
-        :param canvas: 左侧可滚动画布
-        :type canvas: tkinter.Canvas
-        :param win: 画布上的内容窗 id
-        :type win: int
-        :param e: Configure 事件（带新宽度）
-        :type e: tkinter.Event
-        """
         canvas.itemconfigure(win, width=e.width)
         wrap = max(120, e.width - 150)
         for lbl in self.cur_labels.values():
             lbl.config(wraplength=wrap)
 
     def _load(self):
-        """载入最新状态：填左侧面板、重建历史列表、藏横幅。"""
         self._show_snapshot(self.db.get_current(self.project_id))
         self.viewing_hist = False
         self.banner.pack_forget()
 
     def _show_latest(self):
-        """回到最新版本（横幅按钮）并重载。"""
         self._load()
         self.listbox.selection_clear(0, "end")
 
     def _view_selected(self):
-        """查看选中条目对应的历史版本（按钮触发，与多选对比互不干扰）。
-
-        选中最新一条时等价于回到最新。"""
         sel = self.listbox.curselection()
         if len(sel) != 1:
             messagebox.showinfo("提示", "请先在历史列表里选中一条记录",
@@ -184,11 +160,6 @@ class ProjectReader(tk.Toplevel):
         self.banner.pack(fill="x", pady=(0, 6), before=self.left_wrap)
 
     def _show_snapshot(self, cur):
-        """把某条快照（或当前状态）填进左侧面板并重建历史列表。
-
-        :param cur: 快照行（sqlite3.Row）或 None
-        :type cur: sqlite3.Row 或 None
-        """
         for f, lbl in self.cur_labels.items():
             lbl.config(text="" if cur is None or cur[f] is None
                        else str(cur[f]))
@@ -212,13 +183,10 @@ class ProjectReader(tk.Toplevel):
         self.note_lbl.config(text=latest_note or "（无）")
 
     def _edit(self):
-        """打开编辑器添加跟进；保存后经 _reload 刷新本窗并通知主窗口。"""
         SnapshotEditor(self, self.db, self.project_id,
                        on_saved=lambda pid: self._reload())
 
     def _delete(self):
-        """删除项目：回收站开启时移入回收站（可恢复），否则物理删除（不可恢复），
-        均需二次确认；完成后回调 on_changed 并关闭本窗。"""
         p = self.db.get_project(self.project_id)
         if CFG.recycle_bin_enabled:
             # 回收站开启（v3.1.0）：删除 = 移入回收站，可恢复；
@@ -241,13 +209,11 @@ class ProjectReader(tk.Toplevel):
         self.destroy()
 
     def _reload(self):
-        """编辑保存后的刷新：重载本窗内容并通知主窗口数据已变。"""
         self._load()
         if self.on_changed:
             self.on_changed()
 
     def _diff(self):
-        """取历史列表选中的两条快照，打开 DiffWindow 逐字段对比。"""
         sel = self.listbox.curselection()
         if len(sel) != 2:
             messagebox.showinfo("提示", "请选中两条记录", parent=self)
@@ -256,19 +222,9 @@ class ProjectReader(tk.Toplevel):
         DiffWindow(self, a, b)
 
 
+# 屏幕居中的确认弹窗。result 为 True/False。
 class ConfirmDialog(tk.Toplevel):
-    """屏幕居中的确认弹窗。result 为 True/False。"""
-
     def __init__(self, master, title, message):
-        """屏幕居中的确认弹窗（模态等待，返回时 result 已定）。
-
-        :param master: 父窗口
-        :type master: tkinter.Misc
-        :param title: 窗口标题
-        :type title: str
-        :param message: 正文文本
-        :type message: str
-        """
         super().__init__(master)
         self.title(title)
         self.result = False
@@ -294,40 +250,21 @@ class ConfirmDialog(tk.Toplevel):
         self.wait_window()          # 模态等待，返回时 result 已定
 
     def _yes(self):
-        """确定：result=True 并关闭。"""
         self.result = True
         self.destroy()
 
     def _no(self):
-        """取消：result=False 并关闭。"""
         self.result = False
         self.destroy()
 
 
 def _one_line(s):
-    """多行文本压成一行显示，换行处标 ↵。
-
-    :param s: 任意文本；None 返回空串
-    :type s: object
-    :return: 单行显示文本
-    :rtype: str
-    """
     return "" if s is None else str(s).replace("\n", " ↵ ")
 
 
+# 两版快照逐字段对比（含跟进记录），不同标红，长行可横滚。
 class DiffWindow(tk.Toplevel):
-    """两版快照逐字段对比（含跟进记录），不同标红，长行可横滚。"""
-
     def __init__(self, master, snap_a, snap_b):
-        """两版快照逐字段对比（跟进记录纳入统一对比），不同标红，长行可横滚。
-
-        :param master: 父窗口
-        :type master: tkinter.Misc
-        :param snap_a: 快照 A（sqlite3.Row）
-        :type snap_a: sqlite3.Row
-        :param snap_b: 快照 B（sqlite3.Row）
-        :type snap_b: sqlite3.Row
-        """
         super().__init__(master)
         self.title(f"对比  #{snap_a['id']} ↔ #{snap_b['id']}")
         cols = ("field", "a", "b")

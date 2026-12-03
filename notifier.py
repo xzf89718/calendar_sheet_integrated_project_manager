@@ -1,12 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Windows 通知推送（当天事项）。
+# 职责：当天事项的 Windows 通知推送，探测 windows-toasts / win10toast 两个后端。
+# 对外入口：available()、notify()、build_today_message()。
+# 依赖：可选第三方 windows-toasts（Python>=3.9 且 Windows 才装）。
+# 约束：非 Windows 或后端缺失时静默返回 False，不影响任何其它功能；
+#   workbench_ui notify 按设计只打印终端、不弹系统通知。
 
-可选依赖（Windows）：
-    uv sync                 # 装 pyproject.toml 里的 windows-toasts
-                            # （Win10/11 原生通知，Python>=3.9）
-    win10toast 是备选后端，需自行安装，不在 pyproject.toml 里。
-未安装时 notify() 静默返回 False，不影响其他功能。
-"""
 import platform
 
 from config import CFG
@@ -16,9 +14,6 @@ _backends = None
 
 
 def _load_backends():
-    """探测可用的通知后端（windows_toasts / win10toast），只探一次。
-
-    非 Windows 或都没装时后端列表为空，notify() 恒返回 False。"""
     global _backends
     if _backends is not None:
         return
@@ -38,25 +33,11 @@ def _load_backends():
 
 
 def available():
-    """当前可用的推送后端列表（空 = 不可用）。
-
-    :return: 后端名字符串列表
-    :rtype: list
-    """
     _load_backends()
     return list(_backends)
 
 
 def notify(title, lines):
-    """推送一条通知；两个后端依次尝试，成功即返回。
-
-    :param title: 通知标题
-    :type title: str
-    :param lines: 内容行列表
-    :type lines: list
-    :return: 推送是否成功（无后端或异常时 False）
-    :rtype: bool
-    """
     _load_backends()
     if "windows_toasts" in _backends:
         try:
@@ -78,13 +59,6 @@ def notify(title, lines):
 
 
 def build_today_message(entries):
-    """把当天条目聚合成 (标题, 内容行列表)：按类别计数，每类最多列 3 条。
-
-    :param entries: 当日日历条目 dict 列表
-    :type entries: list
-    :return: 二元组（标题, 内容行列表，最多 6 行）
-    :rtype: tuple
-    """
     by = {}
     for e in entries:
         by.setdefault(e["kind"], []).append(e["text"])

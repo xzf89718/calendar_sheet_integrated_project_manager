@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""批量赋值器（子模块）：对**整个库**统一给一列赋值，带只读预览。
+# 批量赋值器（子模块）：对**整个库**统一给一列赋值，带只读预览。
+#
+# 设计哲学：克制 + 可预览。
+# - 作用域永远是"库内全部项目"，无选择、无筛选、无搜索
+# - 上表 = 现状预览（只读）；下表 = 赋值后预览/执行结果（只读）
+# - 预览是纯内存模拟，不触碰数据库；执行才写库（每项目一条新快照）
+#
+# 典型场景：JSON 加新列后整库补值；某列全库统一改口径。
+# 运行：python -m db_assign gui（或 python db_assign/assign_gui.py）
 
-设计哲学：克制 + 可预览。
-- 作用域永远是"库内全部项目"，无选择、无筛选、无搜索
-- 上表 = 现状预览（只读）；下表 = 赋值后预览/执行结果（只读）
-- 预览是纯内存模拟，不触碰数据库；执行才写库（每项目一条新快照）
-
-典型场景：JSON 加新列后整库补值；某列全库统一改口径。
-运行：python -m db_assign gui（或 python db_assign/assign_gui.py）
-"""
 import os
 import sys
 import tkinter as tk
@@ -24,9 +24,12 @@ import gui_fonts                 # noqa: E402                        # noqa: E40
 import db_assign.assign_core as core          # noqa: E402
 
 
+# 全库赋值命令行的图形版本：左选目标列，右填新值，先预览再执行。
+# 构造：AssignApp()——无参数，库路径在界面里选。
+# 成员分组：列选择、值输入、预览表、执行按钮。
+# 用法：python -m db_assign gui 启动；写入逻辑全在 assign_core.py。
 class AssignApp(tk.Tk):
     def __init__(self):
-        """初始化批量赋值器主窗口并搭建界面。"""
         super().__init__()
         gui_fonts.apply(self, "db_assign")
         self.title("批量赋值器 v1.2.0")
@@ -36,7 +39,6 @@ class AssignApp(tk.Tk):
         self._build()
 
     def _build(self):
-        """搭建主界面：库路径 + 字段/值输入 + 项目表格 + 预览/应用按钮。"""
         pad = {"padx": 10, "pady": 4}
         top = tk.Frame(self)
         top.pack(fill="x", **pad)
@@ -94,13 +96,6 @@ class AssignApp(tk.Tk):
                  fg="#888888").pack(side="bottom", pady=4)
 
     def _mk_tree(self, parent):
-        """构造项目表格（Treeview + 滚动条），挂到 parent。
-
-        :param parent: 父容器。
-        :type parent: tk.Widget
-        :return: 建好的 ttk.Treeview。
-        :rtype: ttk.Treeview
-        """
         tree = ttk.Treeview(parent, show="headings", height=8,
                             selectmode="none")   # 不可选中=不可误操作
         tree.pack(side="left", fill="both", expand=True)
@@ -111,7 +106,6 @@ class AssignApp(tk.Tk):
 
     # ---------- 数据 ----------
     def _pick(self):
-        """文件浏览选择库路径并触发加载。"""
         p = filedialog.askopenfilename(
             parent=self,
             filetypes=[("SQLite 数据库", "*.db"), ("所有", "*.*")])
@@ -119,18 +113,12 @@ class AssignApp(tk.Tk):
             self.path_var.set(p)
 
     def _field(self):
-        """取当前选中的赋值字段名。
-
-        :return: 字段英文 name。
-        :rtype: str
-        """
         label = self.col_var.get()
         cols = [c for c, _h in CFG.display_cols if c != "id"]
         return next((c for c in cols
                      if CFG.labels.get(c, c) == label), None)
 
     def _load(self):
-        """打开库并加载项目列表到表格（走 ui.render_limit 分页）。"""
         p = self.path_var.get().strip()
         if not p or not os.path.exists(p):
             messagebox.showwarning("提示", "请选择存在的数据库", parent=self)
@@ -159,7 +147,6 @@ class AssignApp(tk.Tk):
         self._clear(self.tree_low)
 
     def _fill_current(self):
-        """在表格中标注每个项目该字段的当前值。"""
         field = self._field()
         if not self.rows:
             return
@@ -184,16 +171,10 @@ class AssignApp(tk.Tk):
                              else "disabled")
 
     def _shown(self):
-        """当前分页显示的行数。
-
-        :return: 本页行数。
-        :rtype: int
-        """
         from config import CFG
         return self.rows[self.offset: self.offset + CFG.render_limit]
 
     def _load_more(self):
-        """表格翻到下一页。"""
         from config import CFG
         self.offset += CFG.render_limit
         self._fill_current()
@@ -201,7 +182,6 @@ class AssignApp(tk.Tk):
             self._preview()
 
     def _load_prev(self):
-        """表格翻到上一页。"""
         from config import CFG
         self.offset = max(0, self.offset - CFG.render_limit)
         self._fill_current()
@@ -209,7 +189,6 @@ class AssignApp(tk.Tk):
             self._preview()
 
     def _preview(self):
-        """预览：将有多少项目、该字段现值分布如何（不写库）。"""
         field = self._field()
         if not self.rows or field is None:
             return
@@ -221,7 +200,6 @@ class AssignApp(tk.Tk):
                                  values=(name, value or "(清空)"))
 
     def _apply(self):
-        """执行赋值：确认对话框后调 assign_core 逐项目追加快照，报告成败。"""
         if self.db is None:
             messagebox.showwarning("提示", "请先加载数据库", parent=self)
             return
@@ -253,13 +231,6 @@ class AssignApp(tk.Tk):
 
     @staticmethod
     def _setup(tree, heads):
-        """配置表格列与表头。
-
-        :param tree: 目标 Treeview。
-        :type tree: ttk.Treeview
-        :param heads: 列名/表头定义。
-        :type heads: list
-        """
         tree.delete(*tree.get_children())      # 先清旧行，防换列后残留
         tree.configure(columns=list(range(len(heads))))
         for i, h in enumerate(heads):
@@ -269,19 +240,10 @@ class AssignApp(tk.Tk):
 
     @staticmethod
     def _clear(tree):
-        """清空表格全部行。
-
-        :param tree: 目标 Treeview。
-        :type tree: ttk.Treeview
-        """
         tree.delete(*tree.get_children())
 
 
 def run_gui():
-    """GUI 入口：构造并进入 CopierApp 主循环。
-
-    :return: run_gui 调用结果。
-    """
     AssignApp().mainloop()
     return 0
 
