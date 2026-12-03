@@ -9,12 +9,16 @@
 
 import csv
 
+from typing import Any
+
+from db import Database
 from .analysis_core import AnalysisError
 
 
-def cmd_pies(db: object, fields: list[str], closed: bool = False,
-             top: int = 9, where: str | None = None,
-             date_field=None, d1=None, d2=None):
+def cmd_pies(db: Database, fields: list[str], closed: bool = False,
+             top: int = 9, where: list[str] | None = None,
+             date_field: str | None = None, d1: object = None,
+             d2: object = None) -> list:
     from . import analysis_core as ac
     out = []
     for f in fields:
@@ -24,7 +28,7 @@ def cmd_pies(db: object, fields: list[str], closed: bool = False,
     return out
 
 
-def cmd_pie(db: object, field: str, **kw: object) -> list:
+def cmd_pie(db: Database, field: str, **kw: Any) -> list:
     results = cmd_pies(db, [field], **kw)
     segments = results[0][1]
     if not segments:

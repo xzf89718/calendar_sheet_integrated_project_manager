@@ -7,7 +7,7 @@
 #   业务错误统一抛 AnalysisError（CLI 打印 stderr、退出码 1、不打 traceback）。
 
 from config import CFG
-from db import normalize_date
+from db import Database, normalize_date
 
 
 # 业务错误异常。
@@ -20,7 +20,8 @@ class AnalysisError(Exception):
 
 # ---------- 数据口径 ----------
 
-def _pick_snapshot_sql(date_field, d1, d2):
+def _pick_snapshot_sql(date_field: str | None, d1: object,
+                       d2: object) -> tuple[str, list]:
     if date_field is None:
         return "s.id = p.current_id", []
     col = "snapshot_at" if date_field == "__snap__" else date_field
@@ -31,8 +32,9 @@ def _pick_snapshot_sql(date_field, d1, d2):
     return sql, [d1, d2]
 
 
-def _parse_where(items):
-    filters, ranges = {}, []
+def _parse_where(items: list[str]) -> tuple[dict, list]:
+    filters: dict = {}
+    ranges: list = []
     ftypes = {f["name"]: f["type"] for f in CFG.fields}
     for item in items or []:
         if "=" not in item:
@@ -48,6 +50,8 @@ def _parse_where(items):
             if ftypes[name] != "date":
                 raise AnalysisError(f"字段 {name} 不是日期字段，"
                                     f"不能用 ~ 区间：{item!r}")
+            d1: str | None
+            d2: str | None
             d1, _, d2 = raw.partition("~")
             d1 = normalize_date(d1.strip()) if d1.strip() else None
             d2 = normalize_date(d2.strip()) if d2.strip() else None
@@ -62,7 +66,7 @@ def _parse_where(items):
     return filters, ranges
 
 
-def _validate_field(field):
+def _validate_field(field: str) -> str:
     ftypes = {f["name"]: f["type"] for f in CFG.fields}
     if field not in ftypes:
         raise AnalysisError(f"不存在的字段：{field}"
@@ -70,8 +74,10 @@ def _validate_field(field):
     return ftypes[field]
 
 
-def _where_sql(closed, where, date_field, d1, d2):
-    filters, ranges = _parse_where(where)
+def _where_sql(closed: bool, where: list[str] | None,
+               date_field: str | None, d1: object, d2: object
+               ) -> tuple[list, list]:
+    filters, ranges = _parse_where(where or [])
     pick_sql, pick_args = _pick_snapshot_sql(date_field, d1, d2)
     wheres = [pick_sql]
     args = list(pick_args)
@@ -92,8 +98,10 @@ def _where_sql(closed, where, date_field, d1, d2):
     return wheres, args
 
 
-def collect_rows(db, field, closed=False, where=None,
-                 date_field=None, d1=None, d2=None):
+def collect_rows(db: Database, field: str, closed: bool = False,
+                 where: list[str] | None = None,
+                 date_field: str | None = None, d1: object = None,
+                 d2: object = None) -> list:
     _validate_field(field)
     wheres, args = _where_sql(closed, where, date_field, d1, d2)
     sql = (f"SELECT s.{field} FROM snapshots s "
@@ -102,8 +110,10 @@ def collect_rows(db, field, closed=False, where=None,
     return [r[0] for r in db.conn.execute(sql, args).fetchall()]
 
 
-def collect_pairs(db, row, col, closed=False, where=None,
-                  date_field=None, d1=None, d2=None):
+def collect_pairs(db: Database, row: str, col: str, closed: bool = False,
+                  where: list[str] | None = None,
+                  date_field: str | None = None, d1: object = None,
+                  d2: object = None) -> list[tuple]:
     _validate_field(row)
     _validate_field(col)
     wheres, args = _where_sql(closed, where, date_field, d1, d2)
@@ -114,8 +124,8 @@ def collect_pairs(db, row, col, closed=False, where=None,
             for r in db.conn.execute(sql, args).fetchall()]
 
 
-def aggregate(values, top=9):
-    counts = {}
+def aggregate(values: list, top: int = 9) -> list:
+    counts: dict = {}
     for v in values:
         key = str(v) if v not in (None, "") else "（空）"
         counts[key] = counts.get(key, 0) + 1

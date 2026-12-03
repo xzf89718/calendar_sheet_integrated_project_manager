@@ -76,7 +76,7 @@ def copy_projects(db_src: Database, db_target: Database,
 
 
 def append_sources(db_target: Database,
-                   db_sources: list[str]) -> tuple[int, int, list]:
+                   db_sources: list[Database]) -> tuple[int, int, list]:
     total_p = total_s = 0
     details = []
     for src in db_sources:

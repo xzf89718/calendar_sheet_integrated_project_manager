@@ -320,7 +320,7 @@ class Database:
         sql += " ORDER BY p.id DESC"
         return self.conn.execute(sql).fetchall()
 
-    def get_project(self, project_id: int) -> "sqlite3.Row | None":
+    def get_project(self, project_id: int) -> "sqlite3.Row":
         return self.conn.execute(
             "SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
 

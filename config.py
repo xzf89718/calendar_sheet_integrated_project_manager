@@ -456,6 +456,7 @@ class Config:
         # kind="weekly" 为周报模板：列为 date/name/field 三种特殊键
         self.templates = []
         for t in data.get("templates", []):
+            cols: list[tuple[str, str | None, object]]
             if t.get("kind") == "weekly":
                 cols = []
                 for c in t["columns"]:
@@ -470,7 +471,7 @@ class Config:
                     "name": t["name"], "kind": "weekly", "columns": cols,
                 })
                 continue
-            cols: list[tuple[str, str | None, object]] = []
+            cols = []
             if t["columns"] == "all":
                 cols = [(f["label"], f["name"], None) for f in self.fields]
             else:

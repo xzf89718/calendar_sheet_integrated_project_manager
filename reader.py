@@ -8,6 +8,8 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
+import sqlite3
+
 from db import Database, SNAPSHOT_FIELDS
 from config import CFG
 from editor import SnapshotEditor, LABELS
@@ -163,7 +165,7 @@ class ProjectReader(tk.Toplevel):
         # before= 钉在内容区最上方（与 left_wrap 同父，排它前面）
         self.banner.pack(fill="x", pady=(0, 6), before=self.left_wrap)
 
-    def _show_snapshot(self, cur: dict) -> None:
+    def _show_snapshot(self, cur: "sqlite3.Row | dict") -> None:
         for f, lbl in self.cur_labels.items():
             lbl.config(text="" if cur is None or cur[f] is None
                        else str(cur[f]))

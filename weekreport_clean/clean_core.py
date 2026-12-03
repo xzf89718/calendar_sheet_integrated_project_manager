@@ -6,6 +6,7 @@
 # 纯函数设计，不依赖 GUI/CLI。
 
 import re
+from typing import Any
 
 
 def norm_date(s: object) -> str:
@@ -31,7 +32,7 @@ def extract_dates(text: object) -> set[tuple[int, int, int]]:
             for m in _DATE_RE.finditer(str(text or ""))}
 
 
-def load_rows(ws: object) -> tuple[list[str], list]:
+def load_rows(ws: Any) -> tuple[list[str], list]:
     rows = [list(r) for r in ws.iter_rows(values_only=True) if r]
     if not rows:
         return [], []
@@ -39,7 +40,7 @@ def load_rows(ws: object) -> tuple[list[str], list]:
 
 
 def clean_rows(headers: list[str], rows: list,
-               note_idx: int) -> tuple[list, list]:
+               note_idx: int) -> tuple[list, int]:
     kept = []
     dropped = 0
     for r in rows:
@@ -63,7 +64,7 @@ def find_note_idx(headers: list[str], prefer: str) -> int | None:
     return None
 
 
-def weekly_note_label(templates: object) -> str:
+def weekly_note_label(templates: Any) -> str | None:
     tpl = next((t for t in templates if t.get("kind") == "weekly"), None)
     if tpl:
         for label, field, _c in tpl["columns"]:

@@ -56,7 +56,7 @@ def restore_project(db: "_db.Database",
                 "INSERT INTO projects(title, status, created_at)"
                 " VALUES (?, ?, ?)",
                 (rp["title"], rp["status"], rp["created_at"]))
-            new_id = cur.lastrowid
+            new_id = int(cur.lastrowid or 0)
         else:
             db.conn.execute(
                 "INSERT INTO projects(id, title, status, created_at)"
