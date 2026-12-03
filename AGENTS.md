@@ -92,6 +92,7 @@
 | 发版本 / 打包 exe | [docs/tasks/task_release.md](docs/tasks/task_release.md) | 版本规则与 `dist/` 内容 |
 | 排查诡异行为 | [docs/tasks/task_pitfalls.md](docs/tasks/task_pitfalls.md) | 踩过的坑与历史 BUG |
 | 某个子包的用法与参数 | 该包目录下 `README.md` | 面向用户的用法说明 |
+| 看整体进度 / 下一个该做什么 | [docs/roadmap.md](docs/roadmap.md) | 阶段划分与进度快照 |
 | 任务文件的写法与索引 | [docs/tasks/README.md](docs/tasks/README.md) | 骨架、单一真相、验收节 |
 
 ## ⑤ 环境与部署
