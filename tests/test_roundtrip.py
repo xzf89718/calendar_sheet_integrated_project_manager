@@ -28,8 +28,9 @@ def test_export_import_roundtrip(seeded, dbs, tmp_path, cfg):
     import db as db_mod
     db2 = db_mod.Database(str(db2_path))
     try:
-        created, skipped, unmapped = import_file(db2, str(path))
+        created, skipped, unmapped, bad_rows = import_file(db2, str(path))
         assert created == 5 and skipped == [] and unmapped == []
+        assert bad_rows == []
         rows2, total2 = db2.query_projects(include_closed=True, sort="id")
         assert total2 == 5
         fields = ["manufacturer", "customer", "product", "amount",
@@ -78,7 +79,7 @@ def test_import_csv_with_unmapped_header(seeded, dbs, tmp_path):
     p = tmp_path / "in.csv"
     p.write_text("厂家,客户,产品,不存在的列\n丁,戊,己,垃圾\n",
                  encoding="utf-8-sig")
-    created, skipped, unmapped = import_file(dbs, str(p))
+    created, skipped, unmapped, _bad = import_file(dbs, str(p))
     assert created == 1
     assert unmapped == ["不存在的列"]
     rows, total = dbs.query_projects(keywords=["丁"],
@@ -90,7 +91,7 @@ def test_import_skips_blank_and_repeated_header(seeded, dbs, tmp_path):
     p = tmp_path / "in.csv"
     p.write_text("厂家,客户,产品\n,,,\n厂家,客户,产品\n庚,辛,壬\n",
                  encoding="utf-8-sig")
-    created, skipped, _u = import_file(dbs, str(p))
+    created, skipped, _u, _bad = import_file(dbs, str(p))
     # ",,,"行在读入时被整行过滤（importer 只留非空行），
     # 重复表头行被识别跳过 -> skipped = [2]
     assert created == 1 and skipped == [2]
@@ -111,7 +112,8 @@ def test_cell_excel_serial_date(cfg):
 def test_cell_numeric_strings(cfg):
     assert _cell_to_field("qty", "25%") == 25
     assert _cell_to_field("amount", "3.14") == 3.14
-    assert _cell_to_field("qty", "abc") is None
+    # v5.0.1：解析失败保留原值，交给 db.validate_field_input 报错
+    assert _cell_to_field("qty", "abc") == "abc"
 
 
 def test_cell_empty_variants(cfg):
@@ -123,7 +125,7 @@ def test_cell_empty_variants(cfg):
 
 def test_cell_date_string_normalized(cfg):
     assert _cell_to_field("start_date", "2026年3月1日") == "2026-03-01"
-    assert _cell_to_field("start_date", "胡说") is None
+    assert _cell_to_field("start_date", "胡说") == "胡说"
 
 
 def test_normalize_date_is_importer_dependency():
@@ -181,3 +183,63 @@ def test_weekly_cell_keeps_zero(cfg):
             "amount": 0, "note": ""}
     assert exporter._weekly_cell(snap, "amount") == 0
     assert exporter._weekly_cell(snap, "note") is None
+
+
+# ---------- v5.0.1（阶段一 3.3）：导入脏数据不中断整批 ----------
+
+def _write_csv(path, header, rows):
+    import csv as _csv
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        w = _csv.writer(f)
+        w.writerow(header)
+        for r in rows:
+            w.writerow(r)
+
+
+def test_import_bad_rows_skipped_and_reported(seeded, dbs, tmp_path, cfg):
+    """坏行（数字写成汉字、日期不存在）跳过并带行号+原因，好行照常入库。"""
+    p = tmp_path / "dirty.csv"
+    _write_csv(p, ["厂家", "客户", "产品", "金额", "数量", "开始日期"],
+               [
+                   ["甲", "乙", "丙", "1.5", "3", "2026-01-05"],   # 好行
+                   ["甲", "乙", "坏数量", "1.5", "abc", "2026-01-06"],
+                   ["甲", "乙", "坏日期", "1.5", "3", "2026-13-45"],
+                   ["甲", "乙", "坏金额", "很贵", "3", "2026-01-07"],
+               ])
+    created, skipped, unmapped, bad_rows = import_file(
+        dbs, str(p), fmt="csv")
+    assert created == 1
+    assert skipped == []
+    assert unmapped == []
+    assert [r[0] for r in bad_rows] == [3, 4, 5]
+    joined = "；".join(r[1] for r in bad_rows)
+    assert "数量" in joined and "整数" in joined
+    assert "开始日期" in joined and "日期" in joined
+    assert "金额" in joined and "数字" in joined
+
+
+def test_import_zero_value_not_overwritten_by_default(seeded, dbs,
+                                                      tmp_path, cfg):
+    """导入时 0 是合法值，不能被字段默认值顶掉（与导出同一条红线）。"""
+    p = tmp_path / "zero_import.csv"
+    _write_csv(p, ["厂家", "客户", "产品", "金额", "数量"],
+               [["甲", "乙", "零值", "0", "0"]])
+    created, _sk, _un, bad = import_file(dbs, str(p), fmt="csv")
+    assert created == 1 and bad == []
+    row = dbs.conn.execute(
+        "SELECT amount, qty FROM snapshots ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert row["amount"] == 0
+    assert row["qty"] == 0
+
+
+def test_import_status_domain_enforced(seeded, dbs, tmp_path, cfg):
+    """状态列写了值域外的词 -> 该行跳过并提示合法取值，不静默写库。"""
+    p = tmp_path / "bad_status.csv"
+    _write_csv(p, ["厂家", "客户", "产品", "状态"],
+               [["甲", "乙", "正常", "进行中"],
+                ["甲", "乙", "乱写", "已完成一半"]])
+    created, _sk, _un, bad = import_file(dbs, str(p), fmt="csv")
+    assert created == 1
+    assert len(bad) == 1 and bad[0][0] == 3
+    assert "状态" in bad[0][1] and "进行中" in bad[0][1]

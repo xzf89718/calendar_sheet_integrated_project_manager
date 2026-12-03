@@ -397,3 +397,57 @@ def test_create_empty_name_falls_back(cfg, dbs, monkeypatch):
     db = dbs
     pid = db.create_project(brief="只有简述")
     assert db.get_project(pid)["title"] == f"项目{pid}"
+
+
+# ---------- v5.0.1（阶段一 3.3）：字段值域 / 越界 / 导入坏行 ----------
+
+def test_validate_choice_and_status_domain(cfg):
+    """choice / status 越界必须拒绝，并列出合法取值。"""
+    from db import validate_field_input
+    v, err = validate_field_input("stage", "报价")
+    assert (v, err) == ("报价", None)
+    v, err = validate_field_input("stage", "已取消")
+    assert v == "已取消" and err and "线索" in err
+    v, err = validate_field_input("status", "进行中")
+    assert (v, err) == ("进行中", None)
+    _v, err = validate_field_input("status", "随便写")
+    assert err and "进行中" in err
+    # 空值 = 未填，任何字段都允许
+    assert validate_field_input("stage", "") == ("", None)
+
+
+def test_validate_number_bounds(cfg, monkeypatch):
+    """int/float 的 min/max 只在 fields.json 配了才生效。"""
+    from db import validate_field_input
+    assert validate_field_input("qty", "5") == (5, None)
+    # 没配 min/max -> 不凭空造范围
+    assert validate_field_input("qty", "9999") == (9999, None)
+
+    fields = [dict(f) for f in cfg.fields]
+    for f in fields:
+        if f["name"] == "qty":
+            f["min"], f["max"] = 0, 100
+        if f["name"] == "amount":
+            f["min"], f["max"] = 0, 1e9
+    monkeypatch.setattr(cfg, "fields", fields)
+
+    assert validate_field_input("qty", "100") == (100, None)
+    v, err = validate_field_input("qty", "101")
+    assert v == "101" and err == "不能大于 100"
+    v, err = validate_field_input("qty", "-1")
+    assert v == "-1" and err == "不能小于 0"
+    v, err = validate_field_input("amount", "-0.5")
+    assert v == "-0.5" and err == "不能小于 0"
+
+
+def test_validate_snapshot_collects_all_errors(cfg):
+    """多字段同时出错要一次列全，不是短路。"""
+    from db import validate_snapshot_fields
+    cleaned, errs = validate_snapshot_fields(
+        {"qty": "abc", "start_date": "胡说", "stage": "不存在",
+         "amount": "1.5"})
+    assert cleaned["amount"] == 1.5
+    assert len(errs) == 3
+    assert any("数量" in e for e in errs)
+    assert any("开始日期" in e for e in errs)
+    assert any("阶段" in e for e in errs)

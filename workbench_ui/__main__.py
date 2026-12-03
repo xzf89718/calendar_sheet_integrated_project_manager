@@ -164,11 +164,17 @@ def cmd_follow(a: argparse.Namespace) -> None:
 def cmd_import(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
-        created, skipped, unmapped = bc.cmd_import(db, a.file, a.template,
-                                                   csv=a.csv)
-        print(f"导入完成：新建 {created} 条，跳过 {skipped} 条")
+        created, skipped, unmapped, bad_rows = bc.cmd_import(
+            db, a.file, a.template, csv=a.csv)
+        print(f"导入完成：新建 {created} 条，跳过 {len(skipped) + len(bad_rows)} 行")
+        if skipped:
+            print(f"  空行/重复表头：{skipped}")
         if unmapped:
             print(f"未识别列：{'、'.join(unmapped)}")
+        if bad_rows:
+            print("有问题的行（已跳过，未写入）：")
+            for lineno, reason in bad_rows:
+                print(f"  第 {lineno} 行：{reason}")
     finally:
         db.close()
 
