@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             dbs.append(d)
         n_p, n_s, details = core.append_sources(t, dbs)
-    except Exception as e:                                # noqa: BLE001
+    except Exception as e:
         print(f"追加失败：{e}", file=sys.stderr)
         return 1
     finally:

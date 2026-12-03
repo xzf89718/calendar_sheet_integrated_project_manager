@@ -66,7 +66,7 @@ class MainApp(tk.Tk):
                 self.db = Database(self.db_path)
                 self.db.conn.execute(
                     "SELECT 1 FROM projects LIMIT 1").fetchone()
-            except Exception as e:                  # noqa: BLE001
+            except Exception as e:
                 messagebox.showerror(
                     "数据库错误",
                     f"已有db文件，但无法使用：\n{e}")
@@ -363,7 +363,7 @@ class MainApp(tk.Tk):
         try:
             from workbench_ui.bench_core import backup_database
             target, json_target = backup_database(self.db, self.db_path)
-        except Exception as e:                    # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("备份失败", str(e), parent=self)
             return
         msg = f"已备份到：\n{target}"
@@ -409,7 +409,7 @@ class MainApp(tk.Tk):
             from importer import import_file
             created, skipped, unmapped, bad_rows = import_file(
                 self.db, path, template=tpl, fmt=fmt)
-        except Exception as e:                      # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("导入失败", str(e), parent=self)
             return
         msg = f"使用模板「{tpl['name']}」成功导入 {created} 个项目。"
@@ -460,7 +460,7 @@ class MainApp(tk.Tk):
                 n = export_csv(rows, str(path), tpl)
             else:
                 n = export_with_template(rows, str(path), tpl)
-        except Exception as e:                      # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("导出失败", str(e), parent=self)
             return
         messagebox.showinfo("导出完成",
@@ -627,7 +627,7 @@ class MainApp(tk.Tk):
             else:
                 from exporter import export_weekly
                 nf, np_ = export_weekly(rows_f, rows_p, tpl, str(path))
-        except Exception as e:                      # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("导出失败", str(e), parent=self)
             return
         messagebox.showinfo(
@@ -1275,7 +1275,6 @@ class FilterPopup(tk.Toplevel):
         frm.pack(fill="both", expand=True)
         tk.Label(frm, text=f"{col_name}：勾选要显示的值",
                  fg="#666666").pack(anchor="w")
-        # 值清单（可滚动）
         box = tk.Frame(frm)
         box.pack(fill="both", expand=True, pady=4)
         canvas = tk.Canvas(box, width=240, height=min(300, 40 * len(values) + 20),
@@ -1293,7 +1292,6 @@ class FilterPopup(tk.Toplevel):
             self.vars[v] = var
             tk.Checkbutton(inner, text=v or "(空)", variable=var,
                            anchor="w").pack(fill="x")
-        # 全选/全不选 + 确定/取消
         ops = tk.Frame(frm)
         ops.pack(fill="x", pady=2)
         tk.Button(ops, text="全选",

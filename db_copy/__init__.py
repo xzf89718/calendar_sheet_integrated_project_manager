@@ -4,6 +4,6 @@
 # 核心逻辑在 copy_core.py（纯逻辑，CLI/GUI 共用）；
 # copy_gui.py 是图形界面；命令行走 python -m db_copy。
 
-from db_copy.copy_core import (  # noqa: F401
+from db_copy.copy_core import (
     list_projects, check_compatible, copy_projects,
 )

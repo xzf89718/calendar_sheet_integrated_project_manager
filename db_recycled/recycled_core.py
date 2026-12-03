@@ -17,7 +17,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import db as _db                             # noqa: E402
+import db as _db
 
 
 def list_recycled(db: "_db.Database") -> list:

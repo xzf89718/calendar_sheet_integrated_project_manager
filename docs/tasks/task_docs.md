@@ -44,7 +44,14 @@ grep -n '^version = "X.Y.Z"' pyproject.toml
 > 期望：两条命令各命中一行，版本号一致；`uv lock` 会同步 `uv.lock` 里的
 > `pm-workbench` 版本（改完记得跑一遍并提交）。
 
-5. **类型注解**：每个 def 都要有参数注解和返回注解（返回 None 也要写 `-> None`）。
+6. **不许写 `# noqa`**（v5.6.0 起）：项目不启用 flake8 / ruff，也没有 lint CI，
+   任何 lint 抑制标注都不会被读到，属纯噪音。老代码里残留的已全部删除；
+   若将来引入 ruff，用 `ruff check --add-noqa` 重新生成，不要手写。
+   `# type: ignore[...]` 不在此列——mypy 真的会读它，且 `warn_unused_ignores`
+   会核对，写错就报错。
+7. **段标题分隔线**（`# ---------- 项目 ----------`）保留：它是长文件里唯一的
+   导航，属"必要注释"。
+8. **类型注解**：每个 def 都要有参数注解和返回注解（返回 None 也要写 `-> None`）。
    用 `list[str]` / `X | None` 这类 3.9+ 写法；不用 3.10+ 的 `match` 与裸联合值。
    注解只为让类型检查器看懂，**不为了注解去改实现**——某处实在写不干净就在
    `pyproject.toml` 的 `[[tool.mypy.overrides]]` 里按文件豁免，并把原因写成注释。
@@ -59,6 +66,7 @@ uv run mypy .
 
 - [ ] 新增 / 改动文件的文件级与 class 级注释齐备，四段内容都有。
 - [ ] 函数体内没有新增 `"""`（`git diff` 自查）。
+- [ ] 没有新增 `# noqa`（`grep -rn "noqa" --include=*.py .`，期望只在 `.venv/` 与 `scripts/` 命中）。
 - [ ] 改了版本号时两处一致，`uv.lock` 已更新。
 - [ ] `uv run mypy .` 全绿；豁免项都在 `[[tool.mypy.overrides]]` 里写明原因。
 

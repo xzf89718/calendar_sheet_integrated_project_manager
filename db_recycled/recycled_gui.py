@@ -15,9 +15,9 @@ if _ROOT not in sys.path:
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-import db as _db                             # noqa: E402
-import gui_fonts                             # noqa: E402
-import db_recycled.recycled_core as core     # noqa: E402
+import db as _db
+import gui_fonts
+import db_recycled.recycled_core as core
 
 
 def run_gui(db: Database, db_path: str = "") -> int:

@@ -760,7 +760,7 @@ class Database:
                 WHERE date(cur.next_followup) BETWEEN ? AND ? {wh}
                 ORDER BY cur.next_followup""", (d1, d2)).fetchall()
 
-    def find_project_by_title(self, title: str) -> "sqlite3.Row | None":  # noqa: D102
+    def find_project_by_title(self, title: str) -> "sqlite3.Row | None":
         return self.conn.execute(
             "SELECT id FROM projects WHERE title=?",
             (title.strip(),)).fetchone()

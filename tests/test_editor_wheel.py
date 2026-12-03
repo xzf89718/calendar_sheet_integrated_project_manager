@@ -14,13 +14,13 @@ import pytest
 
 tk = pytest.importorskip("tkinter",
                          reason="tkinter 不可用，跳过 GUI 用例")
-from tkinter import ttk  # noqa: E402
+from tkinter import ttk
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DISPLAY") and os.name != "nt",
     reason="无 DISPLAY（用 xvfb-run 运行）")
 
-import conftest  # noqa: E402
+import conftest
 
 
 @pytest.fixture()

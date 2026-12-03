@@ -15,9 +15,9 @@ import tkinter as tk
 from typing import Any
 from tkinter import filedialog, messagebox
 
-from db import Database                       # noqa: E402
-import gui_fonts                             # noqa: E402
-import db_append.append_core as core          # noqa: E402
+from db import Database
+import gui_fonts
+import db_append.append_core as core
 
 
 # 多库追加的图形界面主窗口：选目标库 + 一串源库，整库追加并按源库逐库回滚。
@@ -34,7 +34,6 @@ class AppendApp(tk.Tk):
 
     def _build(self) -> None:
         pad: dict = {"padx": 8, "pady": 4}
-        # 目标库
         top = tk.Frame(self)
         top.pack(fill="x", **pad)
         tk.Label(top, text="目标库（合并进这里）：").pack(side="left")
@@ -44,7 +43,6 @@ class AppendApp(tk.Tk):
         tk.Button(top, text="浏览",
                   command=lambda: self._pick(self.path_t)).pack(side="left")
 
-        # 源库列表
         mid = tk.LabelFrame(self, text="源库（依次全部追加；可多个）",
                             padx=6, pady=6)
         mid.pack(fill="both", expand=True, **pad)
@@ -65,7 +63,6 @@ class AppendApp(tk.Tk):
         tk.Button(btns, text="全部追加 ➡ 目标库", bg="#2e7d32", fg="white",
                   command=self._append).pack(fill="x", pady=(16, 4))
 
-        # 日志
         self.log = tk.Text(self, height=10, state="disabled", wrap="word")
         self.log.pack(fill="both", expand=True, **pad)
 
@@ -120,7 +117,7 @@ class AppendApp(tk.Tk):
                     return None
                 dbs.append(d)
             return t, dbs
-        except Exception as e:                          # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("打开失败", str(e), parent=self)
             return None
 
@@ -161,7 +158,7 @@ class AppendApp(tk.Tk):
         self._say("—— 开始追加 ——")
         try:
             np_, ns, details = core.append_sources(t, dbs)
-        except Exception as e:                          # noqa: BLE001
+        except Exception as e:
             messagebox.showerror("合并失败", str(e), parent=self)
             self._say(f"中断：{e}")
             return

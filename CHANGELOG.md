@@ -2,6 +2,26 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.6.0**（2026-12-03，全量注释排查）
+  - **排查口径**（用户定）：只留三类——文件头四段、class 上方、必要的
+    "解释功能 / 输入输出 / 坑 / 版本决策"行内注释；复述代码或函数名的删掉；
+    拿不准的一律保留。`# ---------- 段标题 ----------` 导航线与 `scripts/`
+    `tests/` 的 docstring 保留
+  - 删除 7 行纯复述注释：`main.py`（值清单 / 全选按钮行）、
+    `calendar_gui.py`（星期表头）、`reader.py`（屏幕居中）、
+    `db_append/append_gui.py`（目标库 / 源库列表 / 日志）——正下方就是
+    对应的控件构建或 Label 文本
+  - 删除 73 处**失效的 `# noqa`**（源码 65 + `tests/` 8）：项目从没有
+    flake8 / ruff 配置，也没有 lint CI，这些抑制标注永远不会被读到
+  - 新增守门测试 `test_no_lint_suppressions_in_source`，防止 `# noqa` 长回来；
+    `# type: ignore` 不受影响（mypy 会读，`warn_unused_ignores` 会核对）
+  - 其余 400+ 条注释逐条过完，全部保留：`config.py` 的 95 条是字段语义、
+    `db.py` 的 `v1.5.5 起停用（保留代码仅供考古）` 一段是历史决策记录、
+    `main.py` 的 126 条是 pack 顺序 / IME / 横幅钉位等坑与用户决策
+  - `docs/tasks/task_docs.md` 补两条口径（禁 `# noqa`、段标题线保留），
+    `AGENTS.md` ①-10 同步；顺带修掉该文件里重复的步骤编号
+  - 无行为改动：mypy 全绿，342 测试通过 / 2 skipped
+
 - **v5.5.0**（2026-12-03，阶段二第 3 步：跨库合并 db_merge）
   - 新增独立子模块 `db_merge/`（`merge_core` 纯逻辑 / `merge_gui` 界面 /
     `__main__` 命令行 / README），形态与 `db_copy` 等一致

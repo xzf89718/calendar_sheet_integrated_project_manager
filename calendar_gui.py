@@ -59,7 +59,6 @@ class CalendarWidget(tk.Frame):
         tk.Button(head, text="今天", command=self._today).pack(side="right")
         tk.Button(head, text="跳转", command=self._jump).pack(side="right",
                                                               padx=2)
-        # 星期表头
         grid = tk.Frame(self)
         grid.pack(fill="both", expand=True)
         for i, wd in enumerate(WEEK):

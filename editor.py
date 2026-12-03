@@ -12,8 +12,8 @@ from datetime import date as _date
 from tkinter import ttk, messagebox
 
 from db import Database, SNAPSHOT_FIELDS, normalize_date as _norm_date
-from db import (validate_field_input, validate_snapshot_fields,  # noqa: F401
-                check_date_bounds)                              # noqa: F401
+from db import (validate_field_input, validate_snapshot_fields,
+                check_date_bounds)
 from config import CFG
 from typing import Callable
 
