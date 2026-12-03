@@ -399,6 +399,26 @@ def _clear_tombstone(db: "_db.Database", pid: str) -> None:
         db.conn.execute("DELETE FROM deletions WHERE project_id=?", (pid,))
 
 
+# 该项目在本库收藏夹里的位置（(collection_id, position) 列表）。
+# 收藏夹是"这台机器上标了重点"的本地状态，**不跨库搬**；但库内的项目行被
+# 删了重建时必须保住——否则合并一次就把用户标的重点清空了。
+def _fav_items(db: "_db.Database", pid: str) -> list:
+    if not db._table_exists("collection_items"):
+        return []
+    return [tuple(r) for r in db.conn.execute(
+        "SELECT collection_id, position FROM collection_items "
+        "WHERE project_id=?", (pid,))]
+
+
+def _restore_fav_items(db: "_db.Database", pid: str, items: list) -> None:
+    if not items or not db._table_exists("collection_items"):
+        return
+    for cid, pos in items:
+        db.conn.execute(
+            "INSERT OR IGNORE INTO collection_items(collection_id, project_id,"
+            " position) VALUES (?, ?, ?)", (cid, pid, pos))
+
+
 # 用 src 的整段历史覆盖 dst 里该项目，连项目行一起重写。
 #
 # 会重写项目行是因为 dst 里可能已经"没有"这个项目了（删除 + 回收站关时行被
@@ -407,6 +427,7 @@ def _clear_tombstone(db: "_db.Database", pid: str) -> None:
 def _overwrite_history(dst_db: "_db.Database", src_db: "_db.Database",
                        pid: str) -> None:
     prow = _project_row(src_db, pid)
+    kept = _fav_items(dst_db, pid)      # collection_items 有 ON DELETE CASCADE
     _db.forget_parents(dst_db.conn, pid)
     dst_db.conn.execute("DELETE FROM snapshots WHERE project_id=?", (pid,))
     dst_db.conn.execute("DELETE FROM projects WHERE id=?", (pid,))
@@ -417,6 +438,7 @@ def _overwrite_history(dst_db: "_db.Database", src_db: "_db.Database",
          prow["created_at"]))
     for snap in _snapshots_of(src_db, pid):
         _copy_snapshot(dst_db, snap)
+    _restore_fav_items(dst_db, pid, kept)
 
 
 # 复活 source 里被删掉的项目：清回收站副本 + 用 target 历史覆盖 + 清墓碑。
@@ -426,6 +448,11 @@ def _overwrite_history(dst_db: "_db.Database", src_db: "_db.Database",
 def _revive_from_target(source_db: "_db.Database",
                         target_db: "_db.Database", pid: str) -> None:
     with source_db.conn:             # 调用方可能处在 target 的事务里，这里自己提交
+        kept = []
+        if source_db._table_exists("recycled_collection_items"):
+            kept = [tuple(r) for r in source_db.conn.execute(
+                "SELECT collection_id, position FROM "
+                "recycled_collection_items WHERE project_id=?", (pid,))]
         if source_db._table_exists("recycled_projects"):
             source_db.conn.execute(
                 "DELETE FROM recycled_snapshots WHERE project_id=?", (pid,))
@@ -435,9 +462,41 @@ def _revive_from_target(source_db: "_db.Database",
             source_db.conn.execute(
                 "DELETE FROM recycled_projects WHERE id=?", (pid,))
         _overwrite_history(source_db, target_db, pid)
+        # 复活 = 撤销删除，回收站里那份收藏夹索引要搬回主表（同库，collection id 有效）
+        _restore_fav_items(source_db, pid, kept)
         if source_db._table_exists("deletions"):
             source_db.conn.execute("DELETE FROM deletions WHERE project_id=?",
                                    (pid,))
+
+
+# 把两边回收站里该项目副本"并成一份"：谁有谁没有的快照都补上。
+#
+# 场景：A 删了这个项目、B 后来还记了两条跟进。批准删除后两边都删了它，
+# 但 A 的回收站只有删除时刻那几条、B 的有更新的一条——若不合并，用户在哪台
+# 机器上清空回收站，另一台独有的那几条就永久没了。收藏夹索引**不并**：
+# collection id 是每台机器自己的，跨库搬过去会对不上。
+def _sync_recycled_snapshots(db1: "_db.Database", db2: "_db.Database",
+                             pid: str) -> None:
+    cols = ["id", "project_id", "snapshot_at", "parent_id", "changed_by",
+            "change_summary", "recycled_at"] + _db.SNAPSHOT_FIELDS
+    sql = (f"INSERT OR IGNORE INTO recycled_snapshots({','.join(cols)}) "
+           f"VALUES ({','.join('?' * len(cols))})")
+    for src, dst in ((db1, db2), (db2, db1)):
+        if not src._table_exists("recycled_projects") \
+                or not dst._table_exists("recycled_projects"):
+            continue                      # 有一侧没开回收站：那份已物理删除
+        prow = src.conn.execute(
+            "SELECT * FROM recycled_projects WHERE id=?", (pid,)).fetchone()
+        if prow is None:
+            continue
+        dst.conn.execute(
+            "INSERT OR IGNORE INTO recycled_projects(id, title, status, "
+            "current_id, created_at, recycled_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (prow["id"], prow["title"], prow["status"], prow["current_id"],
+             prow["created_at"], prow["recycled_at"]))
+        for row in src.conn.execute(
+                "SELECT * FROM recycled_snapshots WHERE project_id=?", (pid,)):
+            dst.conn.execute(sql, [row[c] for c in cols])
 
 
 # ==================== 三方合并（FORMAT_V2，v5.10.0） ====================
@@ -855,6 +914,8 @@ def apply_plan_3way(plan: dict, target_db: "_db.Database",
                 if a["detail"]["side"] == "target_deleted":
                     source_db.delete_project(
                         pid, reason="合并：target 侧已删除")
+                    _sync_recycled_snapshots(target_db, source_db, pid)
+                    _sync_recycled_snapshots(target_db, source_db, pid)
                 else:
                     _revive_from_target(source_db, target_db, pid)
             elif kind == "unrelated_project":
