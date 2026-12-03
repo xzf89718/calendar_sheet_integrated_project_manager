@@ -29,7 +29,7 @@ class SplitApp(tk.Tk):
         gui_fonts.apply(self, "db_split")
         self.title("按键分拆器 v1.0.0")
         gui_fonts.apply_window(self, "db_split", 780, 560)
-        self.db = None
+        self.db: "Database | None" = None
         self._build()
 
     def _build(self) -> None:
@@ -100,7 +100,7 @@ class SplitApp(tk.Tk):
             self.key_box.current(0)
         self.stat.config(text="源库已加载，选键列后点「预览」")
 
-    def _key_field(self) -> str:
+    def _key_field(self) -> Any:
         label = self.key_var.get()
         return next((c for c, _h in CFG.display_cols
                      if c != "id" and CFG.labels.get(c, c) == label), None)

@@ -33,7 +33,7 @@ class CliError(Exception):
     pass
 
 
-def _load(path: str) -> tuple[list[str], list, int]:
+def _load(path: str) -> tuple[list[str], list, int | None]:
     if not path.lower().endswith(".xlsx"):
         raise CliError("只支持 .xlsx 文件")
     if not os.path.exists(path):

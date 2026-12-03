@@ -12,6 +12,7 @@
 import os
 import sys
 import tkinter as tk
+from typing import Any
 from tkinter import ttk, filedialog, messagebox
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -34,8 +35,8 @@ class AssignApp(tk.Tk):
         gui_fonts.apply(self, "db_assign")
         self.title("批量赋值器 v1.2.0")
         gui_fonts.apply_window(self, "db_assign", 900, 780)
-        self.db = None
-        self.rows = []          # [(pid, 项目名, 当前值)]
+        self.db: "Database | None" = None
+        self.rows: list = []          # [(pid, 项目名, 当前值)]
         self._build()
 
     def _build(self) -> None:
@@ -112,7 +113,7 @@ class AssignApp(tk.Tk):
         if p:
             self.path_var.set(p)
 
-    def _field(self) -> str:
+    def _field(self) -> Any:
         label = self.col_var.get()
         cols = [c for c, _h in CFG.display_cols if c != "id"]
         return next((c for c in cols
@@ -230,7 +231,7 @@ class AssignApp(tk.Tk):
         messagebox.showinfo("完成", msg, parent=self)
 
     @staticmethod
-    def _setup(tree: ttk.Treeview, heads: list[str]) -> None:
+    def _setup(tree: ttk.Treeview, heads: object) -> None:
         tree.delete(*tree.get_children())      # 先清旧行，防换列后残留
         tree.configure(columns=list(range(len(heads))))
         for i, h in enumerate(heads):

@@ -15,6 +15,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 
 from db import Database                       # noqa: E402
+import gui_fonts                             # noqa: E402
 import db_append.append_core as core          # noqa: E402
 
 
@@ -74,7 +75,7 @@ class AppendApp(tk.Tk):
         self.log.see("end")
         self.log.configure(state="disabled")
 
-    def _pick(self, var: str) -> None:
+    def _pick(self, var: tk.StringVar) -> None:
         p = filedialog.askopenfilename(
             parent=self,
             filetypes=[("SQLite 数据库", "*.db"), ("所有", "*.*")])
@@ -93,7 +94,7 @@ class AppendApp(tk.Tk):
         for i in reversed(self.src_list.curselection()):
             self.src_list.delete(i)
 
-    def _open_dbs(self) -> None:
+    def _open_dbs(self) -> Any:
         pt = self.path_t.get().strip()
         srcs = list(self.src_list.get(0, "end"))
         if not pt:

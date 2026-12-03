@@ -33,7 +33,7 @@ class CleanApp(tk.Tk):
         self.headers: list[str] = []
         self.rows: list[list] = []
         self.kept: list[list] = []
-        self.note_idx = None
+        self.note_idx: int | None = None
         self._build()
 
     def _build(self) -> None:

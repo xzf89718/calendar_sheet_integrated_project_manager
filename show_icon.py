@@ -59,7 +59,7 @@ def decode_png_rgba(path: str) -> tuple[int, int, bytes]:
     px = bytearray(width * height * 4)
     prev = bytearray(stride)
     off = 0
-    for y in range(height):
+    for y in range(int(height or 0)):
         filt = data[off]
         line = bytearray(data[off + 1: off + 1 + stride])
         off += 1 + stride
