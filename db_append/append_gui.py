@@ -34,7 +34,6 @@ class AppendApp(tk.Tk):
 
     def _build(self) -> None:
         pad: dict = {"padx": 8, "pady": 4}
-        # 目标库
         top = tk.Frame(self)
         top.pack(fill="x", **pad)
         tk.Label(top, text="目标库（合并进这里）：").pack(side="left")
@@ -44,7 +43,6 @@ class AppendApp(tk.Tk):
         tk.Button(top, text="浏览",
                   command=lambda: self._pick(self.path_t)).pack(side="left")
 
-        # 源库列表
         mid = tk.LabelFrame(self, text="源库（依次全部追加；可多个）",
                             padx=6, pady=6)
         mid.pack(fill="both", expand=True, **pad)
@@ -65,7 +63,6 @@ class AppendApp(tk.Tk):
         tk.Button(btns, text="全部追加 ➡ 目标库", bg="#2e7d32", fg="white",
                   command=self._append).pack(fill="x", pady=(16, 4))
 
-        # 日志
         self.log = tk.Text(self, height=10, state="disabled", wrap="word")
         self.log.pack(fill="both", expand=True, **pad)
 

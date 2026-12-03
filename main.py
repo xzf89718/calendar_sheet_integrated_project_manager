@@ -1275,7 +1275,6 @@ class FilterPopup(tk.Toplevel):
         frm.pack(fill="both", expand=True)
         tk.Label(frm, text=f"{col_name}：勾选要显示的值",
                  fg="#666666").pack(anchor="w")
-        # 值清单（可滚动）
         box = tk.Frame(frm)
         box.pack(fill="both", expand=True, pady=4)
         canvas = tk.Canvas(box, width=240, height=min(300, 40 * len(values) + 20),
@@ -1293,7 +1292,6 @@ class FilterPopup(tk.Toplevel):
             self.vars[v] = var
             tk.Checkbutton(inner, text=v or "(空)", variable=var,
                            anchor="w").pack(fill="x")
-        # 全选/全不选 + 确定/取消
         ops = tk.Frame(frm)
         ops.pack(fill="x", pady=2)
         tk.Button(ops, text="全选",

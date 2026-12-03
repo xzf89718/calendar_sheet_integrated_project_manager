@@ -247,7 +247,6 @@ class ConfirmDialog(tk.Toplevel):
         tk.Button(btns, text="取消", width=8,
                   command=self._no).pack(side="right")
         self.grab_set()
-        # 屏幕居中
         self.update_idletasks()
         w, h = self.winfo_reqwidth(), self.winfo_reqheight()
         x = (self.winfo_screenwidth() - w) // 2
