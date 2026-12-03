@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="db_copy", description="把源库项目（含全部历史）追加到目标库")
     ap.add_argument("src", nargs="?", help="源库 A 路径")
     ap.add_argument("dst", nargs="?", help="目标库 B 路径")
-    ap.add_argument("pids", nargs="*", type=int, help="要复制的项目 id")
+    ap.add_argument("pids", nargs="*", type=str, help="要复制的项目 id")
     ap.add_argument("--all", action="store_true", help="复制全部项目")
     argv = list(argv) if argv is not None else sys.argv[1:]
     if argv and argv[0] == "gui":

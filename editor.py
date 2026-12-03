@@ -63,8 +63,8 @@ def _combo_no_wheel(w: tk.Widget) -> None:
 # 整个表单放在可滚动容器里，右侧滚动条，长文本框给足高度。
 class SnapshotEditor(tk.Toplevel):
     def __init__(self, master: tk.Misc, db: Database,
-                 project_id: int | None = None,
-                 on_saved: "Callable[[int], None] | None" = None) -> None:
+                 project_id: str | None = None,
+                 on_saved: "Callable[[str], None] | None" = None) -> None:
         super().__init__(master)
         self.db = db
         self.project_id = project_id

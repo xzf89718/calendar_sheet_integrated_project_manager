@@ -26,7 +26,7 @@ DIFF_IGNORE = {"id", "project_id", "snapshot_at", "changed_by",
 # 用法：main.py 双击项目行时打开；只读，改数据走按钮回调出去的编辑器。
 class ProjectReader(tk.Toplevel):
     def __init__(self, master: tk.Tk | tk.Toplevel, db: Database,
-                 project_id: int,
+                 project_id: str,
                  on_changed: "Callable[[], None] | None" = None) -> None:
         super().__init__(master)
         self.db = db

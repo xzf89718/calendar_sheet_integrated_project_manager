@@ -97,7 +97,8 @@ def test_create_name_from_fields(dbs):
 
 def test_create_name_fallback(dbs):
     pid = dbs.create_project(status="进行中")
-    assert dbs.get_project(pid)["title"] == f"项目{pid}"
+    # v5.2.0：uuid 太长，兜底标题只取前 8 位
+    assert dbs.get_project(pid)["title"] == f"项目{pid[:8]}"
 
 
 def test_create_partial_name_skips_empty(dbs):
@@ -272,7 +273,8 @@ def test_query_pagination(seeded):
     assert total == 5 and len(rows) == 2
     rows2, _ = seeded.query_projects(include_closed=True,
                                      sort="id", limit=2, offset=2)
-    assert [r["id"] for r in rows2] == [r["id"] + 2 for r in rows]
+    # v5.2.0：id 不是自增整数，按分页语义断言"两页不重叠"
+    assert not ({r["id"] for r in rows2} & {r["id"] for r in rows})
 
 
 def test_query_id_filter_like_favorites(seeded):
@@ -290,7 +292,9 @@ def test_query_project_ids(seeded):
 
 def test_query_missing_current_joined_out(seeded):
     # 没有 current_id 的项目不出现在列表（防御性：孤儿项目不炸列表）
-    seeded.conn.execute("UPDATE projects SET current_id=NULL WHERE id=1")
+    first_pid = seeded.list_projects(include_closed=True)[0]["id"]
+    seeded.conn.execute("UPDATE projects SET current_id=NULL WHERE id=?",
+                        (first_pid,))
     rows, total = seeded.query_projects()
     assert total == 2
 
@@ -340,9 +344,10 @@ def test_snapshots_between(seeded):
 
 
 def test_weekly_plan(seeded):
-    seeded.add_snapshot(1, next_followup="2026-04-01")
+    pid = seeded.list_projects(include_closed=True)[0]["id"]
+    seeded.add_snapshot(pid, next_followup="2026-04-01")
     rows = seeded.weekly_plan("2026-03-30", "2026-04-05")
-    assert len(rows) == 1 and rows[0]["id"] == 1
+    assert len(rows) == 1 and rows[0]["id"] == pid
 
 
 # ---------- 日历供给 ----------
@@ -358,9 +363,11 @@ def test_calendar_entries_current_month(seeded):
 
 
 def test_calendar_entries_for_subset(seeded):
-    entries = seeded.calendar_entries_for([1, 3], 2026, 3)
-    assert entries == []                  # 1 和 3 三月都没有日期
-    entries = seeded.calendar_entries_for([1], 2026, 1)
+    ids = [r["id"] for r in seeded.list_projects(include_closed=True)]
+    assert len(ids) >= 3
+    entries = seeded.calendar_entries_for([ids[0], ids[2]], 2026, 3)
+    assert entries == []                  # 这两个项目三月都没有日期
+    entries = seeded.calendar_entries_for([ids[0]], 2026, 1)
     assert len(entries) == 1
 
 
@@ -396,7 +403,7 @@ def test_create_empty_name_falls_back(cfg, dbs, monkeypatch):
     _patch_cfg(monkeypatch, cfg)
     db = dbs
     pid = db.create_project(brief="只有简述")
-    assert db.get_project(pid)["title"] == f"项目{pid}"
+    assert db.get_project(pid)["title"] == f"项目{pid[:8]}"
 
 
 # ---------- v5.0.1（阶段一 3.3）：字段值域 / 越界 / 导入坏行 ----------
@@ -451,3 +458,151 @@ def test_validate_snapshot_collects_all_errors(cfg):
     assert any("数量" in e for e in errs)
     assert any("开始日期" in e for e in errs)
     assert any("阶段" in e for e in errs)
+
+
+# ---------- v5.2.0：主键改 UUID（内容寻址） ----------
+
+def test_new_id_shape(cfg):
+    """项目 ID 是 32 位小写十六进制，且每次都不同。"""
+    from db import new_id
+    a, b = new_id(), new_id()
+    assert len(a) == 32 and a.islower()
+    int(a, 16)                      # 能当十六进制解析
+    assert a != b
+
+
+def test_fingerprint_field_order_irrelevant(cfg):
+    """字段顺序不影响快照 ID（配置顺序变了 ID 不该变）。"""
+    from db import snapshot_fingerprint as fp
+    a = fp("p1", "2026-01-01 10:00:00.000000", {"b": 0, "a": "x"})
+    b = fp("p1", "2026-01-01 10:00:00.000000", {"a": "x", "b": 0})
+    assert a == b
+
+
+def test_fingerprint_distinguishes_null_empty_zero(cfg):
+    """v3.13.0 红线：None / "" / 0 必须是三个不同的 ID。"""
+    from db import snapshot_fingerprint as fp
+    base = "2026-01-01 10:00:00.000000"
+    zero = fp("p1", base, {"a": "x", "b": 0})
+    empty = fp("p1", base, {"a": "x", "b": ""})
+    none = fp("p1", base, {"a": "x", "b": None})
+    assert len({zero, empty, none}) == 3
+
+
+def test_fingerprint_time_and_project_matter(cfg):
+    """微秒不同 / 项目不同 -> ID 不同（同项目同内容同时间才算重复）。"""
+    from db import snapshot_fingerprint as fp
+    a = fp("p1", "2026-01-01 10:00:00.000000", {"a": "x"})
+    b = fp("p1", "2026-01-01 10:00:00.000001", {"a": "x"})
+    c = fp("p2", "2026-01-01 10:00:00.000000", {"a": "x"})
+    assert a != b and a != c and b != c
+
+
+# ---------- v5.2.0：旧库（整数主键）只读打开 ----------
+
+def _make_legacy_db(path):
+    """造一个 v5.2.0 之前的整数主键库（结构和老版本一致）。"""
+    import sqlite3 as _s
+    conn = _s.connect(str(path))
+    conn.executescript(
+        """
+        CREATE TABLE projects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            current_id INTEGER,
+            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+        );
+        CREATE TABLE snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL REFERENCES projects(id),
+            snapshot_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+            manufacturer TEXT, customer TEXT, product TEXT,
+            start_date TEXT,
+            followup_note TEXT,
+            changed_by TEXT, change_summary TEXT
+        );
+        """)
+    conn.execute("INSERT INTO projects(title) VALUES ('老项目')")
+    conn.execute(
+        "INSERT INTO snapshots(project_id, snapshot_at, manufacturer, "
+        "customer, product, start_date, followup_note) "
+        "VALUES (1, '2026-01-01 10:00:00', '甲', '乙', '丙', '2026-01-01', '立项')")
+    conn.execute("UPDATE projects SET current_id=1 WHERE id=1")
+    conn.commit()
+    conn.close()
+
+
+def test_legacy_db_opens_readonly(tmp_path, cfg):
+    """旧结构库：能读、不能写、文件不被改动。"""
+    import hashlib as _h
+    path = tmp_path / "legacy.db"
+    _make_legacy_db(path)
+    before = _h.sha256(path.read_bytes()).hexdigest()
+
+    from db import Database as _Db
+    d = _Db(str(path))
+    try:
+        assert d.readonly is True
+        proj = d.get_project("1")
+        assert proj is not None and proj["title"] == "老项目"
+        assert len(d.get_snapshots("1")) == 1          # 整数 id 按字符串查也能读
+        with pytest.raises(ValueError) as ei:
+            d.create_project(customer="新项目")
+        assert "只读" in str(ei.value) and "迁移" in str(ei.value)
+        with pytest.raises(ValueError):
+            d.add_snapshot("1", note="补一句")
+    finally:
+        d.close()
+    assert _h.sha256(path.read_bytes()).hexdigest() == before  # 一个字节都没动
+
+
+def test_new_db_is_writable(tmp_path, cfg):
+    """新库（TEXT 主键）正常可写，readonly 为 False。"""
+    from db import Database as _Db
+    d = _Db(str(tmp_path / "new.db"))
+    try:
+        assert d.readonly is False
+        pid = d.create_project(customer="甲")
+        assert len(pid) == 32
+        assert len(d.list_projects()) == 1
+    finally:
+        d.close()
+
+
+# ---------- v5.2.0：id 前缀定位（CLI 只写前 8 位） ----------
+
+def test_resolve_project_id_prefix(cfg, dbs):
+    """前缀唯一时解析成完整 id；完整 id 原样返回。"""
+    pid = dbs.create_project(customer="甲")
+    assert dbs.resolve_project_id(pid) == pid
+    assert dbs.resolve_project_id(pid[:8]) == pid
+    with pytest.raises(ValueError):
+        dbs.resolve_project_id("zzzz")          # 找不到
+    with pytest.raises(ValueError):
+        dbs.resolve_project_id(pid[:2])         # 前缀太短
+
+
+def test_resolve_project_id_ambiguous(cfg, dbs, monkeypatch):
+    """前缀命中多个时列候选，不猜第一个。"""
+    a = dbs.create_project(customer="甲")
+    b = dbs.create_project(customer="乙")
+    # 造一个共同前缀：连同快照的 project_id 一起改（有外键）
+    with dbs.conn:
+        dbs.conn.execute("PRAGMA foreign_keys=OFF")
+        dbs.conn.execute("UPDATE snapshots SET project_id='abcd0001' "
+                         "WHERE project_id=?", (a,))
+        dbs.conn.execute("UPDATE projects SET id='abcd0001' WHERE id=?", (a,))
+        dbs.conn.execute("UPDATE snapshots SET project_id='abcd0002' "
+                         "WHERE project_id=?", (b,))
+        dbs.conn.execute("UPDATE projects SET id='abcd0002' WHERE id=?", (b,))
+        dbs.conn.execute("PRAGMA foreign_keys=ON")
+    with pytest.raises(ValueError) as ei:
+        dbs.resolve_project_id("abcd")
+    assert "命中 2 个" in str(ei.value)
+
+
+def test_short_id_display(cfg):
+    from db import short_id
+    assert short_id("0123456789abcdef") == "01234567"
+    assert short_id("abc") == "abc"

@@ -7,8 +7,12 @@
 # 约束：不认识 GUI，不 import tkinter；空串 / 零值 / None 三种语义永不相混，
 #   写库走 _db_value、比较走 _cmp_value；测试靠 conftest._patch_cfg 替换冻结量。
 
+import os
+import hashlib
 import re
+from datetime import datetime
 import sqlite3
+import uuid
 
 from config import CFG
 
@@ -20,6 +24,79 @@ STATUS_OPTIONS = CFG.status_options
 
 _SQL_TYPES = {"date": "TEXT", "int": "INTEGER", "float": "REAL",
               "text": "TEXT", "choice": "TEXT", "status": "TEXT"}
+
+
+def new_id() -> str:
+    """生成项目 ID：32 位小写十六进制（uuid4().hex）。
+
+    项目身份必须跨内容变化保持稳定，所以用随机值而不是内容哈希；
+    快照才用内容寻址（见 snapshot_fingerprint）。
+
+    :return: 32 位小写十六进制字符串。
+    :rtype: str
+    """
+    return uuid.uuid4().hex
+
+
+def short_id(value: str) -> str:
+    """uuid 的显示用短形式：前 8 位（列表/详情/命令行提示都用它）。
+
+    :param value: 完整 id（32 位 hex）。
+    :type value: str
+    :return: 前 8 位；长度不足时原样返回。
+    :rtype: str
+    """
+    text = str(value)
+    return text[:8] if len(text) > 8 else text
+
+
+def _typed_repr(value: object) -> str:
+    """值 -> 带类型标签的稳定文本（哈希输入用）。
+
+    红线（v3.13.0）：空串、零值、None 三种语义不能相混，所以必须带类型
+    前缀，否则 `0` 与 `""` 会撞成同一段文本；浮点用 repr 保证往返精确。
+
+    :param value: 字段值（可能是 None / "" / int / float / str）。
+    :type value: object
+    :return: 形如 ``<null>`` / ``<s>`` / ``<n>0`` / ``<f>1.5`` / ``s:文本``。
+    :rtype: str
+    """
+    if value is None:
+        return "<null>"
+    if isinstance(value, bool):
+        return "<b>1" if value else "<b>0"
+    if isinstance(value, int):
+        return f"<n>{value}"
+    if isinstance(value, float):
+        return f"<f>{value!r}"
+    if value == "":
+        return "<s>"
+    return "<t>" + str(value)
+
+
+def snapshot_fingerprint(project_id: str, snapshot_at: str,
+                         fields: dict) -> str:
+    """快照的内容寻址 ID（sha256 前 32 位 hex）。
+
+    哈希输入：project_id + snapshot_at（微秒精度）+ 每个字段的
+    ``name=typed_repr(值)``，**按字段名排序**（配置顺序变了 ID 不变）。
+    project_id 掺进来是为了让 id 保持全局唯一（同一内容在两个项目里是
+    两条不同记录）；changed_by / change_summary 不参与——它们是记账元数据。
+
+    :param project_id: 所属项目 ID。
+    :type project_id: str
+    :param snapshot_at: 快照时间（ISO 文本，含微秒）。
+    :type snapshot_at: str
+    :param fields: 业务字段字典（键为 fields.json 的英文 name）。
+    :type fields: dict
+    :return: 32 位小写十六进制字符串。
+    :rtype: str
+    """
+    parts = [str(project_id), str(snapshot_at)]
+    for name in sorted(fields):
+        parts.append(f"{name}={_typed_repr(fields[name])}")
+    raw = chr(31).join(parts).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:32]
 
 
 def _check_bounds(name: str, value: float) -> str | None:
@@ -127,16 +204,16 @@ def _schema_sql() -> str:
         f"{f['name']} {_SQL_TYPES[f['type']]}" for f in CFG.fields)
     return f"""
 CREATE TABLE IF NOT EXISTS projects (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    id          TEXT PRIMARY KEY,                  -- uuid4().hex（v5.2.0）
     title       TEXT NOT NULL,
     status      TEXT NOT NULL DEFAULT 'open',      -- open / closed
-    current_id  INTEGER,
+    current_id  TEXT,
     created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
 CREATE TABLE IF NOT EXISTS snapshots (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id      INTEGER NOT NULL REFERENCES projects(id),
+    id              TEXT PRIMARY KEY,               -- 内容寻址（见 snapshot_fingerprint）
+    project_id      TEXT NOT NULL REFERENCES projects(id),
     snapshot_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
 {cols},
     changed_by      TEXT,
@@ -155,17 +232,17 @@ def _recycled_schema_sql() -> str:
         f"{f['name']} {_SQL_TYPES[f['type']]}" for f in CFG.fields)
     return f"""
 CREATE TABLE IF NOT EXISTS recycled_projects (
-    id          INTEGER PRIMARY KEY,
+    id          TEXT PRIMARY KEY,
     title       TEXT NOT NULL,
     status      TEXT NOT NULL DEFAULT 'open',
-    current_id  INTEGER,
+    current_id  TEXT,
     created_at  TEXT NOT NULL,
     recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
 CREATE TABLE IF NOT EXISTS recycled_snapshots (
-    id              INTEGER PRIMARY KEY,
-    project_id      INTEGER NOT NULL,
+    id              TEXT PRIMARY KEY,
+    project_id      TEXT NOT NULL,
     snapshot_at     TEXT NOT NULL,
 {cols},
     changed_by      TEXT,
@@ -230,8 +307,90 @@ def diff_summary(old: "sqlite3.Row | dict | None", new: dict) -> str:
 # 持有 sqlite3 连接（Row 工厂），对外提供项目/快照写入、
 # 列表查询引擎、收藏夹、回收站搬运、日历与周报取数。
 class Database:
+    LEGACY_READONLY_MSG = (
+        "这个库是旧版本结构（主键还是整数），当前以只读方式打开。"
+        "请先用迁移脚本升级后再写入。")
+
+    @staticmethod
+    def _is_legacy_file(path: str) -> bool:
+        """判断库文件是否是"整数主键"的旧结构（v5.2.0 之前建的）。
+
+        只读探测：文件不存在 / 没有 projects 表 -> 不是旧库（交给正常
+        建表流程）；projects.id 的类型是 INTEGER -> 旧库，只读打开。
+
+        :param path: 库文件路径。
+        :type path: str
+        :return: True 表示旧结构库，应以只读方式打开。
+        :rtype: bool
+        """
+        if not os.path.exists(path):
+            return False
+        try:
+            probe = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                rows = probe.execute("PRAGMA table_info(projects)").fetchall()
+            finally:
+                probe.close()
+        except sqlite3.DatabaseError:
+            return False
+        if not rows:
+            return False
+        for row in rows:
+            if row[1] == "id":
+                return str(row[2]).upper().startswith("INT")
+        return False
+
+    def resolve_project_id(self, prefix: str) -> str:
+        """把"id 或其前缀"解析成完整项目 id（CLI 只写前 8 位也能用）。
+
+        前缀必须唯一：命中 0 条报"找不到"，命中多条列出候选让人补全，
+        不做"取第一个"这种猜。
+
+        :param prefix: 完整 id 或它的前缀（至少 4 位）。
+        :type prefix: str
+        :return: 完整项目 id。
+        :rtype: str
+        :raises ValueError: 找不到、前缀太短或命中多个项目。
+        """
+        text = str(prefix).strip()
+        if not text:
+            raise ValueError("项目 id 不能为空")
+        exact = self.conn.execute(
+            "SELECT id FROM projects WHERE id=?", (text,)).fetchone()
+        if exact is not None:
+            return exact["id"]
+        if len(text) < 4:
+            raise ValueError(f"找不到项目 {text}（id 前缀至少 4 位）")
+        rows = [r["id"] for r in self.conn.execute(
+            "SELECT id FROM projects WHERE id LIKE ? ORDER BY created_at",
+            (text + "%",))]
+        if not rows:
+            raise ValueError(f"找不到以 {text} 开头的项目")
+        if len(rows) > 1:
+            cands = "、".join(short_id(r) for r in rows[:5])
+            raise ValueError(
+                f"前缀 {text} 命中 {len(rows)} 个项目，请写长一点：{cands}")
+        return rows[0]
+
+    def require_writable(self) -> None:
+        """写操作前的守卫：旧库只读打开时抛业务错误。
+
+        :raises ValueError: 库以只读方式打开（旧结构库）。
+        :return: 可写时无返回。
+        :rtype: None
+        """
+        if self.readonly:
+            raise ValueError(self.LEGACY_READONLY_MSG)
+
     def __init__(self, path: str = "sales_pm.db") -> None:
         self.db_path = path                  # v3.3.0：备份等场景要用
+        # v5.2.0：旧库（整数主键）只读打开——先探测再决定连接方式，
+        # 探测本身用只读连接，避免对旧库产生任何写入
+        self.readonly = self._is_legacy_file(path)
+        if self.readonly:
+            self.conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            self.conn.row_factory = sqlite3.Row
+            return                            # 不建表、不补列、不升级
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=ON")
@@ -334,12 +493,13 @@ class Database:
 
     # ---------- 项目 ----------
     def create_project(self, changed_by: str = "", change_summary: str = "",
-                       **fields: object) -> int:
+                       **fields: object) -> str:
+        self.require_writable()
         fields = {**CFG.field_defaults, **fields}
+        pid = new_id()
         with self.conn:
-            cur = self.conn.execute(
-                "INSERT INTO projects(title) VALUES ('')")
-            pid = int(cur.lastrowid or 0)
+            self.conn.execute(
+                "INSERT INTO projects(id, title) VALUES (?, '')", (pid,))
             self._insert_snapshot(
                 pid, changed_by,
                 change_summary or diff_summary(None, fields), fields)
@@ -354,25 +514,27 @@ class Database:
         """
         if not include_closed:
             sql += " WHERE p.status = 'open'"
-        sql += " ORDER BY p.id DESC"
+        sql += " ORDER BY p.created_at DESC, p.title"
         return self.conn.execute(sql).fetchall()
 
-    def get_project(self, project_id: int) -> "sqlite3.Row":
+    def get_project(self, project_id: str) -> "sqlite3.Row":
         return self.conn.execute(
             "SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
 
-    def get_current(self, project_id: int) -> "sqlite3.Row | None":
+    def get_current(self, project_id: str) -> "sqlite3.Row | None":
         return self.conn.execute(
             """SELECT s.* FROM snapshots s
                JOIN projects p ON p.current_id = s.id
                WHERE p.id=?""", (project_id,)).fetchone()
 
-    def set_status(self, project_id: int, status: str) -> None:
+    def set_status(self, project_id: str, status: str) -> None:
+        self.require_writable()
         with self.conn:
             self.conn.execute("UPDATE projects SET status=? WHERE id=?",
                               (status, project_id))
 
-    def delete_project(self, project_id: int) -> None:
+    def delete_project(self, project_id: str) -> None:
+        self.require_writable()
         if CFG.recycle_bin_enabled:
             self._recycle_project(project_id)
             return
@@ -388,7 +550,7 @@ class Database:
             return
         self.conn.executescript(_recycled_schema_sql())
 
-    def _recycle_project(self, project_id: int) -> None:
+    def _recycle_project(self, project_id: str) -> None:
         with self.conn:
             # 收藏夹索引备份（纯索引，跟项目走；恢复时尽力带回）。
             # favorites 关闭的库没有 collection_items 表，跳过
@@ -434,7 +596,7 @@ class Database:
             if c == "id":
                 # v2.7.0：收藏夹模式注入的项目 id 集合（沿用本接口传参，
                 # 不新增查询入口）。空集 = 全不显示。
-                vals = [int(v) for v in spec]
+                vals = [str(v) for v in spec]   # v5.2.0：项目 id 是 uuid
                 if not vals:
                     where.append("1=0")
                 else:
@@ -515,7 +677,7 @@ class Database:
     def query_project_ids(self, filters: dict | None = None,
                           keywords: list[str] | None = None,
                           search_fields: list[str] | None = None,
-                          include_closed: bool = False) -> list[int]:
+                          include_closed: bool = False) -> list[str]:
         where, args = self._build_where(filters, keywords, search_fields)
         if not include_closed:
             where.append("p.status='open'")
@@ -555,6 +717,7 @@ class Database:
             "GROUP BY c.id ORDER BY c.id").fetchall()
 
     def create_collection(self, name: str) -> int:
+        self.require_writable()
         with self.conn:
             cur = self.conn.execute(
                 "INSERT INTO collections(name) VALUES(?)", (name,))
@@ -576,7 +739,7 @@ class Database:
             self.conn.execute("UPDATE collections SET name=? WHERE id=?",
                               (name, cid))
 
-    def collection_projects(self, cid: int) -> list[int]:
+    def collection_projects(self, cid: int) -> list[str]:
         return [r[0] for r in self.conn.execute(
             "SELECT i.project_id FROM collection_items i "
             "JOIN projects p ON p.id = i.project_id "
@@ -588,14 +751,16 @@ class Database:
             "JOIN projects p ON p.id = i.project_id "
             "WHERE i.collection_id=? ORDER BY i.position, i.rowid", (cid,))]
 
-    def collection_add(self, cid: int, project_ids: list[int]) -> None:
+    def collection_add(self, cid: int, project_ids: list[str]) -> None:
+        self.require_writable()
         with self.conn:
             for pid in project_ids:
                 self.conn.execute(
                     "INSERT OR IGNORE INTO collection_items"
                     "(collection_id, project_id) VALUES(?, ?)", (cid, pid))
 
-    def collection_remove(self, cid: int, project_id: int) -> None:
+    def collection_remove(self, cid: int, project_id: str) -> None:
+        self.require_writable()
         with self.conn:
             self.conn.execute(
                 "DELETE FROM collection_items WHERE collection_id=? "
@@ -609,7 +774,7 @@ class Database:
                WHERE date(s.snapshot_at) BETWEEN ? AND ?
                ORDER BY s.snapshot_at, s.id""", (d1, d2)).fetchall()
 
-    def calendar_entries_for(self, project_ids: list[int], year: int,
+    def calendar_entries_for(self, project_ids: list[str], year: int,
                              month: int) -> list[dict]:
         if not project_ids:
             return []
@@ -671,16 +836,28 @@ class Database:
             (title.strip(),)).fetchone()
 
     # ---------- 快照 ----------
-    def _insert_snapshot(self, project_id: int, changed_by: str,
-                         summary: str, fields: dict) -> int:
+    def _insert_snapshot(self, project_id: str, changed_by: str,
+                         summary: str, fields: dict) -> str:
+        self.require_writable()
         old = self.get_current(project_id)   # 联动判定基准（None=新建首快照）
-        cols = ["project_id", "changed_by", "change_summary"] + SNAPSHOT_FIELDS
-        vals = [project_id, changed_by, summary] + \
-               [_db_value(fields.get(f)) for f in SNAPSHOT_FIELDS]
-        cur = self.conn.execute(
+        snapped = [_db_value(fields.get(f)) for f in SNAPSHOT_FIELDS]
+        # 快照时间由 Python 生成（微秒精度）：它进哈希，必须可复现
+        stamp = datetime.now().isoformat(sep=" ", timespec="microseconds")
+        sid = snapshot_fingerprint(
+            project_id, stamp,
+            {f: v for f, v in zip(SNAPSHOT_FIELDS, snapped)})
+        dup = self.conn.execute(
+            "SELECT 1 FROM snapshots WHERE id=?", (sid,)).fetchone()
+        if dup:
+            raise ValueError(
+                "这条跟进与已有快照完全相同（内容与时间都一致），没有写入。"
+                "若确实是新进展，请改动字段或补一句跟进记录。")
+        cols = (["id", "project_id", "snapshot_at", "changed_by",
+                 "change_summary"] + SNAPSHOT_FIELDS)
+        vals = [sid, project_id, stamp, changed_by, summary] + snapped
+        self.conn.execute(
             f"INSERT INTO snapshots({','.join(cols)}) "
             f"VALUES ({','.join('?'*len(cols))})", vals)
-        sid = int(cur.lastrowid or 0)
         # 联动判定只信"有效信息"：快照本体按传入字段原样落库（部分字段
         # 快照的未传列 = NULL，属调用方约定），但项目行的标题/开关不能
         # 凭部分字段判定——未传时从项目当前行继承（v3.3.2 修复的 BUG：
@@ -700,7 +877,7 @@ class Database:
                         if fields.get(f))
         if not name:
             if old is None:               # 新建且组合字段全空：兜底编号
-                name = f"项目{project_id}"
+                name = f"项目{str(project_id)[:8]}"
             else:                         # 跟进无名称信息：保持原标题
                 name = oldp["title"]
         self.conn.execute(
@@ -708,16 +885,16 @@ class Database:
             "WHERE id=?", (sid, pstatus, name, project_id))
         return sid
 
-    def add_snapshot(self, project_id: int, changed_by: str = "",
+    def add_snapshot(self, project_id: str, changed_by: str = "",
                      change_summary: str = "",
-                     **fields: object) -> int:
+                     **fields: object) -> str:
         old = self.get_current(project_id)
         summary = change_summary or diff_summary(old, fields)
         with self.conn:
             return self._insert_snapshot(project_id, changed_by, summary,
                                          fields)
 
-    def get_snapshots(self, project_id: int) -> list:
+    def get_snapshots(self, project_id: str) -> list:
         return self.conn.execute(
             "SELECT * FROM snapshots WHERE project_id=? ORDER BY snapshot_at",
             (project_id,)).fetchall()

@@ -430,7 +430,8 @@ class CopierApp(tk.Tk):
         if self.db_a is None or self.db_b is None:
             return
         try:
-            np_, ns = core.copy_projects(self.db_a, self.db_b, pids)
+            np_, ns = core.copy_projects(
+                self.db_a, self.db_b, [str(x) for x in pids])
         except Exception as e:
             messagebox.showerror("复制失败（已整体回滚）", str(e),
                                  parent=self)

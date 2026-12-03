@@ -47,9 +47,9 @@ def run_gui(db: Database, db_path: str = "") -> int:
             tree.insert("", "end", iid=str(pid),
                         values=(pid, title, at, cnt))
 
-    def selected_id() -> int | None:
+    def selected_id() -> str | None:
         sel = tree.selection()
-        return int(sel[0]) if sel else None
+        return sel[0] if sel else None
 
     def do_view() -> None:
         pid = selected_id()
@@ -57,7 +57,7 @@ def run_gui(db: Database, db_path: str = "") -> int:
             return
         snaps = core.snapshots_of(db, pid)
         win = tk.Toplevel(root)
-        win.title(f"回收项目历史 - #{pid}")
+        win.title(f"回收项目历史 - {pid}")
         win.geometry("640x420")
         lb = tk.Listbox(win, width=30)
         lb.pack(side="left", fill="y", padx=(8, 0), pady=8)

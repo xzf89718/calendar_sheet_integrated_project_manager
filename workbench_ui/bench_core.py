@@ -29,6 +29,9 @@ class BenchError(Exception):
     pass
 
 
+short_id = _db.short_id        # 界面/命令行只显示前 8 位
+
+
 def _cfg() -> Any:
     return _config.CFG
 
@@ -138,14 +141,18 @@ def cmd_list(db: "_db.Database", closed: bool = False,
 
 # ---------- show / new / follow ----------
 
-def _require_project(db: "_db.Database", pid: int) -> Any:
+def _require_project(db: "_db.Database", pid: str) -> Any:
+    try:
+        pid = db.resolve_project_id(pid)  # v5.2.0：允许只写前 8 位
+    except ValueError as e:
+        raise BenchError(str(e)) from None
     row = db.get_current(pid)
     if row is None:
-        raise BenchError(f"项目 #{pid} 不存在")
+        raise BenchError(f"项目 {pid} 不存在")
     return row
 
 
-def cmd_show(db: "_db.Database", pid: int,
+def cmd_show(db: "_db.Database", pid: str,
              hist: int | None = None) -> dict:
     cur = _require_project(db, pid)
     title = _rg(db.get_project(pid), "title")
@@ -153,7 +160,7 @@ def cmd_show(db: "_db.Database", pid: int,
     if hist is not None:
         if not 1 <= hist <= len(snaps):
             raise BenchError(
-                f"项目 #{pid} 共有 {len(snaps)} 条历史，没有第 {hist} 条")
+                f"项目 {pid} 共有 {len(snaps)} 条历史，没有第 {hist} 条")
         return {"current": cur, "title": title, "hist_index": hist,
                 "hist": snaps[len(snaps) - hist], "total": len(snaps)}
     return {"current": cur, "title": title, "snaps": list(reversed(snaps))}
@@ -190,7 +197,7 @@ def _validate_or_raise(fields: dict) -> dict:
 
 
 def cmd_new(db: "_db.Database", sets: list[str],
-            note: str | None = None) -> tuple[int, object]:
+            note: str | None = None) -> tuple[str, object]:
     cfg = _cfg()
     given = _parse_sets(sets)
     if note and "followup_note" in cfg.names:
@@ -211,8 +218,8 @@ def cmd_new(db: "_db.Database", sets: list[str],
     return pid, db.get_project(pid)["title"]
 
 
-def cmd_follow(db: "_db.Database", pid: int, sets: list[str],
-               note: str | None = None) -> tuple[int, object]:
+def cmd_follow(db: "_db.Database", pid: str, sets: list[str],
+               note: str | None = None) -> tuple[str, object]:
     cfg = _cfg()
     _require_project(db, pid)
     given = _parse_sets(sets)
@@ -458,14 +465,14 @@ def cmd_fav_delete(db: "_db.Database", name: str) -> None:
     db.delete_collection(_find_collection(db, name))
 
 
-def cmd_fav_add(db: "_db.Database", name: str, ids: list[int]) -> None:
+def cmd_fav_add(db: "_db.Database", name: str, ids: list[str]) -> None:
     cid = _find_collection(db, name)
     for pid in ids:
         _require_project(db, pid)
     db.collection_add(cid, ids)
 
 
-def cmd_fav_remove(db: "_db.Database", name: str, ids: list[int]) -> None:
+def cmd_fav_remove(db: "_db.Database", name: str, ids: list[str]) -> None:
     cid = _find_collection(db, name)
     for pid in ids:
         db.collection_remove(cid, pid)
