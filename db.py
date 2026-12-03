@@ -7,6 +7,7 @@
 # 约束：不认识 GUI，不 import tkinter；空串 / 零值 / None 三种语义永不相混，
 #   写库走 _db_value、比较走 _cmp_value；测试靠 conftest._patch_cfg 替换冻结量。
 
+import os
 import hashlib
 import re
 from datetime import datetime
@@ -294,8 +295,58 @@ def diff_summary(old: "sqlite3.Row | dict | None", new: dict) -> str:
 # 持有 sqlite3 连接（Row 工厂），对外提供项目/快照写入、
 # 列表查询引擎、收藏夹、回收站搬运、日历与周报取数。
 class Database:
+    LEGACY_READONLY_MSG = (
+        "这个库是旧版本结构（主键还是整数），当前以只读方式打开。"
+        "请先用迁移脚本升级后再写入。")
+
+    @staticmethod
+    def _is_legacy_file(path: str) -> bool:
+        """判断库文件是否是"整数主键"的旧结构（v5.2.0 之前建的）。
+
+        只读探测：文件不存在 / 没有 projects 表 -> 不是旧库（交给正常
+        建表流程）；projects.id 的类型是 INTEGER -> 旧库，只读打开。
+
+        :param path: 库文件路径。
+        :type path: str
+        :return: True 表示旧结构库，应以只读方式打开。
+        :rtype: bool
+        """
+        if not os.path.exists(path):
+            return False
+        try:
+            probe = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                rows = probe.execute("PRAGMA table_info(projects)").fetchall()
+            finally:
+                probe.close()
+        except sqlite3.DatabaseError:
+            return False
+        if not rows:
+            return False
+        for row in rows:
+            if row[1] == "id":
+                return str(row[2]).upper().startswith("INT")
+        return False
+
+    def require_writable(self) -> None:
+        """写操作前的守卫：旧库只读打开时抛业务错误。
+
+        :raises ValueError: 库以只读方式打开（旧结构库）。
+        :return: 可写时无返回。
+        :rtype: None
+        """
+        if self.readonly:
+            raise ValueError(self.LEGACY_READONLY_MSG)
+
     def __init__(self, path: str = "sales_pm.db") -> None:
         self.db_path = path                  # v3.3.0：备份等场景要用
+        # v5.2.0：旧库（整数主键）只读打开——先探测再决定连接方式，
+        # 探测本身用只读连接，避免对旧库产生任何写入
+        self.readonly = self._is_legacy_file(path)
+        if self.readonly:
+            self.conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            self.conn.row_factory = sqlite3.Row
+            return                            # 不建表、不补列、不升级
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=ON")
@@ -399,6 +450,7 @@ class Database:
     # ---------- 项目 ----------
     def create_project(self, changed_by: str = "", change_summary: str = "",
                        **fields: object) -> str:
+        self.require_writable()
         fields = {**CFG.field_defaults, **fields}
         pid = new_id()
         with self.conn:
@@ -432,11 +484,13 @@ class Database:
                WHERE p.id=?""", (project_id,)).fetchone()
 
     def set_status(self, project_id: str, status: str) -> None:
+        self.require_writable()
         with self.conn:
             self.conn.execute("UPDATE projects SET status=? WHERE id=?",
                               (status, project_id))
 
     def delete_project(self, project_id: str) -> None:
+        self.require_writable()
         if CFG.recycle_bin_enabled:
             self._recycle_project(project_id)
             return
@@ -619,6 +673,7 @@ class Database:
             "GROUP BY c.id ORDER BY c.id").fetchall()
 
     def create_collection(self, name: str) -> int:
+        self.require_writable()
         with self.conn:
             cur = self.conn.execute(
                 "INSERT INTO collections(name) VALUES(?)", (name,))
@@ -653,6 +708,7 @@ class Database:
             "WHERE i.collection_id=? ORDER BY i.position, i.rowid", (cid,))]
 
     def collection_add(self, cid: int, project_ids: list[str]) -> None:
+        self.require_writable()
         with self.conn:
             for pid in project_ids:
                 self.conn.execute(
@@ -660,6 +716,7 @@ class Database:
                     "(collection_id, project_id) VALUES(?, ?)", (cid, pid))
 
     def collection_remove(self, cid: int, project_id: str) -> None:
+        self.require_writable()
         with self.conn:
             self.conn.execute(
                 "DELETE FROM collection_items WHERE collection_id=? "
@@ -737,6 +794,7 @@ class Database:
     # ---------- 快照 ----------
     def _insert_snapshot(self, project_id: str, changed_by: str,
                          summary: str, fields: dict) -> str:
+        self.require_writable()
         old = self.get_current(project_id)   # 联动判定基准（None=新建首快照）
         snapped = [_db_value(fields.get(f)) for f in SNAPSHOT_FIELDS]
         # 快照时间由 Python 生成（微秒精度）：它进哈希，必须可复现

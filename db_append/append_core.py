@@ -43,7 +43,7 @@ def check_compatible(db_src: Database,
 
 
 def copy_projects(db_src: Database, db_target: Database,
-                  pids: list[int]) -> tuple[int, int]:
+                  pids: list[str]) -> tuple[int, int]:
     n_proj = n_snap = 0
     cols = _db.SNAPSHOT_FIELDS
     with db_target.conn:
@@ -52,21 +52,26 @@ def copy_projects(db_src: Database, db_target: Database,
             snaps = db_src.get_snapshots(pid)
             if not snaps:
                 continue
-            cur = db_target.conn.execute(
-                "INSERT INTO projects(title, status, created_at) "
-                "VALUES (?, ?, ?)",
-                (p["title"], p["status"], p["created_at"]))
-            new_pid = cur.lastrowid
+            # v5.2.0：复制 = 目标库里的新项目（新 uuid），快照 ID 按新项目
+            # 重算内容哈希，保持"同一项目内按内容去重"的语义
+            new_pid = _db.new_id()
+            db_target.conn.execute(
+                "INSERT INTO projects(id, title, status, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (new_pid, p["title"], p["status"], p["created_at"]))
             last_sid = None
             for s in snaps:
-                vals = [s[c] for c in cols]
-                cur = db_target.conn.execute(
-                    f"INSERT INTO snapshots(project_id, snapshot_at, "
+                fields = {c: s[c] for c in cols}
+                sid = _db.snapshot_fingerprint(
+                    new_pid, s["snapshot_at"], fields)
+                db_target.conn.execute(
+                    f"INSERT INTO snapshots(id, project_id, snapshot_at, "
                     f"{','.join(cols)}, changed_by, change_summary) "
-                    f"VALUES (?, ?, {','.join('?' * len(cols))}, ?, ?)",
-                    [new_pid, s["snapshot_at"]] + vals
+                    f"VALUES (?, ?, ?, {','.join('?' * len(cols))}, ?, ?)",
+                    [sid, new_pid, s["snapshot_at"]]
+                    + [fields[c] for c in cols]
                     + [s["changed_by"], s["change_summary"]])
-                last_sid = cur.lastrowid
+                last_sid = sid
                 n_snap += 1
             db_target.conn.execute(
                 "UPDATE projects SET current_id=? WHERE id=?",

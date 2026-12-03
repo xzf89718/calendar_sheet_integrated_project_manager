@@ -489,3 +489,75 @@ def test_fingerprint_time_and_project_matter(cfg):
     b = fp("p1", "2026-01-01 10:00:00.000001", {"a": "x"})
     c = fp("p2", "2026-01-01 10:00:00.000000", {"a": "x"})
     assert a != b and a != c and b != c
+
+
+# ---------- v5.2.0：旧库（整数主键）只读打开 ----------
+
+def _make_legacy_db(path):
+    """造一个 v5.2.0 之前的整数主键库（结构和老版本一致）。"""
+    import sqlite3 as _s
+    conn = _s.connect(str(path))
+    conn.executescript(
+        """
+        CREATE TABLE projects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            current_id INTEGER,
+            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+        );
+        CREATE TABLE snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL REFERENCES projects(id),
+            snapshot_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+            manufacturer TEXT, customer TEXT, product TEXT,
+            start_date TEXT,
+            followup_note TEXT,
+            changed_by TEXT, change_summary TEXT
+        );
+        """)
+    conn.execute("INSERT INTO projects(title) VALUES ('老项目')")
+    conn.execute(
+        "INSERT INTO snapshots(project_id, snapshot_at, manufacturer, "
+        "customer, product, start_date, followup_note) "
+        "VALUES (1, '2026-01-01 10:00:00', '甲', '乙', '丙', '2026-01-01', '立项')")
+    conn.execute("UPDATE projects SET current_id=1 WHERE id=1")
+    conn.commit()
+    conn.close()
+
+
+def test_legacy_db_opens_readonly(tmp_path, cfg):
+    """旧结构库：能读、不能写、文件不被改动。"""
+    import hashlib as _h
+    path = tmp_path / "legacy.db"
+    _make_legacy_db(path)
+    before = _h.sha256(path.read_bytes()).hexdigest()
+
+    from db import Database as _Db
+    d = _Db(str(path))
+    try:
+        assert d.readonly is True
+        proj = d.get_project("1")
+        assert proj is not None and proj["title"] == "老项目"
+        assert len(d.get_snapshots("1")) == 1          # 整数 id 按字符串查也能读
+        with pytest.raises(ValueError) as ei:
+            d.create_project(customer="新项目")
+        assert "只读" in str(ei.value) and "迁移" in str(ei.value)
+        with pytest.raises(ValueError):
+            d.add_snapshot("1", note="补一句")
+    finally:
+        d.close()
+    assert _h.sha256(path.read_bytes()).hexdigest() == before  # 一个字节都没动
+
+
+def test_new_db_is_writable(tmp_path, cfg):
+    """新库（TEXT 主键）正常可写，readonly 为 False。"""
+    from db import Database as _Db
+    d = _Db(str(tmp_path / "new.db"))
+    try:
+        assert d.readonly is False
+        pid = d.create_project(customer="甲")
+        assert len(pid) == 32
+        assert len(d.list_projects()) == 1
+    finally:
+        d.close()

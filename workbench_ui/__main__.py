@@ -287,7 +287,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "（纯索引视图过滤，不影响导入导出的全库语义）")
 
     sp = sub.add_parser("show", help="查看项目（含历史快照）")
-    sp.add_argument("id", type=int, help="项目 id（list 第一列）")
+    sp.add_argument("id", type=str, help="项目 id（list 第一列）")
     sp.add_argument("--hist", type=int, default=None, metavar="N",
                     help="查看第 N 条历史（1 = 最新）")
 
@@ -297,7 +297,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--note", default=None, help="跟进记录")
 
     sp = sub.add_parser("follow", help="追加跟进快照")
-    sp.add_argument("id", type=int, help="项目 id")
+    sp.add_argument("id", type=str, help="项目 id")
     sp.add_argument("--set", action="append", default=None,
                     metavar="字段=值", help="修改的字段，可多次；未传字段保持现值")
     sp.add_argument("--note", default=None, help="本次跟进记录")
@@ -353,7 +353,7 @@ def build_parser() -> argparse.ArgumentParser:
     fp.add_argument("name")
     fp = fsub.add_parser("add", help="项目加入收藏夹")
     fp.add_argument("name")
-    fp.add_argument("ids", type=int, nargs="+", help="项目 id，可多个")
+    fp.add_argument("ids", type=str, nargs="+", help="项目 id，可多个")
     fp = fsub.add_parser("remove", help="从收藏夹移除项目")
     fp.add_argument("name")
     fp.add_argument("ids", type=int, nargs="+")

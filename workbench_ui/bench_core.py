@@ -138,14 +138,14 @@ def cmd_list(db: "_db.Database", closed: bool = False,
 
 # ---------- show / new / follow ----------
 
-def _require_project(db: "_db.Database", pid: int) -> Any:
+def _require_project(db: "_db.Database", pid: str) -> Any:
     row = db.get_current(pid)
     if row is None:
-        raise BenchError(f"项目 #{pid} 不存在")
+        raise BenchError(f"项目 {pid} 不存在")
     return row
 
 
-def cmd_show(db: "_db.Database", pid: int,
+def cmd_show(db: "_db.Database", pid: str,
              hist: int | None = None) -> dict:
     cur = _require_project(db, pid)
     title = _rg(db.get_project(pid), "title")
@@ -153,7 +153,7 @@ def cmd_show(db: "_db.Database", pid: int,
     if hist is not None:
         if not 1 <= hist <= len(snaps):
             raise BenchError(
-                f"项目 #{pid} 共有 {len(snaps)} 条历史，没有第 {hist} 条")
+                f"项目 {pid} 共有 {len(snaps)} 条历史，没有第 {hist} 条")
         return {"current": cur, "title": title, "hist_index": hist,
                 "hist": snaps[len(snaps) - hist], "total": len(snaps)}
     return {"current": cur, "title": title, "snaps": list(reversed(snaps))}
@@ -211,7 +211,7 @@ def cmd_new(db: "_db.Database", sets: list[str],
     return pid, db.get_project(pid)["title"]
 
 
-def cmd_follow(db: "_db.Database", pid: int, sets: list[str],
+def cmd_follow(db: "_db.Database", pid: str, sets: list[str],
                note: str | None = None) -> tuple[int, object]:
     cfg = _cfg()
     _require_project(db, pid)
