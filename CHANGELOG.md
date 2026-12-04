@@ -2,6 +2,27 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.23.1**（2026-12-05，修跨库合并的"字段一致性"检查——它从来没生效过）
+  - 现象：`build_plan_3way` 开头是 `fp_t, fp_s = fields_fingerprint(CFG),
+    fields_fingerprint(CFG)`，两边比的是同一个进程里的同一份配置，那个
+    `if fp_t != fp_s` 永远不成立；v1 里也是同样写法。等于"两个库来自不同
+    fields.json"完全没人拦——而合并时按当前配置取列，对面独有的列会静默丢掉
+  - 改成**直接看库文件**：`check_schema(库, fields.json)` 用 `mode=ro` 只读打开，
+    读 `PRAGMA table_info(snapshots)`，逐列核对 fields.json 要求的名字与类型。
+    必须只读：`Database.__init__` 一开库就 `_reconcile_columns()` 按配置补列，
+    写模式打开会把"缺列"这个事实自己抹掉，检查必然通过
+  - 口径：**缺列 / 类型不符**就拒绝；库比 json **多**列不算问题（历史残留字段，
+    合并只按 json 取列）。`--fields` 可以给两次（target、source 各一份），给了
+    两份时顺带核对这两份自己的字段定义是否一致
+  - 新增子命令 `python -m db_merge check --target A.db --source B.db
+    [--fields F]`：只看能不能合，退出码 0/1；`plan` 与 GUI 的"生成合并计划"
+    都先跑这一步，对不上就不产出计划
+  - 顺带：`db._SQL_TYPES` 改名公开的 `db.SQL_TYPES`（校对要按字段类型算期望列类型），
+    测试的 `_patch_cfg` 补上 `merge_core.CFG`（它也是 import 时冻结的）
+  - 新增 7 个用例：能合 / 缺列 / 类型不符 / 多列不算问题 / 两份 json 交叉核对 /
+    `check` 退出码 / `plan` 在开库前就拒绝（并断言库文件 sha256 没变）
+  - mypy 全绿；pytest 全绿
+
 - **v5.23.0**（2026-12-05，重构 S2：删掉跨库合并的旧覆盖式路径）
   - `db_merge/merge_core.py` **1180 → 891 行**。v5.11.0 之前那套"target 权威 +
     整段覆盖 source"的 `FORMAT=1` 实现全部删除：`build_plan` / `_summarize` /
