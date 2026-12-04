@@ -43,14 +43,17 @@ RULE = """\
 """
 
 
-def _open(path: str) -> "_db.Database":
+# 开库：plan/review 一律只读（mode=ro，不补列、不写 user_version），
+# 只有真正执行的 apply 才用读写模式
+def _open(path: str, readonly: bool = False) -> "_db.Database":
     if not os.path.exists(path):
         raise core.MergeError(f"库文件不存在：{path}")
-    return _db.Database(path)
+    return _db.Database(path, readonly=readonly)
 
 
-def _open_both(args: argparse.Namespace) -> tuple:
-    return _open(args.target), _open(args.source)
+def _open_both(args: argparse.Namespace, readonly: bool = False) -> tuple:
+    return (_open(args.target, readonly),
+            _open(args.source, readonly))
 
 
 def _load_cfg(path: "str | None") -> Any:
@@ -99,7 +102,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
             "两个库的结构与 fields.json 对不上，不能合并：\n  - "
             + "\n  - ".join(problems))
     print(RULE)
-    t_db, s_db = _open_both(args)
+    t_db, s_db = _open_both(args, readonly=True)
     try:
         plan = core.build_plan_3way(t_db, s_db, target_path=args.target,
                                     source_path=args.source)

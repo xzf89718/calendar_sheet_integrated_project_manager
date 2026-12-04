@@ -127,6 +127,26 @@ def test_check_config_core_ok(tmp_path, capsys):
     assert "配置校验通过" in capsys.readouterr().out
 
 
+def test_selfcheck_core(cfg, capsys):
+    """--selfcheck 的内核：健康的仓库返回 0，并打出"自检通过"。"""
+    import pm_workbench.entry as main
+    assert main._run_selfcheck() == 0
+    out = capsys.readouterr().out
+    assert "自检通过" in out and "基础目录可写" in out
+
+
+def test_selfcheck_flags_old_db(cfg, monkeypatch, capsys, tmp_path):
+    """库是旧结构时自检退出码 1，并点名 db_migrate upgrade。"""
+    import pm_workbench.entry as main
+    from pm_workbench.core import db as db_mod
+    from pm_workbench.core import diag
+    monkeypatch.setattr(diag.config, "BASE_DIR", str(tmp_path))
+    db_mod.Database(str(tmp_path / cfg.db_name)).close()   # 先有个当前版库
+    monkeypatch.setattr(diag.db_migrate, "plan", lambda conn: (1, [(1, "x")]))
+    assert main._run_selfcheck() == 1
+    assert "db_migrate upgrade" in capsys.readouterr().out
+
+
 def test_check_config_missing_file(tmp_path, capsys):
     import pm_workbench.entry as main
     assert main._run_check_config(path=str(tmp_path / "nope.json")) == 1

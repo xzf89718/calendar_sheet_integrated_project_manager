@@ -16,3 +16,5 @@ dist/
 
 # 配置编辑器的自动备份（config_human edit 写在配置文件旁边）
 fields.json.bak_*
+# 运行期错误日志（客户报障时发这个文件）
+logs/

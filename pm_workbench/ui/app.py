@@ -123,6 +123,20 @@ class WorkbenchWindow(tk.Tk):
             self._last_seen_date: "date | None" = None
             self.after(60 * 1000, self._date_watch_loop)
 
+    # Tk 默认把回调异常打到 stderr——GUI 双击启动时那里没人看得见。
+    # 覆盖它：写 logs/error-*.log，再弹一句"日志在哪"（客户报障只发文件）
+    def report_callback_exception(self, exc: Any, val: Any,
+                                  tb: Any) -> None:
+        from pm_workbench.core import diag
+        path = diag.write_exception_log(exc, val, tb,
+                                        context={"数据库": self.db_path})
+        messagebox.showerror(
+            "出错了",
+            "操作失败，已把详细信息写进日志："
+            + (path or "（日志目录不可写）")
+            + "。把这个文件发给作者即可定位问题。",
+            parent=self)
+
     def _build_buttons(self) -> None:
         # ---- 按钮行：先于列表打包，保证任何情况下底部按钮都在 ----
         btns = tk.Frame(self)
@@ -1553,5 +1567,22 @@ class DayWindow(tk.Toplevel):
 
 # 起窗口并进主循环：main.py 与 workbench_ui 的 gui 入口都只调它，不再各自实现
 def run(view: str = "aggregate", db_path: "str | None" = None) -> None:
-    app = WorkbenchWindow(db_path=db_path, view=view)
-    app.mainloop()
+    from pm_workbench.core import diag
+    try:
+        app = WorkbenchWindow(db_path=db_path, view=view)
+        app.mainloop()
+    except SystemExit:
+        raise
+    except BaseException as err:
+        # 启动期就炸（库坏、Tk 起不来）：先写日志，再尽量弹窗告诉人去哪儿找
+        path = diag.write_exception_log(
+            type(err), err, err.__traceback__,
+            context={"数据库": db_path or "", "视图": view})
+        try:
+            messagebox.showerror(
+                "Program startup failed / 程序启动失败",
+                "已把详细信息写进日志：" + (path or "（日志目录不可写）")
+                + "。把这个文件发给作者即可定位问题。")
+        except Exception:
+            pass
+        raise

@@ -2,6 +2,27 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.1.0**（2026-12-05，交付就绪：自检、错误日志、使用者手册 + 几处收口）
+  - **`--selfcheck` 自检**（`pm_workbench/core/diag.py`）：目录可写 / 日志目录 /
+    数据库版本（旧库直接点名"先跑 db_migrate upgrade"）/ 可选依赖，一条命令看全，
+    退出码 0=没问题 1=有问题。客户报障第一步就让他跑这个
+  - **错误日志落盘**：GUI 回调异常（`report_callback_exception`）与启动期崩溃
+    都写 `logs/error-YYYYMMDD_HHMMSS.log`——带版本、系统、解释器、基础目录、
+    库路径与完整 traceback，然后弹窗告诉用户"把这个文件发给我"。`logs/` 已 gitignore
+  - **使用者手册** `docs/user-guide.md`：装/启动、东西都在哪、备份与恢复、升级、
+    出问题怎么办（自检 → 配置体检 → 看日志三条）、6 个常见问题；README 文档表补入口
+  - **db_merge 的 plan 改成只读打开**：`Database(readonly=True)`（URI `mode=ro`，
+    跳过建表/补列/`user_version` 盖章），plan 与 GUI 的"生成合并计划"都用它，
+    apply 才读写——"plan 绝不写库"从此名副其实
+  - **补列不再静默**：`_reconcile_columns` 往 stderr 打一行"缺 N 个字段，已补列：…"
+  - **`runmyanalysis` 输出目录改环境变量** `PW_ANA_OUTPUT`（缺省 `<仓库根>/analysis_out`，
+    不再硬编码 `D:\pm_analysis`）：必须是绝对路径、不存在时交互询问是否创建、
+    非交互环境直接报错退出、空值/非法路径报错退出
+  - `docs/roadmap.md`：进度快照更新到 v6.1.0；**阶段五 GUI 现代化标为暂缓**
+    （用户定：对当前使用没帮助，留给"移动端 / 远程连接 / 服务器"那条线一起做）
+  - 测试：新增 `tests/test_diag.py`（4 个：日志内容/写不出去返回 None/自检正常/
+    旧库点名升级）
+
 - **v6.0.1**（2026-12-05，清理：脚本注释统一、setup/打包脚本收进 scripts/）
   - `scripts/` 全部按源码的注释标准改写（v6.0.1 起与 `pm_workbench/` 同标准）：
     模块 docstring 换成文件头 `# 职责 / 对外入口 / 依赖 / 约束`，删掉函数级

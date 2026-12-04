@@ -121,7 +121,8 @@
   （这张清单有守门测试 `tests/test_code_style.py` 对账，加子包要一起改）。
 运行期目录锚定 `BASE_DIR`（v6.0.0 起由 "包往上两级/三级" 算出：源码运行 = 仓库根，
 冻结后 = exe 目录）：
-`fields.json`、数据库、`backups/`、`exports/` 都在它下面。**计划与方案**：
+`fields.json`、数据库、`backups/`、`exports/`、`logs/`（错误日志，已 gitignore）
+都在它下面。**计划与方案**：
 路线图 `docs/roadmap.md`，实施前评估 `docs/*-plan.md`，任务手册 `docs/tasks/`。
 
 ## ④ 任务与技能（场景 → 该读的文件）
@@ -144,6 +145,8 @@
 - **解释器**：Python 3.9~3.14；`.python-version` 钉 3.14（3.15 装不上依赖）。
 - **装依赖**：`uv sync` → 仓库根 `.venv`。非默认组按需：`uv sync --group exe`
   （PyInstaller）、`uv sync --extra plot`（matplotlib）。
+- **自检**：`uv run python main.py --selfcheck`（目录可写 / 日志目录 / 库版本 /
+  可选依赖；退出码 0=没问题）。客户报障先让他跑这个。
 - **启动 / 校验**：`uv run python main.py`（三行壳）或
   `uv run python -m pm_workbench`；`uv run python main.py --check-config`
   （期望退出码 `0`）。

@@ -623,3 +623,53 @@ def test_short_id_display(cfg):
     from pm_workbench.core.db import short_id
     assert short_id("0123456789abcdef") == "01234567"
     assert short_id("abc") == "abc"
+
+# ---------- v6.1.0：只读打开与补列提示 ----------
+
+def test_readonly_open_does_not_touch_the_file(cfg, tmp_path, capsys):
+    """只读打开：不建表、不补列、不写 user_version——库文件一个字节都不动。"""
+    import hashlib
+    import sqlite3
+
+    from pm_workbench.core import db as db_mod
+
+    path = tmp_path / "ro.db"
+    d = db_mod.Database(str(path))
+    pid = d.create_project(customer="甲")
+    d.close()
+
+    conn = sqlite3.connect(str(path))
+    with conn:                       # 抹掉一个字段列，模拟"库里缺列"
+        conn.execute("ALTER TABLE snapshots DROP COLUMN followup_note")
+    conn.close()
+    before = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    ro = db_mod.Database(str(path), readonly=True)
+    try:
+        cols = {r[1] for r in ro.conn.execute("PRAGMA table_info(snapshots)")}
+        assert "followup_note" not in cols      # 缺口如实呈现，没被自己补上
+        n = ro.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+        assert n == 1                           # 只读连接照样能查
+    finally:
+        ro.close()
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == before
+    assert "已补列" not in capsys.readouterr().err
+
+
+def test_reconcile_columns_reports_to_stderr(cfg, tmp_path, capsys):
+    """读写打开补列时，必须往 stderr 说一句（不许悄悄改库）。"""
+    import sqlite3
+
+    from pm_workbench.core import db as db_mod
+
+    path = tmp_path / "rw.db"
+    db_mod.Database(str(path)).close()
+    conn = sqlite3.connect(str(path))
+    with conn:
+        conn.execute("ALTER TABLE snapshots DROP COLUMN followup_note")
+    conn.close()
+
+    db_mod.Database(str(path)).close()
+    err = capsys.readouterr().err
+    assert "已补列" in err and "followup_note" in err
+

@@ -122,10 +122,11 @@ class MergeApp(tk.Tk):
         if path:
             self.source_var.set(path)
 
-    def _open(self, path: str) -> Any:
+    # 生成计划用只读打开（库文件一个字节都不动）；执行合并才读写
+    def _open(self, path: str, readonly: bool = False) -> Any:
         if not os.path.exists(path):
             raise core.MergeError(f"库文件不存在：{path}")
-        return _db.Database(path)
+        return _db.Database(path, readonly=readonly)
 
     def _make_plan(self) -> None:
         t_path = self.target_var.get().strip()
@@ -144,7 +145,8 @@ class MergeApp(tk.Tk):
                     "两个库的结构对不上", "不能合并：\n  - "
                     + "\n  - ".join(problems), parent=self)
                 return
-            t_db, s_db = self._open(t_path), self._open(s_path)
+            t_db = self._open(t_path, readonly=True)
+            s_db = self._open(s_path, readonly=True)
             try:
                 self.plan = core.build_plan_3way(
                     t_db, s_db, target_path=t_path, source_path=s_path)

@@ -334,10 +334,12 @@ def describe_pending(conn: sqlite3.Connection) -> list:
 
 # Database.__init__ 调它：允许迁移就迁移，不允许就抛 NeedMigration 让人去跑工具
 def ensure_ready(conn: sqlite3.Connection, db_path: str, ctx: dict,
-                 allow_migrate: bool = False) -> list:
+                 allow_migrate: bool = False,
+                 readonly: bool = False) -> list:
     version, todo = plan(conn)
     if not todo:
-        mark_current(conn)             # 已是当前结构（或空库）：幂等盖章
+        if not readonly:               # 只读连接不能写 user_version
+            mark_current(conn)         # 已是当前结构（或空库）：幂等盖章
         return []
     if not allow_migrate:
         raise NeedMigration(db_path, version, CURRENT_VERSION, todo)
