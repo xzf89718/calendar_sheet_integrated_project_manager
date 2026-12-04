@@ -1,0 +1,62 @@
+# -*- coding: utf-8 -*-
+"""诊断与自检（v6.1.0）：错误日志落盘、`--selfcheck` 的健康检查。
+
+客户脱离开发者自己用时，报障最容易丢信息——这里保证两件事：
+① 界面/启动期崩溃都写 `logs/error-*.log`（带版本、系统、解释器、库路径）；
+② 一条命令能自检目录可写、库版本、可选依赖。
+"""
+import sqlite3
+
+import pytest
+
+import pm_workbench.core.db as db_mod
+from pm_workbench.core import diag
+
+
+@pytest.fixture()
+def workdir(tmp_path, monkeypatch):
+    """把日志目录挪到 tmp（BASE_DIR 是模块级名字，得打补丁）。"""
+    monkeypatch.setattr(diag.config, "BASE_DIR", str(tmp_path))
+    return tmp_path
+
+
+def test_exception_log_is_written_with_env_info(workdir):
+    try:
+        raise ValueError("模拟崩溃")
+    except ValueError as e:
+        path = diag.write_exception_log(type(e), e, e.__traceback__,
+                                        {"数据库": "A.db"})
+    assert path is not None and path.endswith(".log")
+    text = open(path, encoding="utf-8").read()
+    assert "ValueError" in text and "模拟崩溃" in text
+    assert "版本：" in text and "系统：" in text and "解释器：" in text
+    assert "数据库：A.db" in text
+    assert (workdir / "logs").is_dir()
+
+
+def test_exception_log_falls_back_when_dir_is_a_file(cfg, tmp_path,
+                                                     monkeypatch):
+    """logs 位置被同名文件占住：写不出去要返回 None，不许把原异常盖掉。"""
+    (tmp_path / "logs").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(diag.config, "BASE_DIR", str(tmp_path))
+    try:
+        raise RuntimeError("boom")
+    except RuntimeError as e:
+        assert diag.write_exception_log(type(e), e, e.__traceback__) is None
+
+
+def test_selfcheck_ok_on_fresh_dir(workdir, cfg):
+    problems, notes = diag.selfcheck()
+    assert problems == []
+    assert any("基础目录可写" in n for n in notes)
+    assert any("数据库还没建" in n for n in notes)
+
+
+def test_selfcheck_reports_old_schema(workdir, cfg, monkeypatch):
+    """旧结构的库必须点名"先跑 db_migrate upgrade"，而不是让人去猜。"""
+    path = workdir / cfg.db_name
+    db_mod.Database(str(path)).close()          # 先有个空的当前版库
+    monkeypatch.setattr(diag.db_migrate, "plan",
+                        lambda conn: (3, [(3, "加父指针表")]))
+    problems, _notes = diag.selfcheck()
+    assert any("旧结构" in p and "db_migrate upgrade" in p for p in problems)

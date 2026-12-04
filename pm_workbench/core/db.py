@@ -8,11 +8,13 @@
 #   写库走 _db_value、比较走 _cmp_value；测试靠 conftest._patch_cfg 替换冻结量。
 
 import os
+import sys
 import hashlib
 import re
 from datetime import datetime
 import sqlite3
 import uuid
+from pathlib import Path
 
 from pm_workbench.core import db_migrate
 
@@ -331,9 +333,15 @@ def diff_summary(old: "sqlite3.Row | dict | None", new: dict) -> str:
 # 列表查询引擎、收藏夹、回收站搬运、日历与周报取数。
 class Database:
     def __init__(self, path: str = "sales_pm.db",
-                 *, migrate: bool = False) -> None:
+                 *, migrate: bool = False, readonly: bool = False) -> None:
         self.db_path = path                  # v3.3.0：备份等场景要用
-        self.conn = sqlite3.connect(path)
+        self.readonly = readonly
+        # readonly：只读打开（URI mode=ro），且**跳过所有建表/补列/盖章**——
+        # 合并的 plan 阶段要"库文件一个字节都不动"，用它；写模式打开会
+        # 按配置补列，那样"缺列"这类事实当场就被自己抹掉了。
+        self.conn = sqlite3.connect(
+            (Path(path).resolve().as_uri() + "?mode=ro") if readonly else path,
+            uri=readonly)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=ON")
         # v5.20.0：默认**不迁移**——主程序与各子模块只检查版本，发现旧库就抛
@@ -349,7 +357,9 @@ class Database:
             "new_id": new_id,
             "fingerprint": snapshot_fingerprint,
             "snapshot_fields": SNAPSHOT_FIELDS,
-        }, allow_migrate=migrate)
+        }, allow_migrate=migrate, readonly=readonly)
+        if readonly:
+            return
         self.conn.executescript(_SCHEMA)
         self.conn.executescript(_PARENTS_SQL)   # v5.8.0：父指针全量表（含额外父）
         db_migrate.mark_current(self.conn)   # 空库/已升级库幂等盖章
@@ -366,16 +376,24 @@ class Database:
         rexisting = {r[1] for r in self.conn.execute(
             "PRAGMA table_info(recycled_snapshots)")} \
             if self._table_exists("recycled_snapshots") else set()
+        added = []
         with self.conn:
             for f in CFG.fields:
                 if f["name"] not in existing:
                     self.conn.execute(
                         f"ALTER TABLE snapshots ADD COLUMN "
                         f"{f['name']} {SQL_TYPES[f['type']]}")
+                    added.append(f["name"])
                 if rexisting and f["name"] not in rexisting:
                     self.conn.execute(
                         f"ALTER TABLE recycled_snapshots ADD COLUMN "
                         f"{f['name']} {SQL_TYPES[f['type']]}")
+        # 补列是改库动作，不能悄悄发生：往 stderr 留一行，字段被改名/删过时
+        # 用户至少知道"程序按当前 fields.json 给这个库补了哪些列"
+        if added:
+            print(f"[db] {os.path.basename(self.db_path)} 缺少 "
+                  f"fields.json 里的 {len(added)} 个字段，已补列："
+                  f"{'、'.join(added)}", file=sys.stderr)
 
     def resolve_project_id(self, prefix: str) -> str:
         text = str(prefix).strip()

@@ -1,4 +1,4 @@
-# 日历表格聚合项目跟进工作台 v6.0.1
+# 日历表格聚合项目跟进工作台 v6.1.0
 
 <img src="icon/pm_workbench_icon.png" width="300" alt="日历·表格·分析">
 
@@ -55,6 +55,15 @@ uv run python -m pm_workbench.tools.db_analysis pie --field city
 ```
 
 数据文件首次启动自动创建，与程序同目录。
+
+出问题时先跑一条自检（目录可写 / 日志目录 / 库版本 / 依赖）：
+
+```bash
+uv run python main.py --selfcheck     # 打包版：sales_pm.exe --selfcheck
+```
+
+界面崩溃或启动失败会自动写 `logs/error-*.log`（带版本、系统、解释器、库路径），
+把这个文件发给作者就能定位问题，不用截图。
 
 排障：装依赖报 `Failed building wheel for winrt-runtime` = Python 太新
 （如 3.15）没有预编译 wheel，改用 3.9~3.14（`.python-version` 或
@@ -174,6 +183,7 @@ uv run python -m pm_workbench.tools.db_analysis timeline --split        # 项目
 
 | 想看什么 | 去哪看 |
 |----------|--------|
+| **拿到就能用**：装/备份/升级/出问题怎么办/常见问题 | [docs/user-guide.md](docs/user-guide.md) |
 | 三个产品形态（销售/求职/实验，换形态教程） | [example/README.md](example/README.md) |
 | fields.json 逐条配置详解 + SQL 速查 | [FIELDS-CONFIG.md](FIELDS-CONFIG.md) |
 | 命令行工作台（全部 GUI 功能的 CLI 版）+ 界面/日历/列表操作详解 + 启动选项/品牌图标 | [pm_workbench/ui/README.md](pm_workbench/ui/README.md) |

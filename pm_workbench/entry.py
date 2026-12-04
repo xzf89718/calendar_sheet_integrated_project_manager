@@ -94,6 +94,32 @@ def _show_icon_splash(ms: Any = 3000)-> None:
     gui_splash(ms=ms)
 
 
+# 自检：给客户/售后用的"一条命令看健康状态"，只读，不建库不启界面
+def _run_selfcheck(out: Any = None) -> Any:
+    from pm_workbench.core import diag
+    out = out or sys.stdout
+    if CFG is None:
+        print("自检未通过：fields.json 读不出来", file=out)
+        print(_CFG_ERR or "", file=out)
+        return 1
+    problems, notes = diag.selfcheck()
+    print(f"自检：{CFG.product_name}", file=out)
+    for line in notes:
+        print(f"  · {line}", file=out)
+    if problems:
+        print("", file=out)
+        print(f"发现 {len(problems)} 个问题：", file=out)
+        for line in problems:
+            print(f"  ! {line}", file=out)
+        print("", file=out)
+        print("把上面这段（或 logs/ 里的错误日志）发给作者可加速定位。",
+              file=out)
+        return 1
+    print("", file=out)
+    print("自检通过：没有发现问题。", file=out)
+    return 0
+
+
 def main(argv: Any = None)-> None:
     console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     import argparse
@@ -116,6 +142,10 @@ def main(argv: Any = None)-> None:
         "--check-config", action="store_true",
         help="只校验 fields.json，不建库、不启动 GUI；"
              "退出码 0=通过 1=有错误（警告打印不计）")
+    parser.add_argument(
+        "--selfcheck", action="store_true",
+        help="自检：目录可写 / 日志目录 / 数据库版本 / 可选依赖，"
+             "不建库、不启动 GUI；退出码 0=没发现问题 1=有问题")
     args = parser.parse_args(argv)
     if args.check_config:
         # v3.7.2：CLI 命令同样接图标开关——终端图标先播（行流输出、
@@ -127,6 +157,8 @@ def main(argv: Any = None)-> None:
         except ValueError:
             pass
         raise SystemExit(_run_check_config())
+    if args.selfcheck:
+        raise SystemExit(_run_selfcheck())
     if CFG is None:
         # fields.json 损坏：与校验器同源的错误清单，不弹窗、不建库
         print(_CFG_ERR, file=sys.stderr)
