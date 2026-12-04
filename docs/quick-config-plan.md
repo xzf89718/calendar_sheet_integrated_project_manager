@@ -60,7 +60,7 @@ Expecting property name enclosed in double quotes: line 2 column 12 (char 13)
 | 2 | 与 `fields.json` 的关系 | **单向只读**：软件读配置、校验、给建议；写回仍由人编辑文件 |
 | 3 | 校验报错怎么带位置 | **位置扫描器**：不重写解析器，在 `json.loads` 之后跑一遍轻量扫描，记下每个键的行号（`fields[3].type` → 行号），校验器报错带上 `第 N 行` + 片段 + 期望值 |
 | 4 | 模块边界 | **新子包 `quick_config/`**，与 `db_copy` / `db_merge` 同构；`config.py` 只在最后一步换成新内核 |
-| 5 | `check` 命令与库列预检 | **都做**：`check` 是客户自检入口；`check` 顺带做"库列兼容性预检"（`fields.json` 的字段 vs 库里已有的列，提示"新增 N 个字段，首次启动会自动补列"） |
+| 5 | `check` 命令与库列预检 | **都做**：`check` 是客户自检入口；`check` 顺带做"库列兼容性预检"（`fields.json` 的字段 vs 库里已有的列，提示"新增 N 个字段，需要跑 db_migrate upgrade 补列"） |
 | 6 | `--annotate` | **砍掉**：它原本是把 `_xxx说明` 转成 `//` 注释的 JSONC 版本；格式不动，它就没有存在意义 |
 
 > 迁移成本因此为零：现有 `fields.json` 一个字节都不用改。
@@ -136,7 +136,7 @@ python -m pm_workbench.cli.quick_config explain city          # 某个键/字段
 "只改值"：
 
 - **能改**：产品名/库名、字段的 label/choices/max_lines、**新增字段**（纯增量，
-  首启自动补列）、日历类别的显示名/颜色/是否上日历、开关类
+  补列需显式跑 db_migrate）、日历类别的显示名/颜色/是否上日历、开关类
 - **不能改**：字段 `name`（改名等于换列，历史数据看不到）、字段 `type`（历史值
   可能不再合法）、删字段、`status` 字段、日历类别的 key 与绑定字段、
   `templates` 与 `display_mainsheet` 顺序——这些一律灰掉并给一句理由

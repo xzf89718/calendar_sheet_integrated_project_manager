@@ -556,12 +556,13 @@ def test_timeline_spot_plot_mode(pkg):
 def test_timeline_add_col_spot_and_colors(pkg):
     """--add-col 加列 + --add-plot spot 画点 + --add-colors 配色。"""
     import json as _json
-    _mk(pkg, "甲", "2026-08-01", "2026-11-20")
+    # v6.2.0：开库不再自动补列，所以先改配置再建库
     p = pkg / "fields.json"
     d = _json.loads(p.read_text(encoding="utf-8"))
     d["fields"].append({"name": "accept_date", "label": "验收日期",
                         "type": "date"})
     p.write_text(_json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    _mk(pkg, "甲", "2026-08-01", "2026-11-20")
     r = run_ana(pkg, "timeline", "--add-col", "accept_date",
                 "--add-plot", "spot", "--add-colors", "#123456")
     assert r.returncode == 0, r.stderr
@@ -582,14 +583,13 @@ def test_timeline_add_col_spot_and_colors(pkg):
 def test_timeline_add_col_line_draws(pkg):
     """--add-col 默认 line 画法：从开始日期连线到该列日期。"""
     import json as _json
-    _mk(pkg, "甲", "2026-08-01", "2026-11-20")
-    r0 = run_ui(pkg, "follow", pid_by_row(pkg), "--set", "accept_date=2026-09-10")
-    # 库表还没有该列，先补进配置再跟进
+    # v6.2.0：开库不再自动补列，先改配置再建库
     p = pkg / "fields.json"
     d = _json.loads(p.read_text(encoding="utf-8"))
     d["fields"].append({"name": "accept_date", "label": "验收日期",
                         "type": "date"})
     p.write_text(_json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    _mk(pkg, "甲", "2026-08-01", "2026-11-20")
     r0 = run_ui(pkg, "follow", pid_by_row(pkg), "--set", "accept_date=2026-09-10")
     assert r0.returncode == 0, r0.stderr
     r = run_ana(pkg, "timeline", "--add-col", "accept_date")

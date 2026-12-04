@@ -38,6 +38,37 @@ def seeded_rec(db_rec):
     return db_rec
 
 
+@pytest.fixture()
+def pkg_rec(tmp_path, cfg_rec):
+    """pkg 沙箱 + 回收站开启的库：子进程与测试进程用同一份 fields.json。
+
+    v6.2.0 起开库不再自动补列，所以"造库用的配置"和"子进程读到的配置"
+    必须一致；pkg 里那份 fields.json 就是两者的共同来源。
+    """
+    import json as _json
+
+    from conftest import minimal_config_data
+    from test_workbench_ui import copy_pkg
+
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    copy_pkg(pkg)
+    (pkg / "fields.json").write_text(_json.dumps(
+        minimal_config_data(recycle_bin={"enabled": True}),
+        ensure_ascii=False), encoding="utf-8")
+    db = Database(str(pkg / "rec.db"))
+    ids = [db.create_project(manufacturer="甲", status="进行中"),
+           db.create_project(manufacturer="乙", status="进行中")]
+    p3 = db.create_project(manufacturer="丙", status="进行中")
+    db.add_snapshot(p3, manufacturer="丙", note="第二跟", status="进行中")
+    ids.append(p3)
+    db.pids = ids
+    try:
+        yield db
+    finally:
+        db.close()
+
+
 # ---------- 开关行为 ----------
 
 def test_disabled_default_physical_delete(dbs):
@@ -170,43 +201,48 @@ def test_recycle_restore_cycle_idempotent(seeded_rec):
 
 # ---------- CLI ----------
 
-def _run_cli(db_path, *argv):
+# 子进程用 cwd 里的那份 pm_workbench（python -m 会把 cwd 放进 sys.path），
+# 这样它读的 fields.json 就是 cwd 那份——CLI 用例必须照着这个来造库
+def _run_cli(cwd, db_path, *argv):
     return subprocess.run(
         [sys.executable, "-m", mod_path("db_recycled"),
          str(db_path), *argv],
-        capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=60,
-        cwd=str(PROJECT_ROOT))
+        capture_output=True, encoding="utf-8", errors="replace",
+        env=sub_env(), timeout=60, cwd=str(cwd))
 
 
-def test_cli_list_and_restore_and_purge(seeded_rec, tmp_path):
-    path = str(tmp_path / "rec.db")
-    seeded_rec.delete_project(seeded_rec.pids[1 - 1])
-    seeded_rec.conn.commit()
-    r = _run_cli(path)                              # 无参数 = 列出回收站
+def test_cli_list_and_restore_and_purge(pkg_rec):
+    import os as _os
+    sub = _os.path.dirname(str(pkg_rec.db_path))    # pkg 目录（子进程的 cwd）
+    path = str(pkg_rec.db_path)
+    pkg_rec.delete_project(pkg_rec.pids[0])
+    pkg_rec.conn.commit()
+    r = _run_cli(sub, path)                         # 无参数 = 列出回收站
     assert "甲" in r.stdout
-    r = _run_cli(path, "--restore", seeded_rec.pids[0])
+    r = _run_cli(sub, path, "--restore", pkg_rec.pids[0])
     assert "已恢复" in r.stdout
-    assert seeded_rec.get_project(seeded_rec.pids[0]) is not None
-    seeded_rec.delete_project(seeded_rec.pids[1 - 1])
-    seeded_rec.conn.commit()
-    r = _run_cli(path, "--purge", seeded_rec.pids[0])
+    assert pkg_rec.get_project(pkg_rec.pids[0]) is not None
+    pkg_rec.delete_project(pkg_rec.pids[0])
+    pkg_rec.conn.commit()
+    r = _run_cli(sub, path, "--purge", pkg_rec.pids[0])
     assert "已永久删除" in r.stdout
-    assert db_recycled.list_recycled(seeded_rec) == []
-    for pid in (seeded_rec.pids[1], seeded_rec.pids[2]):
-        seeded_rec.delete_project(pid)
-    seeded_rec.conn.commit()
-    r = _run_cli(path, "--empty")
+    assert db_recycled.list_recycled(pkg_rec) == []
+    for pid in (pkg_rec.pids[1], pkg_rec.pids[2]):
+        pkg_rec.delete_project(pid)
+    pkg_rec.conn.commit()
+    r = _run_cli(sub, path, "--empty")
     assert "已清空" in r.stdout
 
 
-def test_cli_restore_all(seeded_rec, tmp_path):
-    path = str(tmp_path / "rec.db")
-    for pid in seeded_rec.pids:
-        seeded_rec.delete_project(pid)
-    seeded_rec.conn.commit()
-    r = _run_cli(path, "--restore", "all")
+def test_cli_restore_all(pkg_rec):
+    import os as _os
+    sub = _os.path.dirname(str(pkg_rec.db_path))
+    for pid in pkg_rec.pids:
+        pkg_rec.delete_project(pid)
+    pkg_rec.conn.commit()
+    r = _run_cli(sub, str(pkg_rec.db_path), "--restore", "all")
     assert "共恢复 3 个项目" in r.stdout
-    assert seeded_rec.query_projects(include_closed=True)[1] == 3
+    assert pkg_rec.query_projects(include_closed=True)[1] == 3
 
 
 # ---------- GUI 删除入口（reader._delete 的回收站分支） ----------

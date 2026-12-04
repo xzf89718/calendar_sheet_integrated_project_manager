@@ -42,7 +42,9 @@ python -m pm_workbench.core.db_migrate upgrade <库> [--yes] [--keep N]   # 真�
 ## 适用 / 不适用
 
 - 适用：改列类型、列改名、删列、加约束、需要回填数据的结构改动。
-- 不适用：`fields.json` 里**新增字段**——`_reconcile_columns` 启动时自动补列，不需要迁移。
+- 不适用：**纯新增字段**不需要写迁移函数——但也不会自动发生：缺列时开库抛
+  `NeedSetup`，由 `python -m pm_workbench.core.db_migrate upgrade <库>` 用
+  `db_migrate.add_columns()` 补（同一把工具，会先备份）。
 
 ## 变量
 
@@ -51,8 +53,8 @@ python -m pm_workbench.core.db_migrate upgrade <库> [--yes] [--keep N]   # 真�
 
 ## 步骤
 
-1. **判断要不要迁移**：口诀是"`_reconcile_columns` 做得成的都不算迁移"。
-   补列它管；改类型 / 改名 / 删列 / 回填 / 加约束才是迁移。
+1. **判断要不要迁移**：纯补列用 `add_columns()`（不改 user_version）；
+   改类型 / 改名 / 删列 / 回填 / 加约束才是迁移。
 2. **写步骤函数**：`db_migrate._step_00N_<做了什么>(conn, ctx) -> None`
    - `ctx` 里有 `schema` / `new_id` / `fingerprint` / `snapshot_fields`；
    - **只允许操作"这个版本当时已存在"的列**：读旧行用 `row.keys()` 判空，

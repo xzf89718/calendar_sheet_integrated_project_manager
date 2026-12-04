@@ -26,6 +26,11 @@ SNAPSHOT_FIELDS = CFG.names
 MILESTONES = CFG.choice_fields.get("milestone", [])
 STATUS_OPTIONS = CFG.status_options
 
+# 快照表里与业务字段无关的固定列（id / 父指针 / 谁改的 / 改动说明）。
+# 迁移工具判断"库里多出来的列"时要排除它们；与 _copy_snapshot 的列清单保持一致。
+BASE_SNAPSHOT_COLUMNS = ["id", "project_id", "snapshot_at", "parent_id",
+                         "changed_by", "change_summary"]
+
 # 字段类型 → SQLite 列类型：合并前的"库结构校对"也用它，所以是公开名
 SQL_TYPES = {"date": "TEXT", "int": "INTEGER", "float": "REAL",
               "text": "TEXT", "choice": "TEXT", "status": "TEXT"}
@@ -336,9 +341,12 @@ class Database:
                  *, migrate: bool = False, readonly: bool = False) -> None:
         self.db_path = path                  # v3.3.0：备份等场景要用
         self.readonly = readonly
-        # readonly：只读打开（URI mode=ro），且**跳过所有建表/补列/盖章**——
-        # 合并的 plan 阶段要"库文件一个字节都不动"，用它；写模式打开会
-        # 按配置补列，那样"缺列"这类事实当场就被自己抹掉了。
+        # v6.2.0：**开库不再改库**。
+        #   · readonly=True：URI mode=ro，连版本都只查不写（合并的 plan 用它）
+        #   · 缺字段列 → db_migrate.NeedSetup，由入口拒绝并指路给迁移工具；
+        #     不再按配置偷偷 ALTER TABLE（字段改名时那样会让数据"看着像丢了"）
+        #   · 只有"文件还不存在"这种全新库，才在这里建表
+        fresh = not os.path.exists(path)
         self.conn = sqlite3.connect(
             (Path(path).resolve().as_uri() + "?mode=ro") if readonly else path,
             uri=readonly)
@@ -346,8 +354,8 @@ class Database:
         self.conn.execute("PRAGMA foreign_keys=ON")
         # v5.20.0：默认**不迁移**——主程序与各子模块只检查版本，发现旧库就抛
         # db_migrate.NeedMigration，由入口提示"去哪儿迁移"；真正改结构的只有
-        # `python -m pm_workbench.core.db_migrate upgrade <库>`（它自己传 migrate=True 一类的路径）。
-        # 这样别人传进来的库不会被我们偷偷升级。
+        # `python -m pm_workbench.core.db_migrate upgrade <库>`。
+        # v6.2.0 起"缺字段列"同样只检查不补（NeedSetup），补齐也归那个工具。
         db_migrate.ensure_ready(self.conn, path, {
             "schema": _SCHEMA,
             "parents_sql": _PARENTS_SQL,
@@ -357,43 +365,20 @@ class Database:
             "new_id": new_id,
             "fingerprint": snapshot_fingerprint,
             "snapshot_fields": SNAPSHOT_FIELDS,
+            "fields_with_types": [(f["name"], f["type"]) for f in CFG.fields],
+            "sql_types": SQL_TYPES,
+            "base_columns": BASE_SNAPSHOT_COLUMNS,
         }, allow_migrate=migrate, readonly=readonly)
         if readonly:
             return
-        self.conn.executescript(_SCHEMA)
-        self.conn.executescript(_PARENTS_SQL)   # v5.8.0：父指针全量表（含额外父）
-        db_migrate.mark_current(self.conn)   # 空库/已升级库幂等盖章
-        self._reconcile_columns()
+        if fresh or not self._table_exists("projects"):
+            self.conn.executescript(_SCHEMA)
+            self.conn.executescript(_PARENTS_SQL)   # v5.8.0：父指针全量表
+            db_migrate.mark_current(self.conn)      # 新库：盖章
+        # 以下两张表按配置开关建空表——不碰业务数据，也不改已有列
         self._ensure_fav_tables()
         self._ensure_recycled_tables()
         self.conn.executescript(_DELETIONS_SQL)   # 墓碑表与回收站开关无关
-        # _migrate 已于 v1.5.5 停用（见下方注释），保留调用点仅作记录。
-        # self._migrate()
-
-    def _reconcile_columns(self) -> None:
-        existing = {r[1] for r in self.conn.execute(
-            "PRAGMA table_info(snapshots)")}
-        rexisting = {r[1] for r in self.conn.execute(
-            "PRAGMA table_info(recycled_snapshots)")} \
-            if self._table_exists("recycled_snapshots") else set()
-        added = []
-        with self.conn:
-            for f in CFG.fields:
-                if f["name"] not in existing:
-                    self.conn.execute(
-                        f"ALTER TABLE snapshots ADD COLUMN "
-                        f"{f['name']} {SQL_TYPES[f['type']]}")
-                    added.append(f["name"])
-                if rexisting and f["name"] not in rexisting:
-                    self.conn.execute(
-                        f"ALTER TABLE recycled_snapshots ADD COLUMN "
-                        f"{f['name']} {SQL_TYPES[f['type']]}")
-        # 补列是改库动作，不能悄悄发生：往 stderr 留一行，字段被改名/删过时
-        # 用户至少知道"程序按当前 fields.json 给这个库补了哪些列"
-        if added:
-            print(f"[db] {os.path.basename(self.db_path)} 缺少 "
-                  f"fields.json 里的 {len(added)} 个字段，已补列："
-                  f"{'、'.join(added)}", file=sys.stderr)
 
     def resolve_project_id(self, prefix: str) -> str:
         text = str(prefix).strip()

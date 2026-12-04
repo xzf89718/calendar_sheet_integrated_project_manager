@@ -656,20 +656,65 @@ def test_readonly_open_does_not_touch_the_file(cfg, tmp_path, capsys):
     assert "已补列" not in capsys.readouterr().err
 
 
-def test_reconcile_columns_reports_to_stderr(cfg, tmp_path, capsys):
-    """读写打开补列时，必须往 stderr 说一句（不许悄悄改库）。"""
+def test_open_refuses_when_a_column_is_missing(cfg, tmp_path):
+    """v6.2.0：开库不再静默补列——缺列就拒绝，并指路给迁移工具。"""
+    import sqlite3
+
+    from pm_workbench.core import db as db_mod
+    from pm_workbench.core import db_migrate
+
+    path = tmp_path / "gap.db"
+    db_mod.Database(str(path)).close()
+    conn = sqlite3.connect(str(path))
+    with conn:
+        conn.execute("ALTER TABLE snapshots DROP COLUMN followup_note")
+        conn.execute("ALTER TABLE snapshots ADD COLUMN 老字段 TEXT")
+    conn.close()
+
+    with pytest.raises(db_migrate.NeedSetup) as ei:
+        db_mod.Database(str(path))
+    msg = db_migrate.hint(ei.value)
+    assert "followup_note" in msg                 # 缺的列点名
+    assert "老字段" in msg                        # 多出来的列也说出来
+    assert "db_migrate upgrade" in msg            # 指路
+
+    # 拒绝发生在写之前：库文件没有被补列
+    conn = sqlite3.connect(str(path))
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(snapshots)")}
+    conn.close()
+    assert "followup_note" not in cols
+
+
+def test_migrate_allow_adds_the_missing_column(cfg, tmp_path):
+    """`Database(path, migrate=True)` 是唯一会补列的路径（迁移工具走它）。"""
     import sqlite3
 
     from pm_workbench.core import db as db_mod
 
-    path = tmp_path / "rw.db"
+    path = tmp_path / "gap2.db"
     db_mod.Database(str(path)).close()
     conn = sqlite3.connect(str(path))
     with conn:
         conn.execute("ALTER TABLE snapshots DROP COLUMN followup_note")
     conn.close()
 
-    db_mod.Database(str(path)).close()
-    err = capsys.readouterr().err
-    assert "已补列" in err and "followup_note" in err
+    d = db_mod.Database(str(path), migrate=True)
+    try:
+        cols = {r[1] for r in d.conn.execute("PRAGMA table_info(snapshots)")}
+        assert "followup_note" in cols
+    finally:
+        d.close()
 
+
+def test_fresh_database_has_every_configured_column(cfg, tmp_path):
+    """全新库照旧按配置建全列（这条防的是"开库不建表"过头）。"""
+    from pm_workbench.core import db as db_mod
+    from pm_workbench.core.config import CFG
+
+    path = tmp_path / "new.db"
+    d = db_mod.Database(str(path))
+    try:
+        cols = {r[1] for r in d.conn.execute("PRAGMA table_info(snapshots)")}
+        assert set(CFG.names) <= cols
+    finally:
+        d.close()

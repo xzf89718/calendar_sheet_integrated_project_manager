@@ -2,6 +2,28 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.2.0**（2026-12-05，开库不再改库：缺列要人明确补，改库只走 db_migrate）
+  - **问题**：`Database()` 一开库就按当前 `fields.json` 给缺的字段列
+    `ALTER TABLE ADD COLUMN`。方便，但三个场景会咬人——换错一份配置（库被
+    补成混合 schema）、字段改名（旧列还在、新列全空，看着像数据丢了）、
+    别人传进来的库被顺手改。v6.1.0 只加了行 stderr，等于没解决
+  - **改法**：`Database.__init__` 不再补列（也不再对已有库建表/盖章）。
+    版本没问题但缺列时抛 **`db_migrate.NeedSetup`**（`NeedMigration` 的子类，
+    所以十几个入口一行都不用改），`hint()` 给出缺的列、多出来的列，以及
+    `db_migrate upgrade` 的用法；`--selfcheck` 与 `db_migrate status` 同样报告
+  - **改库的唯一入口**：`python -m pm_workbench.core.db_migrate upgrade <库>`
+    ——先备份，再补列（`db_migrate.add_columns()`），结构迁移仍在同一条阶梯里
+  - **旧列只报告不迁移**：库里存在配置已没有的列时，提示"可能是字段改名，
+    旧数据还在那一列里"，由人决定怎么处理（用户定的口径）
+  - 全新库仍按配置一次建全表；`Database(path, migrate=True)` 保留为迁移工具
+    内部路径；`Database(path, readonly=True)` 连版本都只查不写
+  - 沿路改的测试：`test_db` 三条换成"拒绝补列 / migrate=True 才补 / 新库建全列"；
+    `test_db_analysis` 两个 timeline 用例改成"先改配置再建库"；
+    `test_recycled` 两个 CLI 用例改用 pkg 沙箱（子进程与测试进程共用一份配置）
+  - 文档：AGENTS ③ 数据流、`docs/tasks/task_data_model` /
+    `task_db_migrations`、`docs/roadmap`、`FIELDS-CONFIG`、`example/README`、
+    `quick_config/README`、`docs/user-guide` 全部改成"新增字段需显式补列"
+
 - **v6.1.0**（2026-12-05，交付就绪：自检、错误日志、使用者手册 + 几处收口）
   - **`--selfcheck` 自检**（`pm_workbench/core/diag.py`）：目录可写 / 日志目录 /
     数据库版本（旧库直接点名"先跑 db_migrate upgrade"）/ 可选依赖，一条命令看全，
