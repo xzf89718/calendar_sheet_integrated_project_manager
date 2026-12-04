@@ -22,7 +22,8 @@
 # ASCII only, by design.
 $ErrorActionPreference = "Stop"
 
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Repo root = parent of this scripts/ folder (v6.0.1: moved into scripts/)
+$Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $Bin  = Join-Path $Root "bin"
 New-Item -ItemType Directory -Force -Path $Bin | Out-Null
 

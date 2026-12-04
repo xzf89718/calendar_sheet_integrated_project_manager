@@ -1,4 +1,4 @@
-# 日历表格聚合项目跟进工作台 v6.0.0
+# 日历表格聚合项目跟进工作台 v6.0.1
 
 <img src="icon/pm_workbench_icon.png" width="300" alt="日历·表格·分析">
 
@@ -53,7 +53,7 @@ uv run python -m pm_workbench.tools.db_analysis pie --field city
 （国内直连 pypi.org 慢一个数量级），海外使用可以把那三行
 `[[tool.uv.index]]` 注释掉再 `uv lock`。饼图 PNG 是可选能力：
 `uv sync --extra plot`。打包成 exe（可选）：
-`uv sync --group exe` 后运行 `build_exe.ps1`（PowerShell），dist
+`uv sync --group exe` 后运行 `scripts/build_exe.ps1`（PowerShell），dist
 目录整个拷走即用。
 
 ## 二、让 AI 帮你部署和安装

@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
-"""代码风格守门（v5.6.0）：函数级不写 docstring、源码不写 `# noqa`。
+"""代码风格守门（v5.6.0 起；v6.0.1 把 scripts/ 也纳入）：函数级不写 docstring、
+源码不写 `# noqa`。
 
 AGENTS ①-6 定的规矩：注释只有三层——文件头、class 上方、函数内的坑/决策行内注释。
-函数 docstring 在 v5.0.0 已全量清除，之后新写的函数不许再加回来；
-`scripts/` 与 `tests/` 例外（脚本是人机接口、测试 docstring 是意图说明）。
+函数 docstring 在 v5.0.0 已全量清除；v6.0.1 起 `scripts/` 也按同一标准（脚本照样
+是给人读的，但用法与职责写在文件头，不写进每个函数）。**只有 `tests/` 保留
+docstring**——那是用例意图，pytest 的 -v 会显示它。
 `# noqa` 在 v5.6.0 全量清除：项目没有 flake8 / ruff，写了也没人读。
 """
 import ast
@@ -13,7 +15,7 @@ import tokenize
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKIP_TOP = {".venv", ".git", ".tmp", "__pycache__", "build", "dist",
-            "docs", "tests", "scripts"}
+            "docs", "tests"}
 
 
 def _function_docstrings(path):
@@ -25,7 +27,7 @@ def _function_docstrings(path):
 
 
 def test_no_function_docstrings_in_source():
-    """源码目录（tests/ scripts/ 除外）不允许出现函数 docstring。"""
+    """源码目录（含 scripts/，只有 tests/ 除外）不允许出现函数 docstring。"""
     bad = []
     for path in sorted(PROJECT_ROOT.rglob("*.py")):
         if path.parts[len(PROJECT_ROOT.parts)] in SKIP_TOP:
@@ -36,13 +38,23 @@ def test_no_function_docstrings_in_source():
         "；".join(bad)
 
 
-def test_scripts_and_tests_keep_docstrings():
-    """scripts/ 与 tests/ 例外——脚本是给人读的接口，测试要写清意图。"""
+def test_scripts_have_file_header_and_tests_keep_docstrings():
+    """scripts/ 用文件头 `#` 注释写职责（与源码同标准）；tests/ 保留 docstring。"""
     scripts = list((PROJECT_ROOT / "scripts").rglob("*.py"))
     assert scripts, "scripts 目录应存在脚本"
-    has_doc = [p for p in scripts if ast.get_docstring(ast.parse(
-        p.read_text(encoding="utf-8")))]
-    assert has_doc, "scripts 下的脚本应保留模块 docstring"
+    missing = []
+    for p in scripts:
+        head = p.read_text(encoding="utf-8").split("\n")[:6]
+        if not any(line.startswith("# 职责") for line in head):
+            missing.append(str(p.relative_to(PROJECT_ROOT)))
+    assert missing == [], "脚本开头缺 `# 职责：...` 文件头注释：" + "、".join(missing)
+
+    tests = list((PROJECT_ROOT / "tests").glob("test_*.py"))
+    assert tests, "tests 目录应用例"
+    no_doc = [p.name for p in tests
+              if not ast.get_docstring(ast.parse(p.read_text(encoding="utf-8")))]
+    assert no_doc == [], "测试函数外应保留模块 docstring（用例意图）：" + \
+        "、".join(no_doc)
 
 
 def test_no_lint_suppressions_in_source():
