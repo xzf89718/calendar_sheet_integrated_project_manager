@@ -14,6 +14,9 @@ $ErrorActionPreference = 'Stop'
 # Repo root = parent of this scripts/ folder (v6.0.1: moved into scripts/)
 $Root = Split-Path -Parent $PSScriptRoot
 if (-not $PSScriptRoot) { $Root = (Get-Location).Path }
+# Everything below uses paths relative to the repo root (--paths ., dist, fields.json),
+# so pin the working directory no matter where the caller stands (binuild_exe.cmd).
+Set-Location $Root
 
 function Build-One($name, $entry) {
     Write-Host "`n=== Building $name (entry: $entry) ===" -ForegroundColor Cyan

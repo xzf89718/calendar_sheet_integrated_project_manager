@@ -5,9 +5,9 @@
 
 | 文件 | 作用 | 用法 |
 |------|------|------|
-| `setup.ps1` / `setup.sh` | 生成单字命令 shim（`db_copy` / `db_merge` / `quick_config` …）到 `bin/` 并加进 PATH；Windows 用 ps1，Linux/macOS 用 sh | `powershell -ExecutionPolicy Bypass -File scripts/setup.ps1` / `bash scripts/setup.sh`。装了包（`uv sync`）也可以直接用 `[project.scripts]` 里的命令，二选一 |
-| `build_exe.ps1` | PyInstaller 打 8 个 exe 到 `dist/`（先 `uv sync --group exe`） | `pwsh ./scripts/build_exe.ps1` |
-| `runmyanalysis.py` | 本地一键分析：四张任务清单（导出/周报/饼图/时间线），每行一个任务，参数全在行上，支持 `@today` / `@today-1m` 日期令牌；改文件头参数区即可 | `uv run python scripts/runmyanalysis.py` |
+| `setup.ps1` / `setup.sh` | 生成单字命令 shim 到 `bin/` 并加进 PATH：11 个工具（`db_copy` / `db_merge` / `quick_config` / `db_migrate` …）+ `runmyanalysis`（跑本目录的一键分析）+ `build_exe`（Windows 专用，转调 `build_exe.ps1`）。Linux/macOS 只做前 12 个（打包脚本是 PowerShell） | `powershell -ExecutionPolicy ByPass -File scripts/setup.ps1` / `bash scripts/setup.sh`。装了包（`uv sync`）也可以直接用 `[project.scripts]` 里的命令，二选一 |
+| `build_exe.ps1` | PyInstaller 打 8 个 exe 到 `dist/`（先 `uv sync --group exe`） | `pwsh ./scripts/build_exe.ps1`（跑过 `scripts/setup.ps1` 后有 `build_exe` 短命令） |
+| `runmyanalysis.py` | 本地一键分析：四张任务清单（导出/周报/饼图/时间线），每行一个任务，参数全在行上，支持 `@today` / `@today-1m` 日期令牌；改文件头参数区即可 | `uv run python scripts/runmyanalysis.py`（跑过 `setup.*` 后有 `runmyanalysis` 短命令） |
 | `myanalysis/` | runmyanalysis 的任务执行内核（common 工具 + export_all / pie / timeline / weekly 四个执行器），被 runmyanalysis.py 调用，一般不直接运行 | — |
 | `check_big_files.py` | 提交前大文件体检：默认只看暂存区，超 1 MiB 就报（超限必须停下人工审核） | `uv run python scripts/check_big_files.py [--all] [--limit MIB]` |
 | `show_icon.ps1` / `show_icon.sh` | 终端品牌字符画（纯薄脚本：ps1 走 [Console] 颜色 / sh 走 ANSI），CLI 启动时 `--show-icon` 只执行它们、零 PNG 解码 | 由 CLI 自动调用，也可手动运行看效果 |

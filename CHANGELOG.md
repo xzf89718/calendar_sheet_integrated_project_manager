@@ -15,6 +15,9 @@
   - 守门测试：`tests/test_code_style.py` 的"函数不许有 docstring"现在覆盖
     `scripts/`（只留 `tests/` 例外），并新增"每个脚本开头要有 `# 职责` 文件头"
     与"测试模块要有 docstring"两条对账
+  - `scripts/setup.ps1` / `setup.sh` 生成的单字命令补上 `runmyanalysis`（跑一键分析）
+    与 `build_exe`（Windows 专用，转调 `build_exe.ps1`）；`build_exe.ps1` 开头
+    `Set-Location $Root`——从 `bin/` 里的 shim 调用时也能找对 `dist/` 与 `fields.json`
   - README 的装 uv 说明换成官方安装脚本（不再推荐 `pip install uv`）：
     Windows 用 `powershell -ExecutionPolicy ByPass -c "irm
     https://astral.sh/uv/install.ps1 | iex"`（或 `winget install
