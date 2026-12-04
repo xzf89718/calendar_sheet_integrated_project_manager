@@ -22,14 +22,14 @@
 1. 命令全集（一律前置 `uv run`）：
 
 ```bash
-uv run python -m workbench_ui list|show|new|follow|import|export|weekly|backup|notify|cal|fav|gui
-uv run python -m db_copy 源.db 目标.db 1 2 [--all] [gui]
-uv run python -m db_append 目标.db 源1.db [源2.db ...] [gui]
-uv run python -m db_split 源.db --key 字段 [--dest 目录] [--preview] [gui]
-uv run python -m db_assign 库.db --field 列 [--value 值] [--yes] [gui]
-uv run python -m db_recycled 库.db [--restore ID|all] [--purge ID] [--empty] [gui]
-uv run python -m weekreport_clean preview|clean <xlsx> [gui]
-uv run python -m db_analysis pie|timeline|chi2 ...
+uv run python -m pm_workbench.ui list|show|new|follow|import|export|weekly|backup|notify|cal|fav|gui
+uv run python -m pm_workbench.tools.db_copy 源.db 目标.db 1 2 [--all] [gui]
+uv run python -m pm_workbench.tools.db_append 目标.db 源1.db [源2.db ...] [gui]
+uv run python -m pm_workbench.tools.db_split 源.db --key 字段 [--dest 目录] [--preview] [gui]
+uv run python -m pm_workbench.tools.db_assign 库.db --field 列 [--value 值] [--yes] [gui]
+uv run python -m pm_workbench.tools.db_recycled 库.db [--restore ID|all] [--purge ID] [--empty] [gui]
+uv run python -m pm_workbench.tools.weekreport_clean preview|clean <xlsx> [gui]
+uv run python -m pm_workbench.tools.db_analysis pie|timeline|chi2 ...
 ```
 
 > 期望：每条 `--help` 退出码 `0` 并打印参数表。
@@ -44,7 +44,7 @@ uv run python -m db_analysis pie|timeline|chi2 ...
    `_window` 共用层（`--from` 晚于 `--to` 报区间错误，不静默出空结果）。
 5. 品牌图标开关：所有入口接受 `--show-icon` / `--no-show-icon`，覆盖
    `fields.json` 的 `ui.show_icon`；CLI 播终端字符画，GUI 为 3 秒闪屏；
-   `uv run python -m workbench_ui --show-icon` 单独用 = 只播图标后退出。
+   `uv run python -m pm_workbench.ui --show-icon` 单独用 = 只播图标后退出。
 6. 改完必须同步该子包的 `README.md`（AGENTS.md ①-4），并跑：
 
 ```bash
@@ -53,7 +53,7 @@ uv run python -m pytest tests/test_submodule_cli.py tests/test_workbench_ui.py -
 
 > 期望：末行 `NN passed`；若给测试新增用例，用例内断言 stderr 首行中文提示与退出码。
 
-7. 可选的"单字命令"shim（把 `python -m db_split` 变成 `db_split`）：
+7. 可选的"单字命令"shim（把 `python -m pm_workbench.tools.db_split` 变成 `db_split`）：
 
 ```bash
 powershell -ExecutionPolicy Bypass -File setup.ps1   # Windows，写入 bin\*.cmd 并挂用户 PATH

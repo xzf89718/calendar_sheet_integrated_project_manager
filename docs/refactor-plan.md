@@ -125,6 +125,19 @@ fields.json  icon/  scripts/  tests/  docs/  setup.*  build_exe.ps1
   顺带补了 v2 的一个漏：跨库搬快照后若父指针悬空（父只在更早的 fork 里），
   现在复用 v1 的规矩——接在本库现有历史的尾巴上，链不许指空。
 
+- **S3 / S4 已完成**（v6.0.0，一个 PR）：核心 9 个模块 → `pm_workbench/core/`，
+  界面 → `pm_workbench/ui/`，`quick_config` → `pm_workbench/cli/quick_config/`，
+  8 个 `db_*` 与 `weekreport_clean` → `pm_workbench/tools/`，`main.py` 的入口逻辑
+  → `pm_workbench/entry.py`（根目录 `main.py` 变三行壳）。`package = true` +
+  hatchling + 12 个 `[project.scripts]`；`setup.ps1` / `setup.sh` /
+  `build_exe.ps1` 同步。S3 期间的根目录转发壳在 S4 末尾**删干净**，
+  并且 `tests/test_code_style.py` 现在对账"AGENTS ③ 的可执行子包清单 vs 真实目录"。
+  实测：`pip install -e .` 后 `import pm_workbench` 成立（uv 自身就是以可编辑方式装）。
+
+- **S5 已完成**（v6.0.0）：AGENTS ③ 的数据流/分层/目录约定、② 的命令与期望数字、
+  README 的版本与 README 链接、`docs/tasks/*` 里的模块路径、CHANGELOG 全部对齐；
+  守门测试改扫 `pm_workbench/` 的包结构。
+
 ## 5. 需要你拍板的事（已定）
 
 - 包名：**`pm_workbench`**
