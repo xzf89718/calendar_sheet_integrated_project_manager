@@ -2,6 +2,22 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.3.1**（2026-12-05，修 setup 生成的单字命令读错数据目录）
+  - 现象（用户实测）：跑过 `setup.ps1` / `setup.sh` 之后，在任何目录用 `db_copy` /
+    `workbench_ui` 这类命令，读的都是**仓库根**那份 `fields.json` 与 `sales_pm.db`，
+    不是当前数据目录里的；在数据目录里跑还会往仓库根长库
+  - 原因：`BASE_DIR` 只按"包在磁盘上的位置"算（源码运行 = 包往上三级 = 仓库根），
+    完全没看当前工作目录；`pwsh`/`bash` shim 只设了 `PYTHONPATH` 与 `--project`
+  - 改法：新增 `config.resolve_base_dir()`，锚定顺序改成
+    **① 环境变量 `PW_HOME` → ② 当前目录里有 `fields.json` 就用当前目录 →
+    ③ 冻结 = exe 目录 / 源码 = 包往上三级**。`pm_workbench.entry --check-config`
+    与 `scripts/myanalysis` 也按同一顺序（都不依赖 import config，配置坏了照样能定位）
+  - 于是：在数据目录里跑命令 → 用那个目录的 JSON 与 `.db`；目录里没有
+    `fields.json` → 回退程序目录（老行为不变）；想固定 → `PW_HOME=...`
+  - 测试：`resolve_base_dir` 四条纯函数用例（env / cwd / 回退 / 冻结）+
+    一条端到端（只有 `fields.json` 的目录里跑 `workbench_ui list`，库长在该目录）
+  - 文档：AGENTS ③ 的锚定说明、README、`docs/user-guide.md` 同步
+
 - **v6.3.0**（2026-12-05，fields.json 引入「保留字段名」+ 字段名合法性校验）
   - 背景：业务字段的 `name` 直接当数据库列名用（建表语句是拼串，不做引号转义）。
     写成 `id` / `project_id` 会撞上 `snapshots` 自己的固定列（`CREATE TABLE` 直接

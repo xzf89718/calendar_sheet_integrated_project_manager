@@ -27,15 +27,13 @@ _SYS_COLS = {"id", "project_id", "snapshot_at", "parent_id", "changed_by",
              "change_summary"}
 
 
-# 配置与库都锚定在"程序所在目录"（源码运行 = 仓库根，冻结后 = exe 目录）
-def _base_dir() -> str:
-    if getattr(sys, "frozen", False):
-        return os.path.dirname(os.path.abspath(sys.executable))
-    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
+# 默认配置走统一锚定（config.resolve_base_dir）：PW_HOME → 当前目录有
+# fields.json 就用它 → 冻结 = exe 目录 / 源码 = 仓库根。
+# v6.3.1 之前这里是"包往上两级"，于是单字命令在数据目录里跑会去读
+# pm_workbench/cli/fields.json——那是错的。
 def _default_config() -> str:
-    return os.path.join(_base_dir(), "fields.json")
+    from pm_workbench.core.config import resolve_base_dir
+    return os.path.join(resolve_base_dir(), "fields.json")
 
 
 # 读库结构：只读打开，绝不建表、绝不迁移
@@ -185,7 +183,9 @@ def cmd_gui(args: argparse.Namespace) -> int:
 
 
 def cmd_init(args: argparse.Namespace) -> int:
-    out = args.out or os.path.join(_base_dir(), init_core.TEMPLATE_NAME)
+    from pm_workbench.core.config import resolve_base_dir
+    out = args.out or os.path.join(resolve_base_dir(),
+                                   init_core.TEMPLATE_NAME)
     try:
         path, lines = init_core.write_template(out, force=args.force)
     except FileExistsError as e:
