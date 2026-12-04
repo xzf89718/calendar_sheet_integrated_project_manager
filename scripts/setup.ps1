@@ -1,24 +1,27 @@
-# setup.ps - create one-word command shims for the db_* submodules.
+# setup.ps1 - create one-word command shims for the pm_workbench tools and scripts.
 #
 # After running this script you can type, from any directory:
-#   db_split <args>        (instead of: uv run python -m pm_workbench.tools.db_split <args>)
+#   db_split <args>     (instead of: uv run python -m pm_workbench.tools.db_split <args>)
 #   db_copy / db_append / db_assign / db_recycled / db_analysis / db_merge /
-#   quick_config work the same.
+#   weekreport_clean / quick_config / db_migrate / workbench_ui work the same.
+#   runmyanalysis       (instead of: uv run python scripts/runmyanalysis.py)
+#   build_exe           (instead of: pwsh ./scripts/build_exe.ps1)
 #
 # What it does:
-#   1. Creates a "bin" folder next to this script.
-#   2. Writes one small .cmd shim per submodule into that folder.
+#   1. Creates a "bin" folder in the repo root.
+#   2. Writes one small .cmd shim per command into that folder.
 #   3. Adds the folder to your user PATH (persistent) and to the
 #      current session, so the commands work right away.
 #
-# Usage (run once, from the project root):
-#   powershell -ExecutionPolicy Bypass -File setup.ps
+# Usage (run once):
+#   powershell -ExecutionPolicy ByPass -File scripts/setup.ps1
 #
 # Requirements:
 #   - uv on PATH (https://docs.astral.sh/uv/), and `uv sync` run once here
 #     so the repo-root .venv exists; shims run `uv run --project <root>`.
 #   - Shims set PYTHONPATH to the repo root so `python -m <module>` resolves
-#     the flat top-level packages from any working directory.
+#     the package from any working directory.
+#   - build_exe needs `uv sync --group exe` (PyInstaller) first.
 # ASCII only, by design.
 $ErrorActionPreference = "Stop"
 
@@ -56,6 +59,36 @@ foreach ($m in $Modules.Keys) {
     Write-Host ("created " + $shim)
 }
 
+# command name -> script (relative to repo root); run with `python <script>`
+$Scripts = [ordered]@{
+    "runmyanalysis" = "scripts\runmyanalysis.py"
+}
+
+foreach ($s in $Scripts.Keys) {
+    $target = $Scripts[$s]
+    $shim = Join-Path $Bin "$s.cmd"
+    $lines = @(
+        "@echo off",
+        "rem One-word shim for: uv run python $target",
+        "set ROOT=%~dp0..",
+        "set PYTHONPATH=%ROOT%;%PYTHONPATH%",
+        "uv run --project `"%ROOT%`" python `"%ROOT%\$target`" %*"
+    )
+    [System.IO.File]::WriteAllText($shim, ($lines -join "`r`n") + "`r`n")
+    Write-Host ("created " + $shim)
+}
+
+# build_exe: the PyInstaller build script is PowerShell, so the shim calls pwsh/powershell
+$shim = Join-Path $Bin "build_exe.cmd"
+$lines = @(
+    "@echo off",
+    "rem One-word shim for: pwsh ./scripts/build_exe.ps1",
+    "set ROOT=%~dp0..",
+    "powershell -NoProfile -ExecutionPolicy ByPass -File `"%ROOT%\scripts\build_exe.ps1`" %*"
+)
+[System.IO.File]::WriteAllText($shim, ($lines -join "`r`n") + "`r`n")
+Write-Host ("created " + $shim)
+
 # Persistent user PATH update
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if (-not $UserPath) { $UserPath = "" }
@@ -80,3 +113,5 @@ Write-Host "This terminal has them too. Try one:"
 foreach ($m in $Modules.Keys) {
     Write-Host ("    " + $m + " --help")
 }
+Write-Host ("    runmyanalysis    (edits scripts\runmyanalysis.py to configure)")
+Write-Host ("    build_exe        (needs: uv sync --group exe)")
