@@ -1,4 +1,4 @@
-# 日历表格聚合项目跟进工作台 v5.23.1
+# 日历表格聚合项目跟进工作台 v6.0.1
 
 <img src="icon/pm_workbench_icon.png" width="300" alt="日历·表格·分析">
 
@@ -29,10 +29,20 @@ SQLite 数据库 .db 文件**里——复制即备份，任何 SQLite 工具可�
 包管理与环境管理统一用 [uv](https://docs.astral.sh/uv/)（v4.0.0 起，
 不再使用 `requirements.txt` / 手动 venv）：
 
-```bash
-# 1. 装 uv（一次即可；Windows 也可 winget install astral-sh.uv）
-pip install uv
+```powershell
+# 1. 装 uv（一次即可）。Windows 用 PowerShell 官方安装脚本：
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+#    也可以用 winget：winget install --id=astral-sh.uv -e
+#    装完重开一个终端（安装脚本会把 uv 放进 PATH）；以后升级用 uv self update
+```
 
+```bash
+# 1'. macOS / Linux（bash）用官方安装脚本：
+curl -LsSf https://astral.sh/uv/install.sh | sh
+#    没有 curl 就用：wget -qO- https://astral.sh/uv/install.sh | sh
+```
+
+```bash
 # 2. 解压后进入文件夹，按 pyproject.toml + uv.lock 建 .venv 并装依赖
 #    （Excel 导入导出 + Windows 通知；锁文件保证跨机器版本一致）
 uv sync
@@ -41,7 +51,7 @@ uv sync
 uv run python main.py
 
 # 通配：任何子命令都走 uv run
-uv run python -m db_analysis pie --field city
+uv run python -m pm_workbench.tools.db_analysis pie --field city
 ```
 
 数据文件首次启动自动创建，与程序同目录。
@@ -53,7 +63,7 @@ uv run python -m db_analysis pie --field city
 （国内直连 pypi.org 慢一个数量级），海外使用可以把那三行
 `[[tool.uv.index]]` 注释掉再 `uv lock`。饼图 PNG 是可选能力：
 `uv sync --extra plot`。打包成 exe（可选）：
-`uv sync --group exe` 后运行 `build_exe.ps1`（PowerShell），dist
+`uv sync --group exe` 后运行 `scripts/build_exe.ps1`（PowerShell），dist
 目录整个拷走即用。
 
 ## 二、让 AI 帮你部署和安装
@@ -97,7 +107,7 @@ uv run python -m db_analysis pie --field city
 - **下半：项目列表**——列由配置决定，每列可排序可筛选，超页自动翻页
 
 日历/列表的全部手势（表头左键排序、右键筛选、多选、翻页……）见
-[workbench_ui/README.md](workbench_ui/README.md) 的「界面总览」。
+[pm_workbench/ui/README.md](pm_workbench/ui/README.md) 的「界面总览」。
 
 ### 三个现成形态：换 JSON 即换软件
 
@@ -142,13 +152,13 @@ JSON 就是另一个软件——三个现成形态的新建表单：
 计划）。「导入」选模板选文件（xlsx/csv，一行 = 一个项目）；「导出」
 只导出列表筛出的，按后缀生成 xlsx 或 csv（utf-8-sig，Excel 双击
 中文不乱码）。细节见
-[workbench_ui/README.md](workbench_ui/README.md)。
+[pm_workbench/ui/README.md](pm_workbench/ui/README.md)。
 
 ## 四、分析：饼图与时间线
 
 ```bash
-uv run python -m db_analysis pie --field 阶段        # 分布饼图（PNG + 数据 CSV）
-uv run python -m db_analysis timeline --split        # 项目时间线（HTML，可缩放）
+uv run python -m pm_workbench.tools.db_analysis pie --field 阶段        # 分布饼图（PNG + 数据 CSV）
+uv run python -m pm_workbench.tools.db_analysis timeline --split        # 项目时间线（HTML，可缩放）
 ```
 
 <img src="figure/pie.png" alt="分布饼图" width="420">
@@ -166,7 +176,7 @@ uv run python -m db_analysis timeline --split        # 项目时间线（HTML，
 |----------|--------|
 | 三个产品形态（销售/求职/实验，换形态教程） | [example/README.md](example/README.md) |
 | fields.json 逐条配置详解 + SQL 速查 | [FIELDS-CONFIG.md](FIELDS-CONFIG.md) |
-| 命令行工作台（全部 GUI 功能的 CLI 版）+ 界面/日历/列表操作详解 + 启动选项/品牌图标 | [workbench_ui/README.md](workbench_ui/README.md) |
+| 命令行工作台（全部 GUI 功能的 CLI 版）+ 界面/日历/列表操作详解 + 启动选项/品牌图标 | [pm_workbench/ui/README.md](pm_workbench/ui/README.md) |
 | 复制 / 追加 / 分拆 / 赋值 / 周报清洗 / 分析 / 回收站 | 各模块目录内 README.md |
 | 开发者脚本（文档体检/文档构建/一键分析/图标重采样） | [scripts/README.md](scripts/README.md) |
 | 全部版本更新历史 | [CHANGELOG.md](CHANGELOG.md) |

@@ -1,0 +1,965 @@
+# -*- coding: utf-8 -*-
+# 职责：SQLite 数据层。建表与按配置补列、项目与快照 CRUD、列表查询引擎、
+#   收藏夹、回收站搬运、日历 / 周报取数，以及 GUI 与 CLI 共用的字段校验。
+# 对外入口：Database、normalize_date、validate_field_input、
+#   validate_snapshot_fields、check_date_bounds、diff_summary。
+# 依赖：config.CFG（import 时冻结 SNAPSHOT_FIELDS / _SCHEMA）、sqlite3。
+# 约束：不认识 GUI，不 import tkinter；空串 / 零值 / None 三种语义永不相混，
+#   写库走 _db_value、比较走 _cmp_value；测试靠 conftest._patch_cfg 替换冻结量。
+
+import os
+import hashlib
+import re
+from datetime import datetime
+import sqlite3
+import uuid
+
+from pm_workbench.core import db_migrate
+
+from pm_workbench.core.config import CFG
+
+# 快照中的业务字段（平铺，便于外部工具阅读和 diff）——由 fields.json 配置驱动
+SNAPSHOT_FIELDS = CFG.names
+# 兼容旧引用
+MILESTONES = CFG.choice_fields.get("milestone", [])
+STATUS_OPTIONS = CFG.status_options
+
+# 字段类型 → SQLite 列类型：合并前的"库结构校对"也用它，所以是公开名
+SQL_TYPES = {"date": "TEXT", "int": "INTEGER", "float": "REAL",
+              "text": "TEXT", "choice": "TEXT", "status": "TEXT"}
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex
+
+
+def short_id(value: str) -> str:
+    text = str(value)
+    return text[:8] if len(text) > 8 else text
+
+
+def _typed_repr(value: object) -> str:
+    if value is None:
+        return "<null>"
+    if isinstance(value, bool):
+        return "<b>1" if value else "<b>0"
+    if isinstance(value, int):
+        return f"<n>{value}"
+    if isinstance(value, float):
+        return f"<f>{value!r}"
+    if value == "":
+        return "<s>"
+    return "<t>" + str(value)
+
+
+def snapshot_fingerprint(project_id: str, snapshot_at: str,
+                         fields: dict) -> str:
+    parts = [str(project_id), str(snapshot_at)]
+    for name in sorted(fields):
+        parts.append(f"{name}={_typed_repr(fields[name])}")
+    raw = chr(31).join(parts).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:32]
+
+
+# 把这条快照的全部父指针写进 snapshot_parents：先清后写，seq 从 0 起。
+# 单父场景传一个 id 即可；合并快照传 [第一父, 第二父]。空值（根）直接不写。
+def record_parents(conn: sqlite3.Connection, snapshot_id: str,
+                   parent_ids: list) -> None:
+    conn.execute("DELETE FROM snapshot_parents WHERE snapshot_id=?",
+                 (snapshot_id,))
+    rows = [(snapshot_id, pid, i)
+            for i, pid in enumerate(parent_ids) if pid]
+    if rows:
+        conn.executemany(
+            "INSERT INTO snapshot_parents(snapshot_id, parent_id, seq) "
+            "VALUES (?, ?, ?)", rows)
+
+
+# 删快照前清掉它们的父指针行：snapshot_parents 只是"活快照的索引"，
+# 回收站里的快照不保留（恢复时会按 recycled_snapshots.parent_id 重建）
+def forget_parents(conn: sqlite3.Connection, project_id: str) -> None:
+    conn.execute(
+        "DELETE FROM snapshot_parents WHERE snapshot_id IN "
+        "(SELECT id FROM snapshots WHERE project_id=?)", (project_id,))
+
+
+def _check_bounds(name: str, value: float) -> str | None:
+    spec = next((f for f in CFG.fields if f.get("name") == name), None)
+    if not spec:
+        return None
+    lo = spec.get("min")
+    hi = spec.get("max")
+    if lo is not None and value < lo:
+        return f"不能小于 {lo}"
+    if hi is not None and value > hi:
+        return f"不能大于 {hi}"
+    return None
+
+
+def validate_field_input(name: str, raw: str) -> tuple[object, str | None]:
+    from datetime import date as _date
+    raw = "" if raw is None else str(raw).strip()
+    if not raw:
+        return "", None
+    if name in CFG.date_fields:
+        v = normalize_date(raw)
+        if v is None:
+            return raw, "必须是有效日期（如 2026-10-25、2026/10/25、2026年10月25日）"
+        try:
+            _date.fromisoformat(v)     # 格式对了还要是真实日历日
+        except ValueError:
+            return raw, f"日期不存在：{v}（请检查年/月/日）"
+        return v, None
+    if name in CFG.int_fields:
+        s = raw.rstrip("%").strip()
+        try:
+            fv = float(s)
+        except ValueError:
+            return raw, "必须是整数（如 30）"
+        if not fv.is_integer():
+            return raw, "必须是整数，不能带小数"
+        err = _check_bounds(name, int(fv))
+        return (raw, err) if err else (int(fv), None)
+    if name in CFG.float_fields:
+        try:
+            fv = float(raw)
+        except ValueError:
+            return raw, "必须是数字（如 3.5）"
+        err = _check_bounds(name, fv)
+        return (raw, err) if err else (fv, None)
+    if name in CFG.choice_fields:
+        choices = CFG.choice_fields[name]
+        if choices and raw not in choices:
+            return raw, ("只能是：" + " / ".join(str(c) for c in choices))
+        return raw, None
+    if name == CFG.status_field:
+        options = CFG.status_options
+        if options and raw not in options:
+            return raw, ("只能是：" + " / ".join(str(c) for c in options))
+        return raw, None
+    return raw, None          # 纯文本字段：始终合法
+
+
+def validate_snapshot_fields(fields: dict) -> tuple[dict, list[str]]:
+    cleaned, errors = {}, []
+    for f in CFG.names:
+        v, err = validate_field_input(f, fields.get(f, ""))
+        if err:
+            errors.append(f"「{CFG.labels.get(f, f)}」{err}")
+        cleaned[f] = v
+    return cleaned, errors
+
+
+def check_date_bounds(fields: dict) -> list[str]:
+    if not CFG.date_check_enabled:
+        return []
+    start_f, close_f = CFG.date_check_bounds
+    start_v = (fields.get(start_f) or "").strip() if start_f else ""
+    close_v = (fields.get(close_f) or "").strip() if close_f else ""
+    errors = []
+    if start_v and close_v and start_v > close_v:
+        errors.append(f"「{CFG.labels.get(start_f, start_f)}」{start_v} "
+                      f"晚于「{CFG.labels.get(close_f, close_f)}」{close_v}")
+    for f in CFG.date_check_fields:
+        v = (fields.get(f) or "").strip()
+        if not v:
+            continue
+        label = CFG.labels.get(f, f)
+        if start_v and v < start_v:
+            errors.append(f"「{label}」{v} 早于开始日期 {start_v}")
+        if close_v and v > close_v:
+            errors.append(f"「{label}」{v} 晚于关闭日期 {close_v}")
+    return errors
+
+
+# parent_id 的取值只有两种：父快照的 id，或者 NULL。**NULL 表示"这是根"**
+# ——项目的第一条快照，它没有父。与 git 的根提交同构：那边干脆不写 parent
+# 行，这边是不存值；都不引入 ROOT 之类的哨兵字符串，这样一列只有一种含义
+# （要么是 id，要么是"没有"），`WHERE parent_id IS NULL` 即可找根。
+def _schema_sql() -> str:
+    cols = ",\n    ".join(
+        f"{f['name']} {SQL_TYPES[f['type']]}" for f in CFG.fields)
+    return f"""
+CREATE TABLE IF NOT EXISTS projects (
+    id          TEXT PRIMARY KEY,                  -- uuid4().hex（v5.2.0）
+    title       TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'open',      -- open / closed
+    current_id  TEXT,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS snapshots (
+    id              TEXT PRIMARY KEY,               -- 内容寻址（见 snapshot_fingerprint）
+    project_id      TEXT NOT NULL REFERENCES projects(id),
+    snapshot_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    parent_id       TEXT,                           -- 父快照 id；NULL = 根（首条，v5.7.0）
+{cols},
+    changed_by      TEXT,
+    change_summary  TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_snap_project
+    ON snapshots(project_id, snapshot_at);
+CREATE INDEX IF NOT EXISTS idx_snap_parent
+    ON snapshots(project_id, parent_id);
+"""
+
+# 快照的全部父指针（v5.8.0）。seq=0 与 snapshots.parent_id 同值（冗余，链遍历
+# 继续读 parent_id 列，不用改一行），seq=1.. 是额外父——合并快照有两个来路：
+# 第一父 = target 原 HEAD，第二父 = source 原 HEAD。现有所有写入路径都只有一个
+# 父，所以表里 seq=0 是唯一一行；多父由 db_merge 写入。
+_PARENTS_SQL = """
+CREATE TABLE IF NOT EXISTS snapshot_parents (
+    snapshot_id TEXT NOT NULL,
+    parent_id   TEXT NOT NULL,
+    seq         INTEGER NOT NULL,                  -- 0 = 第一父，1.. = 额外父
+    PRIMARY KEY (snapshot_id, seq)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sparent_parent
+    ON snapshot_parents(parent_id);
+"""
+
+_FAV_SQL = """
+CREATE TABLE IF NOT EXISTS collections(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL
+                  DEFAULT (datetime('now', 'localtime')));
+
+CREATE TABLE IF NOT EXISTS collection_items(
+    collection_id INTEGER NOT NULL
+        REFERENCES collections(id) ON DELETE CASCADE,
+    project_id INTEGER NOT NULL
+        REFERENCES projects(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(collection_id, project_id));
+"""
+
+_DELETIONS_SQL = """
+CREATE TABLE IF NOT EXISTS deletions (
+    project_id  TEXT PRIMARY KEY,
+    deleted_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    deleted_by  TEXT,
+    reason      TEXT
+);
+"""
+
+_SCHEMA = _schema_sql()
+
+
+def _recycled_schema_sql() -> str:
+    cols = ",\n    ".join(
+        f"{f['name']} {SQL_TYPES[f['type']]}" for f in CFG.fields)
+    return f"""
+CREATE TABLE IF NOT EXISTS recycled_projects (
+    id          TEXT PRIMARY KEY,
+    title       TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'open',
+    current_id  TEXT,
+    created_at  TEXT NOT NULL,
+    recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS recycled_snapshots (
+    id              TEXT PRIMARY KEY,
+    project_id      TEXT NOT NULL,
+    snapshot_at     TEXT NOT NULL,
+    parent_id       TEXT,
+{cols},
+    changed_by      TEXT,
+    change_summary  TEXT,
+    recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS recycled_collection_items (
+    collection_id INTEGER NOT NULL,
+    project_id    INTEGER NOT NULL,
+    position      INTEGER NOT NULL DEFAULT 0,
+    recycled_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+"""
+
+
+_DATE_RE = re.compile(
+    r"(\d{4})\s*[年/\-.]\s*(\d{1,2})\s*[月/\-.]\s*(\d{1,2})")
+_FW_MAP = {0xFF01 + i: 0x21 + i for i in range(94)}  # 全角->半角（键必须是整数码点）
+
+
+def normalize_date(s: object) -> str | None:
+    if not s:
+        return None
+    s = str(s).strip().translate(_FW_MAP)
+    m = _DATE_RE.match(s)
+    if m:
+        return (f"{int(m.group(1)):04d}-{int(m.group(2)):02d}"
+                f"-{int(m.group(3)):02d}")
+    return None
+
+
+def _db_value(value: object) -> object:
+    if value is None or value == "":
+        return None
+    return value
+
+
+def _cmp_value(value: object) -> object:
+    if value is None or value == "":
+        return None
+    return value
+
+
+def diff_summary(old: "sqlite3.Row | dict | None", new: dict) -> str:
+    if old is None:
+        return "创建项目"
+    changes = []
+    for f in SNAPSHOT_FIELDS:
+        if isinstance(old, dict):
+            ov = old.get(f)
+        else:                      # sqlite3.Row
+            ov = old[f] if f in old.keys() else None
+        nv = new.get(f)
+        if str(_cmp_value(ov)) != str(_cmp_value(nv)):
+            changes.append(f"{f}: {ov} → {nv}")
+    return "; ".join(changes) if changes else "无字段变化（仅跟进记录）"
+
+
+# 数据库连接与全部存取操作的入口。
+#
+# 持有 sqlite3 连接（Row 工厂），对外提供项目/快照写入、
+# 列表查询引擎、收藏夹、回收站搬运、日历与周报取数。
+class Database:
+    def __init__(self, path: str = "sales_pm.db",
+                 *, migrate: bool = False) -> None:
+        self.db_path = path                  # v3.3.0：备份等场景要用
+        self.conn = sqlite3.connect(path)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA foreign_keys=ON")
+        # v5.20.0：默认**不迁移**——主程序与各子模块只检查版本，发现旧库就抛
+        # db_migrate.NeedMigration，由入口提示"去哪儿迁移"；真正改结构的只有
+        # `python -m pm_workbench.core.db_migrate upgrade <库>`（它自己传 migrate=True 一类的路径）。
+        # 这样别人传进来的库不会被我们偷偷升级。
+        db_migrate.ensure_ready(self.conn, path, {
+            "schema": _SCHEMA,
+            "parents_sql": _PARENTS_SQL,
+            "recycled_schema": _recycled_schema_sql(),
+            "fav_schema": _FAV_SQL,
+            "deletions_sql": _DELETIONS_SQL,
+            "new_id": new_id,
+            "fingerprint": snapshot_fingerprint,
+            "snapshot_fields": SNAPSHOT_FIELDS,
+        }, allow_migrate=migrate)
+        self.conn.executescript(_SCHEMA)
+        self.conn.executescript(_PARENTS_SQL)   # v5.8.0：父指针全量表（含额外父）
+        db_migrate.mark_current(self.conn)   # 空库/已升级库幂等盖章
+        self._reconcile_columns()
+        self._ensure_fav_tables()
+        self._ensure_recycled_tables()
+        self.conn.executescript(_DELETIONS_SQL)   # 墓碑表与回收站开关无关
+        # _migrate 已于 v1.5.5 停用（见下方注释），保留调用点仅作记录。
+        # self._migrate()
+
+    def _reconcile_columns(self) -> None:
+        existing = {r[1] for r in self.conn.execute(
+            "PRAGMA table_info(snapshots)")}
+        rexisting = {r[1] for r in self.conn.execute(
+            "PRAGMA table_info(recycled_snapshots)")} \
+            if self._table_exists("recycled_snapshots") else set()
+        with self.conn:
+            for f in CFG.fields:
+                if f["name"] not in existing:
+                    self.conn.execute(
+                        f"ALTER TABLE snapshots ADD COLUMN "
+                        f"{f['name']} {SQL_TYPES[f['type']]}")
+                if rexisting and f["name"] not in rexisting:
+                    self.conn.execute(
+                        f"ALTER TABLE recycled_snapshots ADD COLUMN "
+                        f"{f['name']} {SQL_TYPES[f['type']]}")
+
+    def resolve_project_id(self, prefix: str) -> str:
+        text = str(prefix).strip()
+        if not text:
+            raise ValueError("项目 id 不能为空")
+        exact = self.conn.execute(
+            "SELECT id FROM projects WHERE id=?", (text,)).fetchone()
+        if exact is not None:
+            return exact["id"]
+        if len(text) < 4:
+            raise ValueError(f"找不到项目 {text}（id 前缀至少 4 位）")
+        rows = [r["id"] for r in self.conn.execute(
+            "SELECT id FROM projects WHERE id LIKE ? ORDER BY created_at",
+            (text + "%",))]
+        if not rows:
+            raise ValueError(f"找不到以 {text} 开头的项目")
+        if len(rows) > 1:
+            cands = "、".join(short_id(r) for r in rows[:5])
+            raise ValueError(
+                f"前缀 {text} 命中 {len(rows)} 个项目，请写长一点：{cands}")
+        return rows[0]
+
+    def _table_exists(self, name: str) -> bool:
+        return self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (name,)).fetchone() is not None
+
+    # ==================== v1.5.5 起停用（保留代码仅供考古） ====================
+    # 停用原因：这套迁移面向 v1.0 时代的旧库债——
+    #   ① 补 status/fail_reason 列：新库建表语句已含，永远走不到
+    #   ② 重建表去 CHECK：新库建表已不含 CHECK，永远走不到
+    #   ③ 自定义标题回填：标题自动命名自 v1.2 起已稳定
+    #   ④ 脏日期清洗：所有用户都经 GUI 录入、库随最新版一直在线，
+    #      数据天然是干净的
+    # 若将来遇到需要从旧格式迁移的真实需求，做成独立的 db_migrate
+    # 命令行工具（见 development_project.md 1.5），而不是常驻启动路径。
+    # def _migrate(self):
+    def _migrate_DEPRECATED(self) -> None:
+        for col, decl in (("status", "TEXT"), ("fail_reason", "TEXT")):
+            try:
+                self.conn.execute(
+                    f"ALTER TABLE snapshots ADD COLUMN {col} {decl}")
+            except sqlite3.OperationalError:
+                pass   # 列已存在
+        # 2. 旧表带 CHECK(milestone ...)：重建去掉
+        row = self.conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' "
+            "AND name='snapshots'").fetchone()
+        if row and "CHECK" in row[0]:
+            with self.conn:
+                self.conn.executescript("""
+                    ALTER TABLE snapshots RENAME TO snapshots_old;
+                """)
+                self.conn.executescript(_SCHEMA)
+                want = ["id", "project_id", "snapshot_at"] \
+                    + SNAPSHOT_FIELDS + ["changed_by", "change_summary"]
+                old_cols = {r[1] for r in self.conn.execute(
+                    "PRAGMA table_info(snapshots_old)")}
+                common = [c for c in want if c in old_cols]
+                # 按名称显式映射，不依赖列顺序；配置新增列自动为 NULL
+                self.conn.execute(
+                    f"INSERT INTO snapshots({','.join(common)}) "
+                    f"SELECT {','.join(common)} FROM snapshots_old")
+                self.conn.execute("DROP TABLE snapshots_old")
+        # 3. 标题自动命名：厂家-客户-产品，取不到的保留原标题
+        #    （仅当这三个字段都存在时执行，自定义字段集的产品跳过）
+        cols3 = {r[1] for r in self.conn.execute(
+            "PRAGMA table_info(snapshots)")}
+        if set(CFG.name_fields) <= cols3 and CFG.name_fields:
+            sel = ", ".join(f"s.{n}" for n in CFG.name_fields)
+            for p in self.conn.execute("SELECT id, title FROM projects"):
+                cur = self.conn.execute(
+                    f"""SELECT {sel} FROM snapshots s
+                        JOIN projects j ON j.current_id = s.id
+                        WHERE j.id=?""", (p["id"],)).fetchone()
+                if cur:
+                    name = "-".join(x for x in cur if x)
+                    if name:
+                        self.conn.execute(
+                            "UPDATE projects SET title=? WHERE id=?",
+                            (name, p["id"]))
+        # 4. 历史脏数据修复：快照里的日期统一为 YYYY-MM-DD
+        for f in CFG.date_fields:
+            for row in self.conn.execute(
+                    f"SELECT id, {f} FROM snapshots WHERE {f} IS NOT NULL"):
+                v = row[f]
+                if isinstance(v, str) and not re.match(
+                        r"^\d{4}-\d{2}-\d{2}$", v):
+                    nv = normalize_date(v)
+                    if nv:
+                        self.conn.execute(
+                            f"UPDATE snapshots SET {f}=? WHERE id=?",
+                            (nv, row["id"]))
+        self.conn.commit()
+
+    # ---------- 项目 ----------
+    def create_project(self, changed_by: str = "", change_summary: str = "",
+                       **fields: object) -> str:
+        fields = {**CFG.field_defaults, **fields}
+        pid = new_id()
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO projects(id, title) VALUES (?, '')", (pid,))
+            self._insert_snapshot(
+                pid, changed_by,
+                change_summary or diff_summary(None, fields), fields)
+            return pid
+
+    def list_projects(self, include_closed: bool = False) -> list:
+        fields = ", ".join(f"s.{f}" for f in SNAPSHOT_FIELDS)
+        sql = f"""
+        SELECT p.id, p.title, p.created_at, {fields}
+        FROM projects p
+        LEFT JOIN snapshots s ON s.id = p.current_id
+        """
+        if not include_closed:
+            sql += " WHERE p.status = 'open'"
+        sql += " ORDER BY p.created_at DESC, p.title"
+        return self.conn.execute(sql).fetchall()
+
+    def get_project(self, project_id: str) -> "sqlite3.Row":
+        return self.conn.execute(
+            "SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
+
+    def get_current(self, project_id: str) -> "sqlite3.Row | None":
+        return self.conn.execute(
+            """SELECT s.* FROM snapshots s
+               JOIN projects p ON p.current_id = s.id
+               WHERE p.id=?""", (project_id,)).fetchone()
+
+    def set_status(self, project_id: str, status: str) -> None:
+        with self.conn:
+            self.conn.execute("UPDATE projects SET status=? WHERE id=?",
+                              (status, project_id))
+
+    def _mark_deleted(self, project_id: str, deleted_by: str,
+                      reason: str) -> None:
+        if not self._table_exists("deletions"):
+            return
+        with self.conn:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO deletions(project_id, deleted_at, "
+                "deleted_by, reason) VALUES (?, ?, ?, ?)",
+                (project_id, datetime.now().isoformat(sep=" ",
+                                                      timespec="seconds"),
+                 deleted_by or None, reason or None))
+
+    def clear_deletion(self, project_id: str) -> None:
+        if not self._table_exists("deletions"):
+            return
+        with self.conn:
+            self.conn.execute("DELETE FROM deletions WHERE project_id=?",
+                              (project_id,))
+
+    def list_deletions(self) -> list:
+        if not self._table_exists("deletions"):
+            return []
+        return [tuple(r) for r in self.conn.execute(
+            "SELECT project_id, deleted_at, deleted_by, reason FROM deletions")]
+
+    def delete_project(self, project_id: str, deleted_by: str = "",
+                       reason: str = "手动删除") -> None:
+        self._mark_deleted(project_id, deleted_by, reason)
+        if CFG.recycle_bin_enabled:
+            self._recycle_project(project_id)
+            return
+        with self.conn:
+            forget_parents(self.conn, project_id)
+            self.conn.execute("DELETE FROM snapshots WHERE project_id=?",
+                              (project_id,))
+            self.conn.execute("DELETE FROM projects WHERE id=?",
+                              (project_id,))
+
+    # ---------- 回收站（v3.1.0，B 方案：只负责"搬进去"，出去归 db_recycled）
+    def _ensure_recycled_tables(self) -> None:
+        if not CFG.recycle_bin_enabled:
+            return
+        self.conn.executescript(_recycled_schema_sql())
+
+    def _recycle_project(self, project_id: str) -> None:
+        with self.conn:
+            # 收藏夹索引备份（纯索引，跟项目走；恢复时尽力带回）。
+            # favorites 关闭的库没有 collection_items 表，跳过
+            if self._table_exists("collection_items"):
+                self.conn.execute(
+                    "INSERT INTO recycled_collection_items"
+                    "(collection_id, project_id, position) "
+                    "SELECT collection_id, project_id, position "
+                    "FROM collection_items WHERE project_id=?", (project_id,))
+                self.conn.execute("DELETE FROM collection_items "
+                                  "WHERE project_id=?", (project_id,))
+            # 快照整行搬运（id 原样保留，恢复时按占用情况决定）。
+            # 必须显式列清单：配置变更时两边表追加列的位置可能不一致
+            # （回收表尾部多 recycled_at），位置 INSERT 会错位爆 NOT NULL
+            snap_cols = (["id", "project_id", "snapshot_at", "parent_id"]
+                         + SNAPSHOT_FIELDS
+                         + ["changed_by", "change_summary"])
+            self.conn.execute(
+                f"INSERT INTO recycled_snapshots"
+                f"({','.join(snap_cols)}, recycled_at) "
+                f"SELECT {','.join(snap_cols)}, datetime('now','localtime') "
+                f"FROM snapshots WHERE project_id=?", (project_id,))
+            forget_parents(self.conn, project_id)
+            self.conn.execute("DELETE FROM snapshots WHERE project_id=?",
+                              (project_id,))
+            # 项目行搬运
+            self.conn.execute(
+                "INSERT INTO recycled_projects "
+                "(id, title, status, current_id, created_at, recycled_at) "
+                "SELECT id, title, status, current_id, created_at, "
+                "datetime('now','localtime') FROM projects WHERE id=?",
+                (project_id,))
+            self.conn.execute("DELETE FROM projects WHERE id=?",
+                              (project_id,))
+
+    # ---------- SQL 化列表查询（v2.1：筛选/搜索/排序/分页下沉 SQLite） ----------
+    def _build_where(self, filters: dict | None = None,
+                     keywords: list[str] | None = None,
+                     search_fields: list[str] | None = None) -> tuple[list, list]:
+        where: list[str] = []
+        args: list[object] = []
+        for c, spec in (filters or {}).items():
+            if spec is None:
+                continue
+            if c == "id":
+                # v2.7.0：收藏夹模式注入的项目 id 集合（沿用本接口传参，
+                # 不新增查询入口）。空集 = 全不显示。
+                vals = [str(v) for v in spec]   # v5.2.0：项目 id 是 uuid
+                if not vals:
+                    where.append("1=0")
+                else:
+                    where.append(
+                        f"p.id IN ({','.join('?' * len(vals))})")
+                    args += vals
+                continue
+            if isinstance(spec, tuple):            # 日期区间 (d1, d2)
+                d1, d2 = spec
+                cond = [f"cur.{c} <> ''"]
+                if d1:
+                    cond.append(f"date(cur.{c}) >= ?")
+                    args.append(d1)
+                if d2:
+                    cond.append(f"date(cur.{c}) <= ?")
+                    args.append(d2)
+                where.append("(" + " AND ".join(cond) + ")")
+            else:                                  # 勾选集合
+                svals: list[str] = [str(v) for v in spec]
+                if not svals:
+                    where.append("1=0")            # 空集 = 全不显示
+                    continue
+                where.append(f"cur.{c} IN ({','.join('?' * len(svals))})")
+                args += svals
+        for kw in (keywords or []):
+            like = "%" + kw.casefold() + "%"
+            ors = []
+            for f in (search_fields or []):
+                if f in SNAPSHOT_FIELDS:
+                    ors.append(f"LOWER(CAST(cur.{f} AS TEXT)) LIKE ?")
+                    args.append(like)
+            if ors:
+                where.append("(" + " OR ".join(ors) + ")")
+        return where, args
+
+    def query_projects(self, filters: dict | None = None,
+                       keywords: list[str] | None = None,
+                       search_fields: list[str] | None = None,
+                       sort: str | None = None, sort_desc: bool = False,
+                       include_closed: bool = False, offset: int = 0,
+                       limit: int | None = None,
+                       cols: list[str] | None = None
+                       ) -> tuple[list, int]:
+        cols = cols or SNAPSHOT_FIELDS
+        sel = ", ".join(f"cur.{c}" for c in cols)
+        where, args = self._build_where(filters, keywords, search_fields)
+        if not include_closed:
+            where.append("p.status='open'")
+        wh = ("WHERE " + " AND ".join(where)) if where else ""
+        base = (f"FROM projects p "
+                f"JOIN snapshots cur ON cur.id = p.current_id {wh}")
+        total = self.conn.execute(
+            f"SELECT COUNT(*) {base}", args).fetchone()[0]
+        order = ""
+        if sort:
+            col = "p.id" if sort == "id" else f"cur.{sort}"
+            flag = f"(typeof({col}) NOT IN ('integer','real'))"
+            num = (f"CASE WHEN typeof({col}) IN ('integer','real') "
+                   f"THEN CAST({col} AS REAL) END")
+            txt = (f"CASE WHEN typeof({col}) NOT IN ('integer','real') "
+                   f"THEN {col} END COLLATE NOCASE")
+            d = "DESC" if sort_desc else "ASC"
+            order = f"ORDER BY {flag} {d}, {num} {d}, {txt} {d}"
+        lim = ""
+        if limit is not None:
+            lim = f"LIMIT {int(limit)} OFFSET {int(offset)}"
+        rows = self.conn.execute(
+            f"SELECT p.id, p.title, {sel} {base} {order} {lim}",
+            args).fetchall()
+        out = []
+        for r in rows:
+            d_ = {"id": r["id"], "title": r["title"]}
+            for c in cols:
+                d_[c] = r[c] if r[c] is not None else ""
+            out.append(d_)
+        return out, total
+
+    def query_project_ids(self, filters: dict | None = None,
+                          keywords: list[str] | None = None,
+                          search_fields: list[str] | None = None,
+                          include_closed: bool = False) -> list[str]:
+        where, args = self._build_where(filters, keywords, search_fields)
+        if not include_closed:
+            where.append("p.status='open'")
+        wh = ("WHERE " + " AND ".join(where)) if where else ""
+        return [r[0] for r in self.conn.execute(
+            f"SELECT p.id FROM projects p "
+            f"JOIN snapshots cur ON cur.id = p.current_id {wh}",
+            args)]
+
+    # ---------- 收藏夹（v2.7.0：纯索引，指向 projects.id） ----------
+    # 收藏夹不是新实体：表里只存项目 id 引用，项目数据始终只有一份。
+    # 收藏夹模式只是给现有筛选接口传一组 id（见 _build_where 的 id 分支）。
+    def _ensure_fav_tables(self) -> None:
+        if not CFG.favorites_enabled:
+            return
+        self.conn.executescript(_FAV_SQL)
+
+    def list_collections(self) -> list:
+        if not CFG.favorites_enabled:
+            return []
+        return self.conn.execute(
+            "SELECT c.id, c.name, COUNT(i.project_id) FROM collections c "
+            "LEFT JOIN collection_items i ON i.collection_id = c.id "
+            "GROUP BY c.id ORDER BY c.id").fetchall()
+
+    def create_collection(self, name: str) -> int:
+        with self.conn:
+            cur = self.conn.execute(
+                "INSERT INTO collections(name) VALUES(?)", (name,))
+        return int(cur.lastrowid or 0)
+
+    def delete_collection(self, cid: int) -> None:
+        with self.conn:
+            self.conn.execute(
+                "DELETE FROM collection_items WHERE collection_id=?", (cid,))
+            self.conn.execute("DELETE FROM collections WHERE id=?", (cid,))
+
+    def collection_name(self, cid: int) -> str | None:
+        r = self.conn.execute(
+            "SELECT name FROM collections WHERE id=?", (cid,)).fetchone()
+        return r[0] if r else None
+
+    def collection_rename(self, cid: int, name: str) -> None:
+        with self.conn:
+            self.conn.execute("UPDATE collections SET name=? WHERE id=?",
+                              (name, cid))
+
+    def collection_projects(self, cid: int) -> list[str]:
+        return [r[0] for r in self.conn.execute(
+            "SELECT i.project_id FROM collection_items i "
+            "JOIN projects p ON p.id = i.project_id "
+            "WHERE i.collection_id=? ORDER BY i.position, i.rowid", (cid,))]
+
+    def collection_items_detail(self, cid: int) -> list[tuple]:
+        return [(r[0], r[1]) for r in self.conn.execute(
+            "SELECT i.project_id, p.title FROM collection_items i "
+            "JOIN projects p ON p.id = i.project_id "
+            "WHERE i.collection_id=? ORDER BY i.position, i.rowid", (cid,))]
+
+    def collection_add(self, cid: int, project_ids: list[str]) -> None:
+        with self.conn:
+            for pid in project_ids:
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO collection_items"
+                    "(collection_id, project_id) VALUES(?, ?)", (cid, pid))
+
+    def collection_remove(self, cid: int, project_id: str) -> None:
+        with self.conn:
+            self.conn.execute(
+                "DELETE FROM collection_items WHERE collection_id=? "
+                "AND project_id=?", (cid, project_id))
+
+    # ---------- 周报模式（只读视图：数据唯一入口是跟进表） ----------
+    def snapshots_between(self, d1: str, d2: str) -> list:
+        return self.conn.execute(
+            """SELECT s.*, p.title AS ptitle, p.status AS pstatus
+               FROM snapshots s JOIN projects p ON p.id = s.project_id
+               WHERE date(s.snapshot_at) BETWEEN ? AND ?
+               ORDER BY s.snapshot_at, s.id""", (d1, d2)).fetchall()
+
+    def calendar_entries_for(self, project_ids: list[str], year: int,
+                             month: int) -> list[dict]:
+        if not project_ids:
+            return []
+        # show_calendar=false 的类别不上日历（v2.6.0 显示开关）
+        date_items = [(k, f) for k, f, _l, _c in CFG.calendar_dates
+                      if f and CFG.calendar_show.get(k, True)]
+        cal_names = [f for _k, f in date_items]
+        name_cols = [c for c in CFG.name_fields if c in SNAPSHOT_FIELDS]
+        select_cols = ", ".join(f"s.{c}" for c in cal_names + name_cols)
+        ph = ",".join("?" * len(project_ids))
+        prefix = f"{year:04d}-{month:02d}"
+        kind_tag = {k: l for k, _f, l, _c in CFG.calendar_dates}
+        rows = self.conn.execute(
+            f"""SELECT p.id AS pid, p.title, {select_cols}
+                FROM projects p
+                JOIN snapshots s ON s.id = p.current_id
+                WHERE p.status='open' AND p.id IN ({ph})""",
+            list(project_ids)).fetchall()
+        entries = []
+        for r in rows:
+            name = "-".join(x for x in (r[c] for c in name_cols) if x) \
+                or r["title"]
+            for kind, col in date_items:
+                d = r[col]
+                if d and d.startswith(prefix):
+                    entries.append({
+                        "date": d, "kind": kind,
+                        "text": f"[{kind_tag.get(kind, kind)}] {name}",
+                        "project_id": r["pid"],
+                    })
+        return entries
+
+    def calendar_snapshots(self, year: int, month: int) -> list[dict]:
+        prefix = f"{year:04d}-{month:02d}"
+        rows = self.conn.execute(
+            """SELECT s.id AS sid, s.snapshot_at, s.project_id, p.title
+               FROM snapshots s JOIN projects p ON p.id = s.project_id
+               WHERE s.snapshot_at LIKE ? || '%'
+               ORDER BY s.snapshot_at""", (prefix,)).fetchall()
+        return [{"date": r["snapshot_at"][:10], "kind": "append",
+                 "text": r["title"], "project_id": r["project_id"],
+                 "snapshot_id": r["sid"]} for r in rows]
+
+    def weekly_plan(self, d1: str, d2: str,
+                    include_closed: bool = False) -> list:
+        wh = "" if include_closed else "AND p.status='open'"
+        fields = ", ".join(f"cur.{f}" for f in SNAPSHOT_FIELDS)
+        return self.conn.execute(
+            f"""SELECT p.id, p.title, {fields},
+                       cur.change_summary AS change_summary
+                FROM projects p
+                LEFT JOIN snapshots cur ON cur.id = p.current_id
+                WHERE date(cur.next_followup) BETWEEN ? AND ? {wh}
+                ORDER BY cur.next_followup""", (d1, d2)).fetchall()
+
+    def find_project_by_title(self, title: str) -> "sqlite3.Row | None":
+        return self.conn.execute(
+            "SELECT id FROM projects WHERE title=?",
+            (title.strip(),)).fetchone()
+
+    # ---------- 快照 ----------
+    def _insert_snapshot(self, project_id: str, changed_by: str,
+                         summary: str, fields: dict) -> str:
+        old = self.get_current(project_id)   # 联动判定基准（None=新建首快照）
+        snapped = [_db_value(fields.get(f)) for f in SNAPSHOT_FIELDS]
+        # 快照时间由 Python 生成（微秒精度）：它进哈希，必须可复现
+        stamp = datetime.now().isoformat(sep=" ", timespec="microseconds")
+        sid = snapshot_fingerprint(
+            project_id, stamp,
+            {f: v for f, v in zip(SNAPSHOT_FIELDS, snapped)})
+        dup = self.conn.execute(
+            "SELECT 1 FROM snapshots WHERE id=?", (sid,)).fetchone()
+        if dup:
+            raise ValueError(
+                "这条跟进与已有快照完全相同（内容与时间都一致），没有写入。"
+                "若确实是新进展，请改动字段或补一句跟进记录。")
+        # 父指针取"写之前 current 指的那条"，不是按时间排的前一条——真正回答
+        # "这条是谁生出来的"。首条快照没有父，落 NULL（= 根，见 _schema_sql）
+        cols = (["id", "project_id", "snapshot_at", "parent_id", "changed_by",
+                 "change_summary"] + SNAPSHOT_FIELDS)
+        vals = [sid, project_id, stamp, old["id"] if old else None,
+                changed_by, summary] + snapped
+        self.conn.execute(
+            f"INSERT INTO snapshots({','.join(cols)}) "
+            f"VALUES ({','.join('?'*len(cols))})", vals)
+        record_parents(self.conn, sid, [old["id"] if old else None])
+        # 联动判定只信"有效信息"：快照本体按传入字段原样落库（部分字段
+        # 快照的未传列 = NULL，属调用方约定），但项目行的标题/开关不能
+        # 凭部分字段判定——未传时从项目当前行继承（v3.3.2 修复的 BUG：
+        # 部分字段跟进把已完结项目误标 open、标题被"项目N"兜底覆盖；
+        # 若从上一快照继承会断链，因为上一快照也可能是部分的）。
+        oldp = self.conn.execute(
+            "SELECT status, title FROM projects WHERE id=?",
+            (project_id,)).fetchone()
+        st = fields.get(CFG.status_field)
+        if st is None and old is not None:
+            pstatus = oldp["status"]      # 未传状态：继承现开关
+        else:
+            pstatus = ("closed" if st in CFG.status_closed else "open")
+        # 项目名 = 配置字段按序拼接（默认 厂家-客户-产品，JSON 的 name_fields 可改）
+        name = "-".join(str(fields.get(f) or "")
+                        for f in CFG.name_fields
+                        if fields.get(f))
+        if not name:
+            if old is None:               # 新建且组合字段全空：兜底编号
+                name = f"项目{str(project_id)[:8]}"
+            else:                         # 跟进无名称信息：保持原标题
+                name = oldp["title"]
+        self.conn.execute(
+            "UPDATE projects SET current_id=?, status=?, title=? "
+            "WHERE id=?", (sid, pstatus, name, project_id))
+        return sid
+
+    def add_snapshot(self, project_id: str, changed_by: str = "",
+                     change_summary: str = "",
+                     **fields: object) -> str:
+        old = self.get_current(project_id)
+        summary = change_summary or diff_summary(old, fields)
+        with self.conn:
+            return self._insert_snapshot(project_id, changed_by, summary,
+                                         fields)
+
+    def get_snapshots(self, project_id: str) -> list:
+        return self.conn.execute(
+            "SELECT * FROM snapshots WHERE project_id=? ORDER BY snapshot_at",
+            (project_id,)).fetchall()
+
+    def get_snapshot(self, snapshot_id: str) -> "sqlite3.Row | None":
+        return self.conn.execute(
+            "SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
+
+    # 该项目里的"合并快照"id 集合：父指针多于一个的那几条（v5.12.0 起由
+    # db_merge 写入）。时间线与详情用它标出"这一版是合并来的"
+    def merge_snapshot_ids(self, project_id: str) -> set:
+        rows = self.conn.execute(
+            "SELECT sp.snapshot_id FROM snapshot_parents sp "
+            "JOIN snapshots s ON s.id = sp.snapshot_id "
+            "WHERE s.project_id=? GROUP BY sp.snapshot_id "
+            "HAVING COUNT(*) > 1", (project_id,))
+        return {r[0] for r in rows}
+
+    # 这条快照的全部父指针，按 seq 排（[0] = 第一父，与 parent_id 同值）。
+    # 单父快照长度为 1；合并快照长度 2（第一父 target、第二父 source）；根为空
+    def parents_of(self, snapshot_id: str) -> list:
+        return [r["parent_id"] for r in self.conn.execute(
+            "SELECT parent_id FROM snapshot_parents WHERE snapshot_id=? "
+            "ORDER BY seq", (snapshot_id,))]
+
+    # 沿 parent_id 从这条快照回溯到首条（含自己，自己在前）。NULL = 根，
+    # 走到它为止；迁移前的老库 parent_id 全是 NULL，此时只返回自己这一条。
+    # 自带 seen 环保护：坏数据（自指或环）不会死循环
+    def snapshot_ancestors(self, snapshot_id: str) -> list:
+        chain = []
+        seen = set()
+        cur = snapshot_id
+        while cur and cur not in seen:
+            seen.add(cur)
+            row = self.get_snapshot(cur)
+            if row is None:
+                break
+            chain.append(row)
+            cur = row["parent_id"]
+        return chain
+
+    # ---------- 日历供给 ----------
+    def calendar_entries(self, year: int, month: int) -> list[dict]:
+        prefix = f"{year:04d}-{month:02d}"
+        # 日历类别全配置化（v2.5.0 calendar_dates）：字段/显示名/颜色
+        # show_calendar=false 的类别不上日历（v2.6.0 显示开关）
+        date_items = [(k, f) for k, f, _l, _c in CFG.calendar_dates
+                      if f and CFG.calendar_show.get(k, True)]
+        cal_names = [f for _k, f in date_items]
+        # 项目名组合字段由 JSON 的 name_fields 配置（空值跳过）
+        name_cols = [c for c in CFG.name_fields if c in SNAPSHOT_FIELDS]
+        select_cols = ", ".join(f"s.{c}" for c in cal_names + name_cols)
+        rows = self.conn.execute(
+            f"""SELECT p.id AS pid, p.title, {select_cols}
+                FROM projects p
+                JOIN snapshots s ON s.id = p.current_id
+                WHERE p.status='open'""").fetchall()
+        label_of = {k: l for k, _f, l, _c in CFG.calendar_dates}
+        entries = []
+        for r in rows:
+            name = "-".join(x for x in (r[c] for c in name_cols) if x) \
+                or r["title"]
+            for kind, col in date_items:
+                d = r[col]
+                if d and d.startswith(prefix):
+                    entries.append({
+                        "date": d, "kind": kind,
+                        "text": f"[{label_of.get(kind, kind)}] {name}",
+                        "project_id": r["pid"],
+                    })
+        return entries
+
+    def close(self) -> None:
+        self.conn.close()

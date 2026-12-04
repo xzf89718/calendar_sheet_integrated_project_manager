@@ -15,8 +15,8 @@ import sys
 
 import pytest
 
-from conftest import sub_env, PROJECT_ROOT, _patch_cfg, minimal_config_data, pid_by_row
-from workbench_ui import bench_core as bc
+from conftest import mod_path, sub_env, PROJECT_ROOT, _patch_cfg, minimal_config_data, pid_by_row
+from pm_workbench.ui import bench_core as bc
 
 
 def copy_pkg(dst):
@@ -54,7 +54,7 @@ def pkg(tmp_path):
 
 def run_ui(pkg, *argv):
     return subprocess.run(
-        [sys.executable, "-m", "workbench_ui", *argv],
+        [sys.executable, "-m", mod_path("workbench_ui"), *argv],
         cwd=str(pkg), capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=120)
 
 
@@ -314,7 +314,7 @@ def test_cli_gui_passthrough_check_config(pkg):
     env = dict(os.environ)
     env.pop("DISPLAY", None)
     r = subprocess.run(
-        [sys.executable, "-m", "workbench_ui", "gui", "--check-config"],
+        [sys.executable, "-m", mod_path("workbench_ui"), "gui", "--check-config"],
         cwd=str(pkg), capture_output=True, encoding="utf-8", errors="replace",
         env=env, timeout=120)
     assert r.returncode == 0
@@ -425,7 +425,7 @@ def test_backup_database(cfg, dbs, monkeypatch, tmp_path):
     db.create_project(customer="甲")
     target, json_target = bc.backup_database(db, db.db_path)
     assert os.path.exists(target)
-    from db import Database
+    from pm_workbench.core.db import Database
     d2 = Database(target)
     assert len(d2.list_projects()) == 1
     d2.close()
@@ -438,7 +438,7 @@ def test_backup_database(cfg, dbs, monkeypatch, tmp_path):
 
 def test_backup_database_no_fieldsjson(cfg, dbs, monkeypatch, tmp_path):
     """v3.10.0：fields.json 缺失 → 库备份照常，json 路径为 None。"""
-    import config
+    import pm_workbench.core.config as config
     _patch_cfg(monkeypatch, cfg)
     monkeypatch.setattr(cfg, "backup",
                         {"path": str(tmp_path / "b"), "identifier": "备"})

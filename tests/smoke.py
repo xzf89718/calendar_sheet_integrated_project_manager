@@ -19,7 +19,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-import config
+import pm_workbench.core.config as config
 from conftest import minimal_config_data, _patch_cfg
 
 
@@ -39,8 +39,8 @@ def main():
             ensure_ascii=False),
         encoding="utf-8")
     cfg = config.Config(path=str(tmp / "fields.json"))
-    import db
-    from workbench_ui import app as _gui
+    import pm_workbench.core.db as db
+    from pm_workbench.ui import app as _gui
     _patch_cfg(_NoMonkeyPatch(), cfg)
 
     db_path = str(tmp / "smoke.db")
@@ -94,7 +94,7 @@ def main():
 
     out = tmp / "export.xlsx"
     rows, _t = app.db.query_projects(include_closed=True)
-    from exporter import export_excel
+    from pm_workbench.core.exporter import export_excel
     assert export_excel(rows, str(out)) == 100
     print(f"[6/6] 导出完成：{out}")
 

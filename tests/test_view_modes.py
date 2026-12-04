@@ -29,7 +29,7 @@ def db_path(seeded, tmp_path):
 
 
 def make_app(db_path, view):
-    from workbench_ui import app as _gui
+    from pm_workbench.ui import app as _gui
     a = _gui.WorkbenchWindow(db_path=db_path, view=view)
     a.geometry("1100x640")
     a.update()

@@ -1,23 +1,17 @@
 # -*- coding: utf-8 -*-
-"""timeline.py - 时间线任务（db_analysis timeline，HTML 整页，只读）。
-
-按 TIMELINES 配置行逐行执行；接口全部开放到行上：
-  where   筛选；日期值可用令牌 @today/@today-1m
-  split   True = 按 逾期未跟进/待跟进/未排跟进/已关闭 分章
-  sort    章内排序字段（库字段名或 diff=日差；缺省按 diff 升序）
-  desc    True = 降序
-  add     额外日期列，逐项 {"col": 字段, "plot": "line"/"spot",
-          "color": "#RRGGBB"（可空走内置轮盘）}
-"""
+# 职责：时间线任务——按 TIMELINES 配置行逐行调
+#   pm_workbench.tools.db_analysis timeline，每行写出一个 HTML 整页（只读）。
+# 对外入口：run_timelines(ctx)。
+# 依赖：common（展开令牌、建目录、调 CLI）。
+# 约束：一行配置一次调用；输出目录固定为 <out>/timeline。
 from common import expand_where, mkdir, run, with_on
 
 
+# 每个 TIMELINES 行都能设这些键：where（日期值可用 @today/@today-1m）、
+# split（按 逾期未跟进/待跟进/未排跟进/已关闭 分章）、sort（章内排序字段或
+# diff=日差，缺省按 diff 升序）、desc（降序）、add（额外日期列：
+# {"col": 字段, "plot": "line"/"spot", "color": "#RRGGBB"}，color 空则走内置轮盘）
 def run_timelines(ctx):
-    """按 TIMELINES 配置行逐行执行时间线（HTML 整页写出）。
-
-    :param ctx: runmyanalysis 上下文（out/timelines 等任务清单）。
-    :type ctx: dict
-    """
     rows = with_on(ctx["timelines"])
     if not rows:
         print("TIMELINES 没有开启的行，跳过时间线。")
@@ -25,7 +19,7 @@ def run_timelines(ctx):
     out = mkdir(ctx["out"], "timeline")
     for r in rows:
         label = r.get("name") or "timeline"
-        args = ["db_analysis", "timeline"]
+        args = ["pm_workbench.tools.db_analysis", "timeline"]
         for w in r.get("where", []):
             args += ["--where", expand_where(w)]
         if r.get("split"):

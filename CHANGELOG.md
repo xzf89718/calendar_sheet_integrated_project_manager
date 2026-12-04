@@ -2,6 +2,58 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.0.1**（2026-12-05，清理：脚本注释统一、setup/打包脚本收进 scripts/）
+  - `scripts/` 全部按源码的注释标准改写（v6.0.1 起与 `pm_workbench/` 同标准）：
+    模块 docstring 换成文件头 `# 职责 / 对外入口 / 依赖 / 约束`，删掉函数级
+    docstring 与复述代码的行内注释，只留"坑 / 用户决策 / 历史 BUG"那类；
+    `tests/` 仍保留 docstring（pytest -v 要显示用例意图）
+  - `scripts/` 收拢到一处：`setup.ps1` / `setup.sh` / `build_exe.ps1` 从根目录
+    搬进来（脚本里"仓库根 = 上一级"，用法改成 `scripts/...`），README、
+    `scripts/README.md`、AGENTS ②、`docs/refactor-plan` 的路径同步
+  - 删掉 `DELETED-FILES.txt` 与 `apply-deleted.ps1`（当年迁移遗留的临时件，
+    已无用）
+  - 守门测试：`tests/test_code_style.py` 的"函数不许有 docstring"现在覆盖
+    `scripts/`（只留 `tests/` 例外），并新增"每个脚本开头要有 `# 职责` 文件头"
+    与"测试模块要有 docstring"两条对账
+  - README 的装 uv 说明换成官方安装脚本（不再推荐 `pip install uv`）：
+    Windows 用 `powershell -ExecutionPolicy ByPass -c "irm
+    https://astral.sh/uv/install.ps1 | iex"`（或 `winget install
+    --id=astral-sh.uv -e`），macOS/Linux 用
+    `curl -LsSf https://astral.sh/uv/install.sh | sh`，升级用 `uv self update`
+  - mypy 全绿；pytest 全绿
+
+- **v6.0.0**（2026-12-05，重构 S3+S4：整个项目收进 `pm_workbench` 包，可 `import`）
+  - **目录**：产品代码全部搬进可安装包 `pm_workbench/`，根目录只剩
+    `fields.json`（产品形态）、`main.py`（三行壳）、`pyproject.toml`、`tests/`、
+    `scripts/`、`docs/`、`icon/`、`example/`：
+    - `pm_workbench/core/`：`config` / `config_rules` / `parse_core` /
+      `db` / `db_migrate` / `importer` / `exporter` / `notifier` / `console_io`
+    - `pm_workbench/ui/`：`app`（`WorkbenchWindow`）/ `editor` / `reader` /
+      `calendar_gui` / `bench_core` / `gui_fonts` / `show_icon`
+    - `pm_workbench/cli/quick_config/`：原 `quick_config` 整个子包
+    - `pm_workbench/tools/`：8 个 `db_*` 与 `weekreport_clean`
+    - `pm_workbench/entry.py`：原 `main.py` 的 argparse 与 `--check-config`
+  - **可安装**：`pyproject.toml` 加 `[build-system]`（hatchling）+
+    `[tool.uv] package = true` + `[project.scripts]`（12 个命令，与 `setup.ps1`
+    造的单字命令同名）；`pip install -e .` 后 `import pm_workbench` 成立，
+    `uv run` 时包以**可编辑**方式装进 `.venv`
+  - **命令兼容**：`python main.py` 仍是三行壳（行为不变）；新增
+    `python -m pm_workbench`（= 主程序）。**平铺的 `python -m db_copy` 这类命令
+    不再可用**，改用 `python -m pm_workbench.tools.db_copy`（或安装后的
+    `db_copy` 命令）——`setup.ps1` / `setup.sh` / `build_exe.ps1` 已同步
+  - **运行期锚定**：`BASE_DIR` 与 `--check-config` 的锚定都改成"包往上两级/三级"，
+    源码运行仍指向仓库根，冻结后仍是 exe 目录；`fields.json`、数据库、
+    `backups/`、`exports/` 位置没变
+  - **分层约束**（写进 AGENTS ③）：`core` 不许 import tkinter，也不许反向依赖
+    `ui` / `cli` / `tools`；`ui` 不写数据逻辑；`bench_core` 不碰 tkinter
+  - **兼容壳的取舍**：S3 阶段根目录留过转发壳（`import db` 得到的就是实现模块），
+    S4 把全部 import 改成 `pm_workbench.*` 之后**删干净**——仓库里不再有同名影子模块，
+    `tests/test_code_style.py` 加了对账（AGENTS ③ 的可执行子包清单 vs 真实目录）
+  - **测试**：约 60 个测试文件改成包内路径；新增 `conftest.mod_path()` 把
+    `python -m <短名>` 统一映射到包内路径；`copy_pkg` 仍整树复制（不动）
+  - 门禁：mypy 全绿；pytest 518 passed / 5 skipped（跳过的 5 个是
+    "matplotlib 未装"这类可选能力，`uv sync --extra plot` 后为 2 skipped）
+
 - **v5.23.1**（2026-12-05，修跨库合并的"字段一致性"检查——它从来没生效过）
   - 现象：`build_plan_3way` 开头是 `fp_t, fp_s = fields_fingerprint(CFG),
     fields_fingerprint(CFG)`，两边比的是同一个进程里的同一份配置，那个
@@ -14,7 +66,7 @@
   - 口径：**缺列 / 类型不符**就拒绝；库比 json **多**列不算问题（历史残留字段，
     合并只按 json 取列）。`--fields` 可以给两次（target、source 各一份），给了
     两份时顺带核对这两份自己的字段定义是否一致
-  - 新增子命令 `python -m db_merge check --target A.db --source B.db
+  - 新增子命令 `python -m pm_workbench.tools.db_merge check --target A.db --source B.db
     [--fields F]`：只看能不能合，退出码 0/1；`plan` 与 GUI 的"生成合并计划"
     都先跑这一步，对不上就不产出计划
   - 顺带：`db._SQL_TYPES` 改名公开的 `db.SQL_TYPES`（校对要按字段类型算期望列类型），
@@ -31,7 +83,7 @@
     （CLI 早就只走三方合并，这次把并行的第二套语义一并清掉）
   - **旧计划文件明确拒绝**：`format=1` 的计划文件在 `load_plan` /
     `render_review` 里直接报"这是 v5.11.0 之前的老格式（覆盖式，会丢 source
-    历史），语义已废弃，请用 `python -m db_merge plan` 重新生成"——不再是
+    历史），语义已废弃，请用 `python -m pm_workbench.tools.db_merge plan` 重新生成"——不再是
     含糊的"格式不支持"
   - 顺带补上 v2 的一个漏：跨库搬快照时，若某条快照的父只存在于更早的 fork 里
     （两边都没有），`_copy_snapshots_only` 现在把它接到本库现有历史的尾巴上
@@ -51,7 +103,7 @@
   - 主窗口 `MainApp` → `WorkbenchWindow`，连同 7 个弹窗（搜索 / 周报 / 模板 /
     区间筛选 / 列筛选 / 收藏夹 / 当天明细）整体搬进 `workbench_ui/app.py`
     （1554 行），新增 `run()` 作为"起窗口 + mainloop"的唯一实现
-  - 老命令**行为不变**：`python main.py` 与 `python -m workbench_ui gui` 都仍然
+  - 老命令**行为不变**：`python main.py` 与 `python -m pm_workbench.ui gui` 都仍然
     可用，两条路最后都落到 `workbench_ui.app.run()`；`workbench_ui` 的 gui 入口
     只做转调，不在这里实现界面
   - 为什么这么拆：为后续把平铺模块收进 `pm_workbench` 包做准备——入口与界面
@@ -64,7 +116,7 @@
 - **v5.21.0**（2026-12-04，配置子模块改名 `quick_config`，`edit` 命令改叫 `gui`）
   - 用户定：`config_human` 不好记，改叫 **`quick_config`**；图形编辑器的子命令
     `edit` 统一叫 **`gui`**（与 `db_merge` 等子包一致）
-  - 命令变成 `python -m quick_config check|explain|gui|init`
+  - 命令变成 `python -m pm_workbench.cli.quick_config check|explain|gui|init`
   - 目录 `config_human/` → `quick_config/`，`import config_human` 全部改成
     `import quick_config`（项目内 22 个文件）；测试改名 `tests/test_quick_config_*.py`
   - `setup.sh` / `setup.ps1` 的单字命令、`build_exe.ps1` 的 exe 名同步改成
@@ -108,7 +160,7 @@
       `db_migrate.NeedMigration`，入口打印一句人话（"还是旧结构 v3 → v4、
       **数据没有动**、去哪跑工具"，见 `db_migrate.hint()`）后退出码 1；GUI 弹
       同一个提示。**库文件一个字节都不动**，也不再留备份
-    - 真正改结构的**唯一入口**是新工具：`python -m db_migrate status <库>`
+    - 真正改结构的**唯一入口**是新工具：`python -m pm_workbench.core.db_migrate status <库>`
       （只读）/ `upgrade <库> [--dry-run] [--yes] [--keep N]`（先备份、失败回滚）
   - `db_migrate.py` 从单文件改成子包 `db_migrate/`（`import db_migrate` 不变），
     新增 `detect_version()` 按结构特征回推版本——`db_v1` 那种"uuid 但没墓碑表"
@@ -665,7 +717,7 @@
     全绿
 
 - **v3.17.0**（2026-11-17，db_analysis 卡方列联表）
-  - 新增 `python -m db_analysis chi2 --row 字段 --col 字段`：两个
+  - 新增 `python -m pm_workbench.tools.db_analysis chi2 --row 字段 --col 字段`：两个
     分类变量的列联表独立性检验——观测频数表 + 期望频数表 +
     Pearson 卡方统计量 + 自由度 + p 值 + Cramér's V 效应量；
     2×2 且最小期望频数 <5 时附 Fisher 精确检验（双侧），输出
@@ -1147,7 +1199,7 @@
   6 个 exe 套 --icon，**绝对路径**传入规避 PyInstaller 按 spec
   目录解析相对路径的坑；不存在则跳过不阻断构建）。README 图标
   引用 width=300。新增 **`--show-icon` 品牌闪屏**（同日追加）：
-  `main.py --show-icon` 或 `python -m workbench_ui gui
+  `main.py --show-icon` 或 `python -m pm_workbench.ui gui
   --show-icon`，启动主界面前屏幕中央显示
   icon/pm_workbench_icon.png 3 秒（256px 无边框，Tk subsample
   缩放、无 PIL 依赖）；图标锚定 fields.json 同目录，缺失/读取
@@ -1171,7 +1223,7 @@ db_recycled 的 gui 子命令带库路径（`gui <xxx.db>`，必给）。
 提示同步更新。新增 6 条回归用例（5 模块 --gui 拒收参数化 +
 db_recycled gui 缺库路径），全套 213 passed
 - **v3.6.1** weekreport_clean CLI 化（用户定）：GUI / CLI 双入口，
-启动接口与 workbench_ui 统一——`python -m weekreport_clean gui`
+启动接口与 workbench_ui 统一——`python -m pm_workbench.tools.weekreport_clean gui`
 进图形界面，新增 `preview`（终端逐行打印 [保留]/[丢弃] + 汇总，
 只读不写文件）与 `clean [-o 输出]`（生成清洗结果 xlsx，不带 -o
 默认 `<原名>_cleaned.xlsx` 同目录，已存在覆盖，显式 -o 父目录
@@ -1219,7 +1271,7 @@ GitHub 双远程仓库同步"；「更新和维护计划」删两句（"本地Fo
   顺手勘误：模块表 db_analysis 行自 v3.5.0 起残留"预留占位"描述，
   本版改正
 - **v3.5.0** db_analysis 只读分析统一入口（占位模块转正，首个算法
-  饼图）：`python -m db_analysis pie --field 字段`，铁律绝不写库
+  饼图）：`python -m pm_workbench.tools.db_analysis pie --field 字段`，铁律绝不写库
   （专项测试：跑完库文件哈希不变）。口径：默认 open 项目当前行，
   `--closed` 把已归档也纳入（客户自由选择）；给 `--from/--to` 或
   `--last 1m|6m|1y` 日期区间时，每个项目取窗口内"当时最新"的快照

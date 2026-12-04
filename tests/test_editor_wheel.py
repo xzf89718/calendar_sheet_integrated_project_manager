@@ -26,7 +26,7 @@ import conftest
 @pytest.fixture()
 def cfg_multi(tmp_path, monkeypatch):
     """带一个多行文本字段（followup_note）的最小配置。"""
-    import config
+    import pm_workbench.core.config as config
     data = conftest.minimal_config_data()
     for f in data["fields"]:
         if f["name"] == "followup_note":
@@ -42,8 +42,8 @@ def cfg_multi(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def editor(cfg_multi, tmp_path):
-    import editor as editor_mod
-    from db import Database
+    import pm_workbench.ui.editor as editor_mod
+    from pm_workbench.core.db import Database
     database = Database(str(tmp_path / "e.db"))
     root = tk.Tk()
     root.withdraw()

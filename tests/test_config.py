@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from config import validate_config_data
+from pm_workbench.core.config import validate_config_data
 from conftest import minimal_config_data
 
 
@@ -209,7 +209,7 @@ def test_config_display_unknown_field_raises(tmp_path):
     p = tmp_path / "fields.json"
     import json
     p.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-    from config import Config
+    from pm_workbench.core.config import Config
     with pytest.raises(ValueError, match="不存在的字段名"):
         Config(path=str(p))
 

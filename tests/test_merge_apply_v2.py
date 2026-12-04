@@ -9,9 +9,9 @@ import shutil
 
 import pytest
 
-import db as db_mod
-from db_merge import judge_core as judge
-from db_merge import merge_core as core
+import pm_workbench.core.db as db_mod
+from pm_workbench.tools.db_merge import judge_core as judge
+from pm_workbench.tools.db_merge import merge_core as core
 
 
 def _fork(tmp_path):

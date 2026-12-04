@@ -59,23 +59,27 @@
 日历类别、模板、界面尺寸）全部由根目录 `fields.json` 驱动——换一份 JSON
 就是另一个产品（`example/` 里有求职、实验两个形态）。
 
-**数据怎么流**：`fields.json` → `config.CFG`（import 时冻结的只读视图）→
-`db.Database`（单文件 SQLite，按配置自动补列、按版本阶梯迁移）→ 四类消费方：
+**数据怎么流**：`fields.json` → `pm_workbench.core.config.CFG`（import 时冻结的
+只读视图）→ `pm_workbench.core.db.Database`（单文件 SQLite，按配置自动补列、
+按版本阶梯迁移）→ 四类消费方：
 
-- 主程序 GUI：`workbench_ui/app.py`（`WorkbenchWindow`，v5.22.0 起从
-  `main.py` 搬出）/ `editor.py` / `reader.py` / `calendar_gui.py`
-- 主程序 CLI：`workbench_ui`
-- 跨库工具：`db_copy` / `db_append` / `db_split` / `db_assign` /
-  `db_recycled` / `db_merge`
-- 只读与搬数据：`db_analysis` / `importer` / `exporter` / `weekreport_clean`
+- 主程序 GUI：`pm_workbench.ui.app`（`WorkbenchWindow`）/ `editor` / `reader` /
+  `calendar_gui`（都在 `pm_workbench.ui`）
+- 主程序 CLI：`pm_workbench.ui`（列表/导出等）、`pm_workbench.entry`（总入口）
+- 跨库工具：`pm_workbench.tools.db_copy` / `db_append` / `db_split` /
+  `db_assign` / `db_recycled` / `db_merge`
+- 只读与搬数据：`pm_workbench.tools.db_analysis` / `weekreport_clean`、
+  `pm_workbench.core.importer` / `exporter`
 
 **分几层（谁不许做什么）**：
 
 | 层 | 文件 | 硬约束 |
 |---|---|---|
-| 配置 | `config.py`（规则 + 视图）、`quick_config/`（只读诊断） | 不 import tkinter；`quick_config` 只读，绝不写配置 |
-| 数据 | `db.py` / `db_migrate/`（迁移工具） | 不认识 GUI；空串 / 0 / NULL 三语义永不相混 |
-| 业务与界面 | GUI（主窗口在 `workbench_ui/app.py`）与各工具子包 | GUI 不写数据逻辑；校验函数在数据层、GUI 与 CLI 共用；`main.py` 只做入口，不实现界面 |
+| 核心 `core` | `config` / `config_rules` / `parse_core`（配置）、`db` / `db_migrate`（数据）、`importer` / `exporter`、`notifier` / `console_io` | 不 import tkinter；**不许反向依赖 ui / cli / tools**；空串 / 0 / NULL 三语义永不相混 |
+| 界面 `ui` | `app`（主窗口 `WorkbenchWindow`）/ `editor` / `reader` / `calendar_gui` / `bench_core` / `gui_fonts` / `show_icon` | 不写数据逻辑（一律走 `core.db`）；`bench_core` 不许 import tkinter |
+| 命令行 `cli` | `pm_workbench.cli.quick_config`（字段配置的只读诊断/编辑器） | 只读诊断不改库；改配置前必须校验 |
+| 工具 `tools` | 8 个 `db_*` + `weekreport_clean` | 各自 `*_core.py` 是纯逻辑、`*_gui.py` 是界面；开库只检查版本、不静默迁移 |
+| 入口 | `pm_workbench/entry.py`（argparse）、根目录 `main.py`（三行壳）、`pm_workbench/__main__.py` | 入口不实现界面与业务 |
 
 **数据模型（表 → 用途 → 谁维护）**：
 
@@ -90,20 +94,33 @@
 
 三条不变式：① 快照只增不改（改数据 = 写新快照）；② 空串 / 0 / NULL 三语义永不
 相混；③ 删除先落墓碑。**结构升级只有一条路**：主程序与各子模块开库只检查版本，
-旧库一律提示"去跑 `python -m db_migrate upgrade <库>`"（库文件一个字节不动），
+旧库一律提示"去跑 `python -m pm_workbench.core.db_migrate upgrade <库>`"（库文件一个字节不动），
 真正迁移只发生在 `db_migrate` 这个工具里。跨库合并（`db_merge`）在"快照父指针"上做三方合并：能快进
 就快进，两边都改过才生成**两个父**的合并快照，随后两个库同步成一致。
 
-**目录约定**：根目录平铺核心模块（`main.py` 只剩入口与参数解析，界面在
-`workbench_ui/app.py`；`config.py` / `config_rules.py` / `db.py` /
-`console_io.py` / `editor.py` / `reader.py` / `importer.py` / `exporter.py` /
-`calendar_gui.py` …）；工具是自成一体的子包
-`<name>/{__init__.py, *_core.py, *_gui.py, __main__.py, README.md}`，现有
-`workbench_ui` / `db_analysis` / `db_copy` / `db_append` / `db_split` /
-`db_assign` / `db_recycled` / `db_merge` / `weekreport_clean` / `quick_config` /
-`db_migrate`
-（这张清单有守门测试 `tests/test_code_style.py` 对账，加子包要一起改）。
-运行期目录锚定 `BASE_DIR`（源码运行 = 代码目录，冻结后 = exe 目录）：
+**目录约定**（v6.0.0 起整个项目是一个可安装包，根目录只剩数据与入口壳）：
+根目录只有 `fields.json`（产品形态）、`main.py`（三行壳）、`pyproject.toml`、
+`tests/`、`scripts/`、`docs/`、`icon/`、`example/`。产品代码全在 `pm_workbench/`：
+
+- `pm_workbench/core/`：配置与数据（`config` / `config_rules` / `parse_core` /
+  `db` / `db_migrate` / `importer` / `exporter` / `notifier` / `console_io`）
+- `pm_workbench/ui/`：界面（`app` / `editor` / `reader` / `calendar_gui` /
+  `bench_core` / `gui_fonts` / `show_icon`）
+- `pm_workbench/cli/`：`pm_workbench.cli.quick_config`
+- `pm_workbench/tools/`：`pm_workbench.tools.db_analysis` /
+  `pm_workbench.tools.db_copy` / `pm_workbench.tools.db_append` /
+  `pm_workbench.tools.db_split` / `pm_workbench.tools.db_assign` /
+  `pm_workbench.tools.db_recycled` / `pm_workbench.tools.db_merge` /
+  `pm_workbench.tools.weekreport_clean`
+- 可执行子包（同时有 `__init__.py` 与 `__main__.py`）：`pm_workbench` /
+  `pm_workbench.ui` / `pm_workbench.core.db_migrate` / `pm_workbench.cli.quick_config` /
+  `pm_workbench.tools.db_analysis` / `pm_workbench.tools.db_copy` /
+  `pm_workbench.tools.db_append` / `pm_workbench.tools.db_split` /
+  `pm_workbench.tools.db_assign` / `pm_workbench.tools.db_recycled` /
+  `pm_workbench.tools.db_merge` / `pm_workbench.tools.weekreport_clean`
+  （这张清单有守门测试 `tests/test_code_style.py` 对账，加子包要一起改）。
+运行期目录锚定 `BASE_DIR`（v6.0.0 起由 "包往上两级/三级" 算出：源码运行 = 仓库根，
+冻结后 = exe 目录）：
 `fields.json`、数据库、`backups/`、`exports/` 都在它下面。**计划与方案**：
 路线图 `docs/roadmap.md`，实施前评估 `docs/*-plan.md`，任务手册 `docs/tasks/`。
 
@@ -127,13 +144,19 @@
 - **解释器**：Python 3.9~3.14；`.python-version` 钉 3.14（3.15 装不上依赖）。
 - **装依赖**：`uv sync` → 仓库根 `.venv`。非默认组按需：`uv sync --group exe`
   （PyInstaller）、`uv sync --extra plot`（matplotlib）。
-- **启动 / 校验**：`uv run python main.py`；`uv run python main.py --check-config`
+- **启动 / 校验**：`uv run python main.py`（三行壳）或
+  `uv run python -m pm_workbench`；`uv run python main.py --check-config`
   （期望退出码 `0`）。
-- **测试**：`uv run python -m pytest tests/ -q`（期望 `302 passed / 2 skipped`，
-  见 task_testing）。
+- **子工具**：`uv run python -m pm_workbench.tools.db_copy ...` /
+  `... pm_workbench.core.db_migrate status <库>` / `... pm_workbench.cli.quick_config check`
+  （装了包之后也可直接用 `db_copy` / `db_migrate` / `quick_config` 命令）。
+- **测试**：`uv run python -m pytest tests/ -q`（期望 `521 passed / 2 skipped`；
+  多出来的 skip 通常是"没装 matplotlib"这类可选能力，见 task_testing）。
 - **类型检查**：`uv run mypy .`（期望 `Success: no issues found in NN source files`）。
   门禁 = 这两条都过。
-- **打包**：`pwsh ./build_exe.ps1`（先 `uv sync --group exe`），产物平铺在 `dist/`。
+- **打包**：`pwsh ./scripts/build_exe.ps1`（先 `uv sync --group exe`），产物平铺在 `dist/`。
+- **单字命令**：`scripts/setup.ps1` / `scripts/setup.sh` 生成 `bin/` shim 并加 PATH
+  （装了包之后 `[project.scripts]` 的命令也在，二选一）。
 - **环境变量**：运行期软件不读任何环境变量（不联网）。构建侧只有 uv 的
   `UV_DEFAULT_INDEX`（默认已指向清华镜像，见 `pyproject.toml`）。
 - **数据位置**：`BASE_DIR` 下 `fields.json` 同目录的 `.db`；备份 = 复制该文件。

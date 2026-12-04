@@ -9,7 +9,7 @@ import pytest
 
 tk = pytest.importorskip("tkinter")
 
-from db_merge import merge_gui
+from pm_workbench.tools.db_merge import merge_gui
 
 
 @pytest.fixture()

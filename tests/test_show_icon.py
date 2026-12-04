@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 import pytest
-from conftest import sub_env
+from conftest import mod_path, sub_env
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -34,7 +34,7 @@ def test_main_no_show_icon_flag_accepted():
 
 
 def test_workbench_ui_gui_show_icon_passthrough():
-    r = _run(["-m", "workbench_ui", "gui", "--show-icon",
+    r = _run(["-m", mod_path("workbench_ui"), "gui", "--show-icon",
               "--check-config"])
     assert r.returncode == 0, r.stderr
 
@@ -46,7 +46,7 @@ def test_show_icon_unknown_flag_still_rejected():
 
 def test_resolve_show_icon_precedence():
     """裁决：--show-icon > --no-show-icon > JSON > 缺省 false。"""
-    from show_icon import resolve_show_icon
+    from pm_workbench.ui.show_icon import resolve_show_icon
     assert resolve_show_icon(True, False, False) is True
     assert resolve_show_icon(True, True, False) is True    # on 优先
     assert resolve_show_icon(False, True, True) is False
@@ -57,7 +57,7 @@ def test_resolve_show_icon_precedence():
 
 def test_cfg_show_icon_default_false():
     """样例 fields.json 缺省 false；config 加载正确。"""
-    from config import CFG
+    from pm_workbench.core.config import CFG
     assert CFG.show_icon is False
 
 
@@ -66,7 +66,7 @@ def test_cfg_show_icon_default_false():
 def test_tty_icon_no_ansi_fallback():
     """脚本渲染失败时静默放弃：无 ANSI 兜底输出（用户定 2026-11-10，
     经典控制台兜不住且多占代码），且不再 import 已删除的 render_tty。"""
-    import show_icon as s
+    import pm_workbench.ui.show_icon as s
     orig = s._try_script_render
     s._try_script_render = lambda *a, **k: False
     try:
@@ -80,7 +80,7 @@ def test_tty_icon_script_path():
     """脚本渲染路径：bash 执行 scripts/show_icon.sh，输出经子进程
     管道捕获（产品名 + bright SGR + #$& 字符画）。"""
     r = subprocess.run(
-        [sys.executable, "-m", "workbench_ui", "--show-icon"],
+        [sys.executable, "-m", mod_path("workbench_ui"), "--show-icon"],
         cwd=PROJECT_ROOT, capture_output=True, encoding="utf-8", errors="replace", env=sub_env(),
         timeout=120)
     assert r.returncode == 0, r.stderr
@@ -94,7 +94,7 @@ def test_tty_icon_script_path():
 
 def test_tty_icon_missing_file_errors():
     """图标缺失：tty_icon 抛 FileNotFoundError（不静默吞）。"""
-    from show_icon import tty_icon
+    from pm_workbench.ui.show_icon import tty_icon
     with pytest.raises(FileNotFoundError):
         tty_icon(path=os.path.join(PROJECT_ROOT, "icon", "nope.png"))
 
@@ -102,7 +102,7 @@ def test_tty_icon_missing_file_errors():
 # ---------- PNG 解码器 ----------
 
 def test_decode_png_rgba_real_icon():
-    from show_icon import decode_png_rgba
+    from pm_workbench.ui.show_icon import decode_png_rgba
     w, h, px = decode_png_rgba(
         os.path.join(PROJECT_ROOT, "icon", "pm_workbench_icon.png"))
     assert (w, h) == (1024, 1024)
@@ -123,7 +123,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_splash_window_shows_and_closes():
-    import main
+    import pm_workbench.entry as main
     main._show_icon_splash(ms=50)   # 到时自毁；能返回即生命周期正确
 
 
@@ -131,7 +131,7 @@ def test_splash_window_shows_and_closes():
 
 def test_render_ascii_real_icon():
     """真实图标采样：三符号齐备、行数与符号集合法、行尾无透明空格。"""
-    from show_icon import render_ascii, _CLASSES, _CLS_TRANSPARENT
+    from pm_workbench.ui.show_icon import render_ascii, _CLASSES, _CLS_TRANSPARENT
     rows = render_ascii()
     assert len(rows) >= 16
     text = ["".join(ch for ch, _ in line) for line in rows]
@@ -147,13 +147,13 @@ def test_render_ascii_real_icon():
 
 def test_render_ascii_class_symbols():
     """类别→符号映射：绿 #、蓝 &、红 $、白 #。"""
-    from show_icon import render_ascii, _CLASSES
+    from pm_workbench.ui.show_icon import render_ascii, _CLASSES
     assert [c[1] for c in _CLASSES] == ["#", "&", "$", "#"]
 
 
 def test_gen_ps1_ascii_and_data():
     """ps1 纯 ASCII、含标记、段编码 k 合法（0~4）。"""
-    from show_icon import _gen_ps1, render_ascii
+    from pm_workbench.ui.show_icon import _gen_ps1, render_ascii
     rows = render_ascii()
     text = _gen_ps1(rows, "mtime=1.0 size=2")
     assert all(ord(c) < 128 for c in text)
@@ -163,7 +163,7 @@ def test_gen_ps1_ascii_and_data():
     for line in rows:
         for k, n in (seg.split(",") for seg in
                      " ".join(f"{c_ + 1},{n_}" for c_, n_ in
-                              __import__("show_icon")._rle(line)).split()):
+                              __import__("pm_workbench.ui.show_icon", fromlist=["s"])._rle(line)).split()):
             assert 0 <= int(k) <= 4 and int(n) >= 1
 
 
@@ -171,7 +171,7 @@ def test_gen_sh_runs_in_bash():
     """sh 脚本端到端：bash 执行输出产品名 + 字符画 + bright SGR。"""
     import shutil
     import tempfile
-    from show_icon import _gen_sh, render_ascii
+    from pm_workbench.ui.show_icon import _gen_sh, render_ascii
     if not shutil.which("bash"):
         return
     rows = render_ascii()
@@ -191,13 +191,13 @@ def test_gen_sh_runs_in_bash():
 
 def test_backend_kind():
     """后端判别：POSIX → sh；Windows → ps1。"""
-    from show_icon import _backend_kind
+    from pm_workbench.ui.show_icon import _backend_kind
     assert _backend_kind() == ("ps1" if os.name == "nt" else "sh")
 
 
 def test_rle_merges_and_counts():
     """RLE：同类相邻合并、计数正确。"""
-    from show_icon import _rle, _CLS_TRANSPARENT as T
+    from pm_workbench.ui.show_icon import _rle, _CLS_TRANSPARENT as T
     line = [("#", 0), ("#", 0), (" ", T), (" ", T), ("$", 2), ("#", 3)]
     assert _rle(line) == [(0, 2), (T, 2), (2, 1), (3, 1)]
 
@@ -212,7 +212,7 @@ def test_workbench_ui_all_subcommands_expose_icon_flags():
             "fav add", "fav remove"]
     for c in cmds:
         r = subprocess.run(
-            [sys.executable, "-m", "workbench_ui"] + c.split() + ["--help"],
+            [sys.executable, "-m", mod_path("workbench_ui")] + c.split() + ["--help"],
             cwd=PROJECT_ROOT, capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=60)
         assert r.returncode == 0, f"{c}: {r.stderr}"
         assert "--show-icon" in r.stdout, c
@@ -256,11 +256,11 @@ def test_cached_script_skips_png_decode():
     """缓存命中时连 PNG 都不解码：render_ascii 打桩抛错，脚本渲染
     仍须成功（v3.7.2 卡顿修复的行为锁；脚本存在即执行，不校验
     内容，重新采样是手动动作）。"""
-    from show_icon import _backend_kind, _write_script, render_ascii, \
+    from pm_workbench.ui.show_icon import _backend_kind, _write_script, render_ascii, \
         _try_script_render
     kind = _backend_kind()
     _write_script(kind, render_ascii())      # 确保脚本与标记就位
-    import show_icon as s
+    import pm_workbench.ui.show_icon as s
     orig = s.render_ascii
     s.render_ascii = lambda *a, **k: (_ for _ in ()).throw(
         RuntimeError("PNG decoded on cached run!"))
@@ -273,7 +273,7 @@ def test_cached_script_skips_png_decode():
 def test_regen_scripts_writes_both(tmp_path, monkeypatch):
     """手动重采样入口 regen_scripts：ps1 + sh 两个脚本都写出，
     ps1 内容纯 ASCII（Windows GBK 控制台安全），含溯源标记。"""
-    import show_icon as s
+    import pm_workbench.ui.show_icon as s
     monkeypatch.setattr(s, "_scripts_dir", lambda: str(tmp_path))
     written = [fp for fp in s.regen_scripts() if fp]
     assert len(written) == 2
@@ -289,10 +289,10 @@ def test_show_icon_main_resamples_in_place():
     内容不变），stdout 报出两个脚本路径。"""
     import subprocess
     import sys
-    from config import BASE_DIR
-    r = subprocess.run([sys.executable, "show_icon.py"],
-                       cwd=BASE_DIR, capture_output=True, encoding="utf-8", errors="replace",
-                       timeout=180)
+    from pm_workbench.core.config import BASE_DIR
+    r = subprocess.run([sys.executable, "-m", "pm_workbench.ui.show_icon"],
+                       cwd=BASE_DIR, capture_output=True,
+                       encoding="utf-8", errors="replace", timeout=180)
     assert r.returncode == 0, r.stderr
     assert "show_icon.ps1" in r.stdout
     assert "show_icon.sh" in r.stdout

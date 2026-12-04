@@ -8,9 +8,9 @@ import pathlib
 
 import pytest
 
-import db as db_mod
+import pm_workbench.core.db as db_mod
 from conftest import minimal_config_data
-from quick_config import __main__ as cli
+from pm_workbench.cli.quick_config import __main__ as cli
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GOOD = (ROOT / "fields.json").read_text(encoding="utf-8")
@@ -168,7 +168,7 @@ def test_gui_delegates_to_editor(tmp_path, monkeypatch):
     """gui 只负责"找文件 + 交给界面"，界面本身由 test_quick_config_gui 覆盖。"""
     path = tmp_path / "fields.json"
     path.write_text(GOOD, encoding="utf-8")
-    from quick_config import edit_gui
+    from pm_workbench.cli.quick_config import edit_gui
     called = {}
 
     def fake_run(p):

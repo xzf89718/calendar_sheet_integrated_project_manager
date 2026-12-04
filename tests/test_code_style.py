@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
-"""代码风格守门（v5.6.0）：函数级不写 docstring、源码不写 `# noqa`。
+"""代码风格守门（v5.6.0 起；v6.0.1 把 scripts/ 也纳入）：函数级不写 docstring、
+源码不写 `# noqa`。
 
 AGENTS ①-6 定的规矩：注释只有三层——文件头、class 上方、函数内的坑/决策行内注释。
-函数 docstring 在 v5.0.0 已全量清除，之后新写的函数不许再加回来；
-`scripts/` 与 `tests/` 例外（脚本是人机接口、测试 docstring 是意图说明）。
+函数 docstring 在 v5.0.0 已全量清除；v6.0.1 起 `scripts/` 也按同一标准（脚本照样
+是给人读的，但用法与职责写在文件头，不写进每个函数）。**只有 `tests/` 保留
+docstring**——那是用例意图，pytest 的 -v 会显示它。
 `# noqa` 在 v5.6.0 全量清除：项目没有 flake8 / ruff，写了也没人读。
 """
 import ast
@@ -13,7 +15,7 @@ import tokenize
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKIP_TOP = {".venv", ".git", ".tmp", "__pycache__", "build", "dist",
-            "docs", "tests", "scripts"}
+            "docs", "tests"}
 
 
 def _function_docstrings(path):
@@ -25,7 +27,7 @@ def _function_docstrings(path):
 
 
 def test_no_function_docstrings_in_source():
-    """源码目录（tests/ scripts/ 除外）不允许出现函数 docstring。"""
+    """源码目录（含 scripts/，只有 tests/ 除外）不允许出现函数 docstring。"""
     bad = []
     for path in sorted(PROJECT_ROOT.rglob("*.py")):
         if path.parts[len(PROJECT_ROOT.parts)] in SKIP_TOP:
@@ -36,13 +38,23 @@ def test_no_function_docstrings_in_source():
         "；".join(bad)
 
 
-def test_scripts_and_tests_keep_docstrings():
-    """scripts/ 与 tests/ 例外——脚本是给人读的接口，测试要写清意图。"""
+def test_scripts_have_file_header_and_tests_keep_docstrings():
+    """scripts/ 用文件头 `#` 注释写职责（与源码同标准）；tests/ 保留 docstring。"""
     scripts = list((PROJECT_ROOT / "scripts").rglob("*.py"))
     assert scripts, "scripts 目录应存在脚本"
-    has_doc = [p for p in scripts if ast.get_docstring(ast.parse(
-        p.read_text(encoding="utf-8")))]
-    assert has_doc, "scripts 下的脚本应保留模块 docstring"
+    missing = []
+    for p in scripts:
+        head = p.read_text(encoding="utf-8").split("\n")[:6]
+        if not any(line.startswith("# 职责") for line in head):
+            missing.append(str(p.relative_to(PROJECT_ROOT)))
+    assert missing == [], "脚本开头缺 `# 职责：...` 文件头注释：" + "、".join(missing)
+
+    tests = list((PROJECT_ROOT / "tests").glob("test_*.py"))
+    assert tests, "tests 目录应用例"
+    no_doc = [p.name for p in tests
+              if not ast.get_docstring(ast.parse(p.read_text(encoding="utf-8")))]
+    assert no_doc == [], "测试函数外应保留模块 docstring（用例意图）：" + \
+        "、".join(no_doc)
 
 
 def test_no_lint_suppressions_in_source():
@@ -72,20 +84,22 @@ def test_no_lint_suppressions_in_source():
 def test_agents_framework_lists_all_subpackages():
     """AGENTS ③ 的子包清单必须与真实目录一一对应（加子包要一起改文档）。
 
-    判定"子包"的标准：根目录下同时有 `__init__.py` 与 `__main__.py` 的目录
-    ——这正是 AGENTS ③ 约定的 `<name>/{__init__.py, *_core.py, __main__.py, README.md}`
-    形态。
+    v6.0.0 起整个项目在 `pm_workbench/` 包里，所以扫的是包内：同时有
+    `__init__.py` 与 `__main__.py` 的目录就是"可执行子包"，AGENTS ③ 必须用
+    点路径（`pm_workbench.ui` 这种）逐个列出来。
     """
     agents = (PROJECT_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     section = agents.split("## ③ 项目框架")[1].split("## ④")[0]
-    real = sorted(
-        p.name for p in PROJECT_ROOT.iterdir()
-        if p.is_dir() and (p / "__init__.py").exists()
-        and (p / "__main__.py").exists()
-        and p.name not in SKIP_TOP)
-    assert real, "应该至少有一个子包"
+    pkg = PROJECT_ROOT / "pm_workbench"
+    real = []
+    for path in pkg.rglob("*"):
+        if not path.is_dir() or "__pycache__" in path.parts:
+            continue
+        if (path / "__init__.py").exists() and (path / "__main__.py").exists():
+            real.append(".".join(path.relative_to(PROJECT_ROOT).parts))
+    real = sorted(real)
+    assert real, "应该至少有一个可执行子包"
     missing = [n for n in real if f"`{n}`" not in section]
-    stale = [n for n in ("workbench_ui", "db_merge", "quick_config")
-             if f"`{n}`" in section and n not in real]
     assert missing == [], "AGENTS ③ 的子包清单漏了：" + "、".join(missing)
-    assert stale == [], "AGENTS ③ 列了不存在的子包：" + "、".join(stale)
+    # 反向：还写着"根目录平铺核心模块"就说明文档没跟上 v6.0.0 的包结构
+    assert "根目录平铺核心模块" not in section,         "AGENTS ③ 还写着平铺目录，v6.0.0 起代码在 pm_workbench/ 包里"

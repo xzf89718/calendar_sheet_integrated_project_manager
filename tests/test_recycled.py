@@ -16,9 +16,9 @@ import pytest
 tk = pytest.importorskip("tkinter",
                          reason="tkinter 不可用，跳过 GUI 用例")
 
-import db_recycled
-from db import Database
-from conftest import sub_env, PROJECT_ROOT
+import pm_workbench.tools.db_recycled as db_recycled
+from pm_workbench.core.db import Database
+from conftest import mod_path, sub_env, PROJECT_ROOT
 
 
 @pytest.fixture()
@@ -172,7 +172,7 @@ def test_recycle_restore_cycle_idempotent(seeded_rec):
 
 def _run_cli(db_path, *argv):
     return subprocess.run(
-        [sys.executable, "-m", "db_recycled",
+        [sys.executable, "-m", mod_path("db_recycled"),
          str(db_path), *argv],
         capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=60,
         cwd=str(PROJECT_ROOT))
@@ -219,8 +219,7 @@ pytestmark = pytest.mark.skipif(
 def test_reader_delete_confirm_mentions_recycle_bin(seeded_rec, monkeypatch):
     """回归：回收站开启时，reader 的删除确认文案必须提示"回收站"，
     且 reader 模块级能拿到 CFG（曾因局部导入导致 NameError）。"""
-    import reader
-
+    import pm_workbench.ui.reader as reader
     assert hasattr(reader, "CFG")          # 模块级 CFG 必须存在
     root = tk.Tk()
     try:
@@ -241,8 +240,7 @@ def test_reader_delete_confirm_mentions_recycle_bin(seeded_rec, monkeypatch):
 
 def test_reader_delete_confirm_physical_when_disabled(seeded, monkeypatch):
     """回收站关闭时，确认文案必须是物理删除提示。"""
-    import reader
-
+    import pm_workbench.ui.reader as reader
     root = tk.Tk()
     try:
         captured = {}

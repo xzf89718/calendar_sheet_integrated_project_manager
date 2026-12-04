@@ -16,9 +16,9 @@
 - **唯一的迁移入口**是工具：
 
 ```bash
-python -m db_migrate status  <库>                      # 只读：现在第几版、要升几步
-python -m db_migrate upgrade <库> --dry-run            # 只读：会跑哪几步
-python -m db_migrate upgrade <库> [--yes] [--keep N]   # 真正迁移（先备份，失败回滚）
+python -m pm_workbench.core.db_migrate status  <库>                      # 只读：现在第几版、要升几步
+python -m pm_workbench.core.db_migrate upgrade <库> --dry-run            # 只读：会跑哪几步
+python -m pm_workbench.core.db_migrate upgrade <库> [--yes] [--keep N]   # 真正迁移（先备份，失败回滚）
 ```
 
 > 期望：`status` / `--dry-run` 前后库文件 sha256 不变；`upgrade` 成功后在库旁边
@@ -80,7 +80,7 @@ uv run python -m pytest tests/test_db_migrate.py -q
 > 期望：末行 `NN passed`；其中包含"版本号与步数一致""每步有说明""文档表格与代码
 > 双向对账""从 golden 库升级后数据完整"四类断言。
 
-6. **真开库验证**（发布前人工）：拿一份旧库副本，`uv run python -m workbench_ui list`
+6. **真开库验证**（发布前人工）：拿一份旧库副本，`uv run python -m pm_workbench.ui list`
    确认能读出数据、`<库>.backup_YYYYMMDD_HHMMSS.db` 已生成。
 
 ## 验收

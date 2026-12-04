@@ -21,7 +21,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture()
 def app(seeded, tmp_path):
-    from workbench_ui import app as _gui
+    from pm_workbench.ui import app as _gui
     a = _gui.WorkbenchWindow(db_path=str(tmp_path / "test.db"))
     a.geometry("1100x640")            # 交接文档实测尺寸，900x520 布局退化
     # update() 才处理窗口映射（Windows 必需；X11 自动 map 的隐式
@@ -35,8 +35,8 @@ def app(seeded, tmp_path):
 @pytest.fixture()
 def app_fav(cfg_fav, tmp_path):
     """收藏夹开启的主窗口 + 两个项目。"""
-    from workbench_ui import app as _gui
-    from db import Database
+    from pm_workbench.ui import app as _gui
+    from pm_workbench.core.db import Database
     db = Database(str(tmp_path / "fav.db"))
     db.create_project(manufacturer="甲", status="进行中")
     db.create_project(manufacturer="乙", status="进行中")
@@ -98,7 +98,7 @@ def test_fav_empty_collection_does_not_enter(app_fav, monkeypatch):
     calls = []
     # 无 WM 环境下 messagebox 会永久阻塞，必须打桩（只记录不弹窗）
     monkeypatch.setattr(
-        __import__("workbench_ui.app", fromlist=["app"]).messagebox,
+        __import__("pm_workbench.ui.app", fromlist=["app"]).messagebox,
         "showinfo", lambda *ar, **kw: calls.append(ar))
     cid = a.db.create_collection("空夹")
     a._enter_favorites(cid, "空夹")
@@ -109,7 +109,7 @@ def test_fav_empty_collection_does_not_enter(app_fav, monkeypatch):
 
 def test_fav_dialog_has_open_button(app_fav):
     """打开按钮 = 双击夹名的等价路径：存在、可点、回调进入筛选。"""
-    from workbench_ui.app import FavoritesDialog
+    from pm_workbench.ui.app import FavoritesDialog
     a = app_fav
     entered = []
     dlg = FavoritesDialog(a, a.db,
@@ -169,7 +169,7 @@ def test_fav_exit_keeps_weekly_grey(app_fav):
 # ---------- reader：历史横幅钉在内容区最上方 ----------
 
 def test_reader_banner_pinned_to_top(app):
-    from reader import ProjectReader
+    from pm_workbench.ui.reader import ProjectReader
     pid = app.db.create_project(manufacturer="甲", status="进行中")
     app.db.add_snapshot(pid, manufacturer="甲", status="进行中",
                         note="第二次")
@@ -194,7 +194,7 @@ def test_reader_banner_pinned_to_top(app):
 def _export_with_dir(app, monkeypatch, tmp_path):
     """v3.9.1：GUI 导出 = 选输出文件夹（askdirectory），格式只按
     ui.io.export_format 配置来，不回写。"""
-    from workbench_ui import app as _gui
+    from pm_workbench.ui import app as _gui
     monkeypatch.setattr(_gui.filedialog, "askdirectory",
                         lambda **kw: str(tmp_path))
     monkeypatch.setattr(_gui.messagebox, "showinfo", lambda *a, **k: None)
@@ -207,7 +207,7 @@ def _export_with_dir(app, monkeypatch, tmp_path):
 
 def test_gui_export_csv_per_config(app, tmp_path, monkeypatch):
     """ui.io.export_format=csv → GUI 导出 csv（utf-8-sig），自动命名。"""
-    from workbench_ui import app as _gui
+    from pm_workbench.ui import app as _gui
     _gui.CFG.io_ui["export_format"] = "csv"
     try:
         _export_with_dir(app, monkeypatch, tmp_path)
@@ -231,8 +231,8 @@ def test_gui_export_default_excel(app, tmp_path, monkeypatch):
 def test_gui_export_no_writeback(app, tmp_path, monkeypatch):
     """v3.9.1（用户定）：GUI 导出不回写 fields.json——配置内存态不变，
     且 config 模块里不存在 save_ui_io（回写机制已整体移除）。"""
-    import config
-    from workbench_ui import app as _gui
+    import pm_workbench.core.config as config
+    from pm_workbench.ui import app as _gui
     before = _gui.CFG.io_ui.copy()
     _export_with_dir(app, monkeypatch, tmp_path)
     assert _gui.CFG.io_ui == before
@@ -241,7 +241,7 @@ def test_gui_export_no_writeback(app, tmp_path, monkeypatch):
 
 def test_gui_export_rejects_file_path(app, tmp_path, monkeypatch):
     """GUI 导出目录传带扩展名的路径 → 拒绝并弹错误框。"""
-    from workbench_ui import app as _gui
+    from pm_workbench.ui import app as _gui
     bad = str(tmp_path / "out.xlsx")
     monkeypatch.setattr(_gui.filedialog, "askdirectory",
                         lambda **kw: bad)
@@ -297,8 +297,8 @@ def test_calendar_limit_aggregate_stays_one(app):
 
 def test_calendar_view_shows_all_five(tmp_path):
     """纯日历视图：每日最多渲染 5 条（max_per_day_view 缺省 = 5）。"""
-    from workbench_ui import app as _gui
-    from db import Database
+    from pm_workbench.ui import app as _gui
+    from pm_workbench.core.db import Database
     db = Database(str(tmp_path / "cal5.db"))
     _seed_same_day(db, 5)
     db.close()
@@ -316,8 +316,8 @@ def test_calendar_view_shows_all_five(tmp_path):
 
 def test_calendar_view_caps_at_five(tmp_path):
     """纯日历视图：同日 7 条只渲染 5 条 + 还有2条（封顶生效）。"""
-    from workbench_ui import app as _gui
-    from db import Database
+    from pm_workbench.ui import app as _gui
+    from pm_workbench.core.db import Database
     db = Database(str(tmp_path / "cap.db"))
     _seed_same_day(db, 7)
     db.close()
@@ -336,8 +336,8 @@ def test_calendar_view_caps_at_five(tmp_path):
 def test_calendar_view_limit_configurable(tmp_path, monkeypatch):
     """fields.json 配 max_per_day_view=3：纯日历只渲染 3 条（可配置验证）。"""
     import json
-    import config as config_mod
-    from workbench_ui import app as _gui
+    import pm_workbench.core.config as config_mod
+    from pm_workbench.ui import app as _gui
     from conftest import minimal_config_data, _patch_cfg
     p = tmp_path / "fields.json"
     data = minimal_config_data()
@@ -345,7 +345,7 @@ def test_calendar_view_limit_configurable(tmp_path, monkeypatch):
                                              "max_per_day_view": 3}
     p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     _patch_cfg(monkeypatch, config_mod.Config(path=str(p)))
-    from db import Database
+    from pm_workbench.core.db import Database
     db = Database(str(tmp_path / "cfg.db"))
     _seed_same_day(db, 5)
     db.close()

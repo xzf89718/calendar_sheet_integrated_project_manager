@@ -12,12 +12,12 @@
 **改完先自检，不用启动软件**（报错带行号与改法）：
 
 ```bash
-python -m quick_config check                     # 校验程序目录下的 fields.json
-python -m quick_config check --path 我改的.json    # 校验手上这一份
-python -m quick_config check --db sales_pm.db    # 顺带看库里的列对不对得上
-python -m quick_config explain city              # 某个字段/键是干什么的
-python -m quick_config gui                       # 图形界面（只改值）
-python -m quick_config init                      # 生成一份新的配置模板
+python -m pm_workbench.cli.quick_config check                     # 校验程序目录下的 fields.json
+python -m pm_workbench.cli.quick_config check --path 我改的.json    # 校验手上这一份
+python -m pm_workbench.cli.quick_config check --db sales_pm.db    # 顺带看库里的列对不对得上
+python -m pm_workbench.cli.quick_config explain city              # 某个字段/键是干什么的
+python -m pm_workbench.cli.quick_config gui                       # 图形界面（只改值）
+python -m pm_workbench.cli.quick_config init                      # 生成一份新的配置模板
 ```
 
 > 期望：通过时末行「配置校验通过：fields.json 无错误」、退出码 0；
@@ -337,12 +337,12 @@ python -m quick_config init                      # 生成一份新的配置模�
   命令行与 GUI 双入口：
 
 ```bash
-uv run python -m db_recycled xxx.db            # 列出回收站
-uv run python -m db_recycled xxx.db --restore 12    # 恢复（id 空闲则原位放回）
-uv run python -m db_recycled xxx.db --restore all   # 全部恢复
-uv run python -m db_recycled xxx.db --purge 12      # 永久删除单个
-uv run python -m db_recycled xxx.db --empty         # 清空回收站
-uv run python -m db_recycled gui xxx.db      # 图形界面（恢复/红色永久删除）
+uv run python -m pm_workbench.tools.db_recycled xxx.db            # 列出回收站
+uv run python -m pm_workbench.tools.db_recycled xxx.db --restore 12    # 恢复（id 空闲则原位放回）
+uv run python -m pm_workbench.tools.db_recycled xxx.db --restore all   # 全部恢复
+uv run python -m pm_workbench.tools.db_recycled xxx.db --purge 12      # 永久删除单个
+uv run python -m pm_workbench.tools.db_recycled xxx.db --empty         # 清空回收站
+uv run python -m pm_workbench.tools.db_recycled gui xxx.db      # 图形界面（恢复/红色永久删除）
 ```
 
 - 恢复时原 id 已被新项目占用才分配新 id（收藏夹索引跟着指向新 id）；

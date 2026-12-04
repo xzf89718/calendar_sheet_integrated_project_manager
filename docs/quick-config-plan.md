@@ -67,12 +67,12 @@ Expecting property name enclosed in double quotes: line 2 column 12 (char 13)
 
 ## 4. 落成什么样
 
-### 4.1 客户侧看到的三条命令（`python -m quick_config ...`，exe 里做成 shim）
+### 4.1 客户侧看到的三条命令（`python -m pm_workbench.cli.quick_config ...`，exe 里做成 shim）
 
 ```bash
-python -m quick_config check                 # 校验锚定目录的 fields.json
-python -m quick_config check --path 我的配置.json   # 校验手上这一份
-python -m quick_config explain city          # 某个键/字段是干什么的、能填什么
+python -m pm_workbench.cli.quick_config check                 # 校验锚定目录的 fields.json
+python -m pm_workbench.cli.quick_config check --path 我的配置.json   # 校验手上这一份
+python -m pm_workbench.cli.quick_config explain city          # 某个键/字段是干什么的、能填什么
 ```
 
 `check` 通过时退出码 0，失败 1；错误**一律中文 + 行号 + 片段 + 怎么改**：

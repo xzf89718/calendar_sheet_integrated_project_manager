@@ -9,11 +9,11 @@
 """
 import sqlite3
 
-import db as db_mod
-import db_append.append_core as append_core
-import db_copy.copy_core as copy_core
-import db_migrate
-import db_recycled.recycled_core as recycled_core
+import pm_workbench.core.db as db_mod
+import pm_workbench.tools.db_append.append_core as append_core
+import pm_workbench.tools.db_copy.copy_core as copy_core
+import pm_workbench.core.db_migrate as db_migrate
+import pm_workbench.tools.db_recycled.recycled_core as recycled_core
 
 
 def _chain(database, project_id):
@@ -158,7 +158,7 @@ def test_merge_remaps_dangling_parent(cfg, tmp_path):
     这条守的是"链不许指空"：悬空父指针会让时间线/回溯读到不存在的快照，
     所以搬过去的那条只能接在 target 现有历史后面。
     """
-    import db_merge.merge_core as merge_core
+    import pm_workbench.tools.db_merge.merge_core as merge_core
 
     t = db_mod.Database(str(tmp_path / "A.db"))
     s = db_mod.Database(str(tmp_path / "B.db"))

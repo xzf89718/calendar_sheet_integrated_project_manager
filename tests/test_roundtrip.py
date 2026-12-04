@@ -8,9 +8,9 @@ from datetime import datetime
 
 from openpyxl import load_workbook
 
-from db import normalize_date
-from exporter import export_excel, export_with_template
-from importer import _cell_to_field, import_file
+from pm_workbench.core.db import normalize_date
+from pm_workbench.core.exporter import export_excel, export_with_template
+from pm_workbench.core.importer import _cell_to_field, import_file
 
 
 def _row_dicts(rows, fields):
@@ -25,7 +25,7 @@ def test_export_import_roundtrip(seeded, dbs, tmp_path, cfg):
     assert n == 5
 
     db2_path = tmp_path / "roundtrip.db"
-    import db as db_mod
+    import pm_workbench.core.db as db_mod
     db2 = db_mod.Database(str(db2_path))
     try:
         created, skipped, unmapped, bad_rows = import_file(db2, str(path))
@@ -46,7 +46,7 @@ def test_roundtrip_dates_survive(seeded, tmp_path):
     path = tmp_path / "d.xlsx"
     export_excel(rows, str(path))
     db2_path = tmp_path / "rt2.db"
-    import db as db_mod
+    import pm_workbench.core.db as db_mod
     db2 = db_mod.Database(str(db2_path))
     try:
         import_file(db2, str(path))
@@ -140,7 +140,7 @@ def test_normalize_date_is_importer_dependency():
 
 def test_fill_zero_is_value_not_blank(cfg):
     """0 / 0.0 是合法数据，不能被默认值或空值顶掉。"""
-    import exporter
+    import pm_workbench.core.exporter as exporter
     assert exporter._fill(0, "qty") == 0
     assert exporter._fill(0.0, "amount") == 0.0
     assert exporter._fill("0", "note") == "0"
@@ -148,7 +148,7 @@ def test_fill_zero_is_value_not_blank(cfg):
 
 def test_fill_blank_uses_default_but_zero_default_survives(cfg, monkeypatch):
     """空串/None 才补默认值；默认值本身是 0 时必须落 0（老实现 `or None` 会吞掉）。"""
-    import exporter
+    import pm_workbench.core.exporter as exporter
     assert exporter._fill("", "note") is None            # 无默认值 -> 空
     assert exporter._fill(None, "start_date") == "2026-01-01"
     monkeypatch.setitem(exporter.CFG.field_defaults, "qty", 0)
@@ -158,7 +158,7 @@ def test_fill_blank_uses_default_but_zero_default_survives(cfg, monkeypatch):
 
 def test_export_keeps_zero_cells(seeded, cfg, tmp_path):
     """端到端：amount=0 / qty=0 落进 xlsx 的必须是 0，不是空也不是默认值。"""
-    import db as db_mod
+    import pm_workbench.core.db as db_mod
     path = tmp_path / "zero.db"
     d = db_mod.Database(str(path))
     try:
@@ -180,7 +180,7 @@ def test_export_keeps_zero_cells(seeded, cfg, tmp_path):
 
 def test_weekly_cell_keeps_zero(cfg):
     """周报两表的格子同样：0 不许变成空。"""
-    import exporter
+    import pm_workbench.core.exporter as exporter
     snap = {"snapshot_at": "2026-01-05 10:00:00", "ptitle": "甲-乙",
             "amount": 0, "note": ""}
     assert exporter._weekly_cell(snap, "amount") == 0

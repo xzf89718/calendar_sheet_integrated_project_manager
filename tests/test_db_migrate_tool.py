@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""迁移工具（v5.20.0）：主程序只提示、`python -m db_migrate` 才是唯一迁移入口。
+"""迁移工具（v5.20.0）：主程序只提示、`python -m pm_workbench.core.db_migrate` 才是唯一迁移入口。
 
 钉住三件事：
 ① `Database(path)` **默认不迁移**，旧库抛 NeedMigration 且文件一个字节不动；
@@ -11,9 +11,9 @@ import sqlite3
 
 import pytest
 
-import db as db_mod
-import db_migrate
-from db_migrate import __main__ as cli
+import pm_workbench.core.db as db_mod
+import pm_workbench.core.db_migrate as db_migrate
+from pm_workbench.core.db_migrate import __main__ as cli
 
 ROOT_FIXTURES = db_mod.os.path.join("tests", "fixtures")
 

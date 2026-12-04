@@ -97,7 +97,7 @@ def test_check_config_broken_exit_1(tmp_path):
 # ---------- --check-config 内核：任意路径（db_config 复用入口） ----------
 
 def test_check_config_core_bad_json(tmp_path, capsys):
-    import main
+    import pm_workbench.entry as main
     p = tmp_path / "fields.json"
     p.write_text("{ not json", encoding="utf-8")
     assert main._run_check_config(path=str(p)) == 1
@@ -106,7 +106,7 @@ def test_check_config_core_bad_json(tmp_path, capsys):
 
 
 def test_check_config_core_semantic_errors(tmp_path, capsys):
-    import main
+    import pm_workbench.entry as main
     from conftest import minimal_config_data
     p = tmp_path / "fields.json"
     p.write_text(json.dumps(
@@ -118,7 +118,7 @@ def test_check_config_core_semantic_errors(tmp_path, capsys):
 
 
 def test_check_config_core_ok(tmp_path, capsys):
-    import main
+    import pm_workbench.entry as main
     from conftest import minimal_config_data
     p = tmp_path / "fields.json"
     p.write_text(json.dumps(minimal_config_data(),
@@ -128,7 +128,7 @@ def test_check_config_core_ok(tmp_path, capsys):
 
 
 def test_check_config_missing_file(tmp_path, capsys):
-    import main
+    import pm_workbench.entry as main
     assert main._run_check_config(path=str(tmp_path / "nope.json")) == 1
     assert "读不到文件" in capsys.readouterr().out
 
@@ -141,7 +141,7 @@ def test_view_invalid_choice_exit_2():
 
 
 def test_resolve_view_priority():
-    import main
+    import pm_workbench.entry as main
     assert main._resolve_view("calendar") == "calendar"
     assert main._resolve_view(None) == main.CFG.default_view
     assert main._resolve_view("table") == "table"

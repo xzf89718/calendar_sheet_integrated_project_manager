@@ -2,7 +2,7 @@
 """数据库版本迁移（v5.3.0）：端到端升级、数据完整性、失败回滚。
 
 这里的用例**真的打开库、跑软件读数据**：造一个整数主键的旧库，放进源码树副本，
-然后用 `python -m workbench_ui list` / `db_analysis` 去读，验证迁移后业务数据一条不丢。
+然后用 `python -m pm_workbench.ui list` / `db_analysis` 去读，验证迁移后业务数据一条不丢。
 """
 import json
 import sqlite3
@@ -11,14 +11,14 @@ import sys
 
 import pytest
 
-import db as db_mod
-import db_migrate
-from conftest import sub_env, PROJECT_ROOT
+import pm_workbench.core.db as db_mod
+from pm_workbench.core import db_migrate
+from conftest import mod_path, sub_env, PROJECT_ROOT
 from test_workbench_ui import copy_pkg
 
 
 def _run(mod, *argv, cwd):
-    return subprocess.run([sys.executable, "-m", mod, *argv],
+    return subprocess.run([sys.executable, "-m", mod_path(mod), *argv],
                           capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=120,
                           cwd=str(cwd))
 
@@ -318,7 +318,7 @@ def test_delete_writes_tombstone(cfg, tmp_path):
 
 def test_purge_keeps_tombstone(db_rec):
     """彻底删除后墓碑仍在——否则对端下次一合就把项目复活。"""
-    import db_recycled.recycled_core as core
+    import pm_workbench.tools.db_recycled.recycled_core as core
     d = db_rec
     if True:
         pid = d.create_project(customer="甲")
@@ -330,7 +330,7 @@ def test_purge_keeps_tombstone(db_rec):
 
 def test_restore_clears_tombstone(db_rec):
     """恢复 = 撤销删除，墓碑要清掉（否则合并时还会被当成删除）。"""
-    import db_recycled.recycled_core as core
+    import pm_workbench.tools.db_recycled.recycled_core as core
     d = db_rec
     if True:
         pid = d.create_project(customer="甲")

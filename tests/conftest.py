@@ -16,15 +16,31 @@ from pathlib import Path
 import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# 短名 -> 包内模块路径（v6.0.0 起：工具在 pm_workbench.tools，配置在 core，界面在 ui）。
+# 测试里跑子进程一律走 mod_path("db_copy")，别再写平铺路径。
+MODULE_PATH = {
+    "main": "pm_workbench",
+    "workbench_ui": "pm_workbench.ui",
+    "quick_config": "pm_workbench.cli.quick_config",
+    "db_migrate": "pm_workbench.core.db_migrate",
+}
+for _name in ("db_analysis", "db_append", "db_assign", "db_copy", "db_merge",
+              "db_recycled", "db_split", "weekreport_clean"):
+    MODULE_PATH[_name] = "pm_workbench.tools." + _name
+
+
+def mod_path(name: str) -> str:
+    """短名换成 -m 用的模块路径；不认识的（已经写全的）原样返回。"""
+    return MODULE_PATH.get(name, name)
+
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-import config
-import db
-import exporter
-import importer
-
-
+import pm_workbench.core.config as config
+import pm_workbench.core.db as db
+import pm_workbench.core.exporter as exporter
+import pm_workbench.core.importer as importer
 def minimal_config_data(**over):
     """一份能通过 validate_config_data 的最小配置。
 
@@ -87,7 +103,7 @@ def _patch_cfg(monkeypatch, cfg_obj):
     # reader 也在模块级绑定了 CFG / SNAPSHOT_FIELDS / LABELS
     # （from db/config import 在 import 时冻结，不补会拿到真实配置的量）
     try:
-        import reader
+        import pm_workbench.ui.reader as reader
         monkeypatch.setattr(reader, "CFG", cfg_obj)
         monkeypatch.setattr(reader, "SNAPSHOT_FIELDS", cfg_obj.names)
         monkeypatch.setattr(reader, "LABELS", cfg_obj.labels)
@@ -110,18 +126,18 @@ def _patch_cfg(monkeypatch, cfg_obj):
     monkeypatch.setattr(importer, "ALIASES", cfg_obj.header_map)
     # main / workbench_ui.app 同样在 import 时绑死了 CFG（from config import CFG）
     try:
-        import main
+        import pm_workbench.entry as main
         monkeypatch.setattr(main, "CFG", cfg_obj)
     except ImportError:
         pass
     try:
-        from workbench_ui import app as _gui_mod
+        from pm_workbench.ui import app as _gui_mod
         monkeypatch.setattr(_gui_mod, "CFG", cfg_obj)
     except ImportError:
         pass
     # db_merge.merge_core 也在模块级绑定了 CFG（列校对用它算期望类型）
     try:
-        from db_merge import merge_core as _merge_core
+        from pm_workbench.tools.db_merge import merge_core as _merge_core
         monkeypatch.setattr(_merge_core, "CFG", cfg_obj)
     except ImportError:
         pass
