@@ -86,7 +86,11 @@ def test_enable_utf8_is_noop_when_not_needed(monkeypatch):
 
 def test_every_cli_entry_calls_it():
     """每个命令行入口都要在 main() 里先调它，否则个别命令还是会乱码。"""
-    entries = [ROOT / "main.py"] + sorted(ROOT.glob("*/__main__.py"))
+    # 入口可能有多层（v5.24.0 起工具进了 pm_workbench/ 包）；兼容壳不算入口，
+    # 它们本身就是转发到实现，实现里已经调过。
+    entries = [ROOT / "main.py"] + sorted(ROOT.glob("*/__main__.py"))         + sorted(ROOT.glob("*/*/__main__.py"))         + sorted(ROOT.glob("*/*/*/__main__.py"))
+    entries = [p for p in entries
+               if "兼容壳" not in p.read_text(encoding="utf-8")]
     assert len(entries) >= 10, f"入口数量不对：{len(entries)}"
     missing = [str(p.relative_to(ROOT)) for p in entries
                if "console_io.enable_utf8()" not in p.read_text(encoding="utf-8")]

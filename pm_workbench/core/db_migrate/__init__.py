@@ -1,0 +1,392 @@
+# -*- coding: utf-8 -*-
+# 职责：数据库版本迁移引擎 + 唯一的迁移入口。按 PRAGMA user_version 执行阶梯
+#   迁移，迁移前备份，失败回滚。
+#
+#   **v5.20.0 起分工变了**：主程序与各子模块开库时**只检查、不迁移**——发现旧库
+#   就抛 NeedMigration，由入口提示"去哪儿迁移"；真正改结构的只有本包的命令行
+#   `python -m db_migrate upgrade <库>`（`status` 只读预估）。
+#
+# 对外入口：ensure_ready()（Database.__init__ 调它）、migrate()、mark_current()、
+#   plan()、describe_pending()、hint()、MigrationError、NeedMigration、
+#   CURRENT_VERSION。
+# 依赖：仅标准库（sqlite3 / os / shutil / sys / datetime）。
+# 约束：只在"真的要迁移"时备份；任何一步失败都抛 MigrationError，调用方不许
+#   带病启动；不可回退的情况（库版本比程序新）直接拒绝；**别人传进来的库绝不
+#   偷偷升级**（allow_migrate=False 是默认）。
+
+import os
+import shutil
+import sqlite3
+import sys
+from datetime import datetime
+
+CURRENT_VERSION = 4
+
+
+class MigrationError(RuntimeError):
+    """迁移失败或库结构不合要求（调用方应拒绝启动）。"""
+
+
+# 库还是旧结构、但调用方没被允许迁移时抛这个：入口据此提示"去哪儿迁移"。
+# 单独一个类是因为它**不是故障**——数据完好，只是需要人（或迁移工具）明确动手。
+class NeedMigration(MigrationError):
+    def __init__(self, db_path: str, from_version: int, to_version: int,
+                 steps: list) -> None:
+        self.db_path = db_path
+        self.from_version = from_version
+        self.to_version = to_version
+        self.steps = steps
+        super().__init__(
+            f"这个库还是旧结构（v{from_version} → v{to_version}，"
+            f"需要升 {to_version - from_version} 步）")
+
+
+def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (name,)).fetchone()
+    return row is not None
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    return [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+
+
+def _id_type(conn: sqlite3.Connection, table: str) -> str:
+    for row in conn.execute(f"PRAGMA table_info({table})"):
+        if row[1] == "id":
+            return str(row[2]).upper()
+    return ""
+
+
+def _is_legacy(conn: sqlite3.Connection) -> bool:
+    if not _table_exists(conn, "projects"):
+        return False
+    return _id_type(conn, "projects").startswith("INT")
+
+
+def mark_current(conn: sqlite3.Connection) -> None:
+    if conn.execute("PRAGMA user_version").fetchone()[0] != CURRENT_VERSION:
+        conn.execute(f"PRAGMA user_version={CURRENT_VERSION}")
+        conn.commit()
+
+
+def _backup(conn: sqlite3.Connection, db_path: str) -> str:
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.DatabaseError:
+        pass                       # 非 WAL 模式：checkpoint 无意义
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    target = f"{db_path}.backup_{stamp}.db"
+    if os.path.getsize(db_path) == 0:
+        raise MigrationError(f"库文件为空，拒绝迁移：{db_path}")
+    shutil.copy2(db_path, target)
+    if not os.path.exists(target) or \
+            os.path.getsize(target) != os.path.getsize(db_path):
+        raise MigrationError(f"备份失败（大小不一致）：{target}")
+    return target
+
+
+def _copy_table(conn: sqlite3.Connection, old: str, new: str,
+                ctx: dict) -> list[str]:
+    new_cols = _columns(conn, new)
+    old_cols = _columns(conn, old)
+    common = [c for c in new_cols if c in old_cols]
+    sql = (f"INSERT INTO {new}({','.join(common)}) "
+           f"VALUES ({','.join('?' * len(common))})")
+    for row in conn.execute(f"SELECT {','.join(common)} FROM {old}"):
+        conn.execute(sql, [row[c] for c in common])
+    return common
+
+
+# ---------- 迁移步骤：每个函数只做一件事 ----------
+
+def _step_001_uuid(conn: sqlite3.Connection, ctx: dict) -> None:
+    new_id = ctx["new_id"]
+    fingerprint = ctx["fingerprint"]
+    fields_all = ctx["snapshot_fields"]
+
+    for table in ("projects", "snapshots", "recycled_projects",
+                  "recycled_snapshots", "recycled_collection_items",
+                  "collections", "collection_items"):
+        if _table_exists(conn, table):
+            conn.execute(f"ALTER TABLE {table} RENAME TO {table}__old")
+
+    conn.executescript(ctx["schema"])
+    # 旧库有回收站数据时，主 schema 里没有那三张表——必须当时就建出来，
+    # 否则下面回填 recycled_projects 会 no such table（v5.7.0 修：整数主键 +
+    # 回收站非空的库原来根本升不上来）
+    if any(_table_exists(conn, f"{t}__old") for t in
+           ("recycled_projects", "recycled_snapshots",
+            "recycled_collection_items")):
+        conn.executescript(ctx["recycled_schema"])
+    # 同理：收藏夹两张表也不在主 schema 里（由 _ensure_fav_tables 按配置建），
+    # 旧库有收藏夹数据时要先建表才能回填
+    if any(_table_exists(conn, f"{t}__old") for t in
+           ("collections", "collection_items")):
+        conn.executescript(ctx["fav_schema"])
+
+    pid_map = {}
+    if _table_exists(conn, "projects__old"):
+        for row in conn.execute("SELECT * FROM projects__old"):
+            nid = new_id()
+            pid_map[str(row["id"])] = nid
+            conn.execute(
+                "INSERT INTO projects(id, title, status, current_id, "
+                "created_at) VALUES (?, ?, ?, NULL, ?)",
+                (nid, row["title"], row["status"], row["created_at"]))
+
+    sid_map = {}
+    if _table_exists(conn, "snapshots__old"):
+        cols = ["id", "project_id", "snapshot_at", "changed_by",
+                "change_summary"] + fields_all
+        sql = (f"INSERT INTO snapshots({','.join(cols)}) "
+               f"VALUES ({','.join('?' * len(cols))})")
+        for row in conn.execute("SELECT * FROM snapshots__old"):
+            npid = pid_map[str(row["project_id"])]
+            keys = row.keys()
+            fields = {f: (row[f] if f in keys else None)
+                      for f in fields_all}
+            sid = fingerprint(npid, row["snapshot_at"], fields)
+            sid_map[(str(row["project_id"]), str(row["id"]))] = sid
+            conn.execute(sql, [sid, npid, row["snapshot_at"],
+                               row["changed_by"], row["change_summary"]]
+                         + [fields[f] for f in fields_all])
+
+    for row in conn.execute("SELECT * FROM projects__old"):
+        if row["current_id"] is None:
+            continue
+        npid = pid_map[str(row["id"])]
+        nsid = sid_map.get((str(row["id"]), str(row["current_id"])))
+        conn.execute("UPDATE projects SET current_id=? WHERE id=?",
+                     (nsid, npid))
+
+    rp_map = {}
+    if _table_exists(conn, "recycled_projects__old"):
+        for row in conn.execute("SELECT * FROM recycled_projects__old"):
+            nid = new_id()
+            rp_map[str(row["id"])] = nid
+            conn.execute(
+                "INSERT INTO recycled_projects(id, title, status, current_id,"
+                " created_at, recycled_at) VALUES (?, ?, ?, NULL, ?, ?)",
+                (nid, row["title"], row["status"], row["created_at"],
+                 row["recycled_at"]))
+    if _table_exists(conn, "recycled_snapshots__old"):
+        cols = ["id", "project_id", "snapshot_at", "changed_by",
+                "change_summary"] + fields_all
+        sql = (f"INSERT INTO recycled_snapshots({','.join(cols)}) "
+               f"VALUES ({','.join('?' * len(cols))})")
+        for row in conn.execute("SELECT * FROM recycled_snapshots__old"):
+            npid = rp_map.get(str(row["project_id"]))
+            if npid is None:
+                continue
+            keys = row.keys()
+            fields = {f: (row[f] if f in keys else None)
+                      for f in fields_all}
+            sid = fingerprint(npid, row["snapshot_at"], fields)
+            sid_map[(str(row["project_id"]), str(row["id"]))] = sid
+            conn.execute(sql, [sid, npid, row["snapshot_at"],
+                               row["changed_by"], row["change_summary"]]
+                         + [fields[f] for f in fields_all])
+    if _table_exists(conn, "recycled_projects__old"):
+        for row in conn.execute("SELECT * FROM recycled_projects__old"):
+            if row["current_id"] is None:
+                continue
+            npid = rp_map.get(str(row["id"]))
+            nsid = sid_map.get((str(row["id"]), str(row["current_id"])))
+            conn.execute(
+                "UPDATE recycled_projects SET current_id=? WHERE id=?",
+                (nsid, npid))
+
+    if _table_exists(conn, "collections__old"):
+        for row in conn.execute("SELECT * FROM collections__old"):
+            conn.execute(
+                "INSERT INTO collections(id, name, created_at) "
+                "VALUES (?, ?, ?)",
+                (row["id"], row["name"], row["created_at"]))
+    if _table_exists(conn, "collection_items__old"):
+        for row in conn.execute("SELECT * FROM collection_items__old"):
+            npid = pid_map.get(str(row["project_id"]))
+            if npid is None:
+                continue
+            conn.execute(
+                "INSERT OR IGNORE INTO collection_items"
+                "(collection_id, project_id, position) VALUES (?, ?, ?)",
+                (row["collection_id"], npid, row["position"]))
+    if _table_exists(conn, "recycled_collection_items__old"):
+        for row in conn.execute("SELECT * FROM recycled_collection_items__old"):
+            npid = rp_map.get(str(row["project_id"]))
+            if npid is None:
+                continue
+            conn.execute(
+                "INSERT INTO recycled_collection_items"
+                "(collection_id, project_id, position) VALUES (?, ?, ?)",
+                (row["collection_id"], npid, row["position"]))
+
+    for table in ("projects__old", "snapshots__old", "recycled_projects__old",
+                  "recycled_snapshots__old", "recycled_collection_items__old",
+                  "collections__old", "collection_items__old"):
+        if _table_exists(conn, table):
+            conn.execute(f"DROP TABLE {table}")
+
+
+def _step_002_deletions(conn: sqlite3.Connection, ctx: dict) -> None:
+    conn.executescript(ctx["deletions_sql"])   # 只建墓碑表，不动其它表
+    if _table_exists(conn, "recycled_projects"):
+        for row in conn.execute(
+                "SELECT id, recycled_at FROM recycled_projects"):
+            conn.execute(
+                "INSERT OR REPLACE INTO deletions(project_id, deleted_at, "
+                "deleted_by, reason) VALUES (?, ?, NULL, '迁移自回收站')",
+                (str(row["id"]), row["recycled_at"]))
+
+
+# 加 parent_id 列并按时间序把每个项目的快照串成一条链。父为 NULL 表示"这是
+# 根"（项目第一条），与 git 的根提交同构——这里不写 ROOT 之类哨兵。
+#
+# 历史库里没有真实的"谁生成谁"信息，只能按 (snapshot_at, rowid) 重建：
+# snapshot_at 是微秒级 ISO 文本，字典序即时间序；旧库是秒级精度、同一秒
+# 多条时靠 rowid 保持插入顺序。串错的可能只存在于"事后补录了更早时间的
+# 快照"，这类库在界面上本来也是按时间排的。
+def _step_003_parent(conn: sqlite3.Connection, ctx: dict) -> None:
+    idx = ("CREATE INDEX IF NOT EXISTS idx_snap_parent "
+           "ON snapshots(project_id, parent_id)")
+    for table in ("snapshots", "recycled_snapshots"):
+        if not _table_exists(conn, table):
+            continue
+        if "parent_id" not in _columns(conn, table):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN parent_id TEXT")
+        pids = [r[0] for r in conn.execute(
+            f"SELECT DISTINCT project_id FROM {table}")]
+        for pid in pids:
+            prev = None
+            rows = conn.execute(
+                f"SELECT rowid AS rid, id FROM {table} WHERE project_id=? "
+                f"ORDER BY snapshot_at, rowid", (pid,)).fetchall()
+            for row in rows:
+                conn.execute(
+                    f"UPDATE {table} SET parent_id=? WHERE rowid=?",
+                    (prev, row["rid"]))
+                prev = row["id"]
+    conn.execute(idx)
+
+
+# 建 snapshot_parents（快照的全部父指针）并把现有 parent_id 抄成 seq=0。
+# seq=1.. 是合并快照的额外父——v5.8.0 只是把地基铺好，暂时不会有人写第二父。
+def _step_004_parents(conn: sqlite3.Connection, ctx: dict) -> None:
+    conn.executescript(ctx["parents_sql"])
+    conn.execute(
+        "INSERT OR REPLACE INTO snapshot_parents(snapshot_id, parent_id, seq) "
+        "SELECT id, parent_id, 0 FROM snapshots WHERE parent_id IS NOT NULL")
+
+
+MIGRATIONS = [
+    (1, "整数主键 -> uuid（项目随机、快照内容寻址）", _step_001_uuid),
+    (2, "新增删除墓碑表 deletions，并回填回收站里的历史删除",
+     _step_002_deletions),
+    (3, "新增 parent_id 父快照指针，按时间序回填历史链", _step_003_parent),
+    (4, "新增 snapshot_parents 全量父指针表（seq=0 回填自 parent_id）",
+     _step_004_parents),
+]
+
+
+def _pending(conn: sqlite3.Connection, version: int) -> list[tuple]:
+    return [(v, desc, fn) for v, desc, fn in MIGRATIONS if version < v]
+
+
+# 这个库"现在算第几版"：直接读 user_version；丢版本号的库按结构特征回推。
+# 加迁移步骤时要**同时**在这里补一条结构特征——否则 .dump 出来的库会被当成
+# 旧版（或误盖成最新），v5.7.0 踩过这个坑。
+def detect_version(conn: sqlite3.Connection) -> int:
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version:
+        return version
+    if not _table_exists(conn, "projects"):
+        return 0                       # 空库
+    if _is_legacy(conn):
+        return 0                       # 整数主键：v1 之前
+    if not _table_exists(conn, "deletions"):
+        return 1                       # uuid 主键但还没有墓碑表
+    cols = _columns(conn, "snapshots")
+    if "parent_id" not in cols:
+        return 2                       # 有 deletions、没父指针
+    if not _table_exists(conn, "snapshot_parents"):
+        return 3                       # 有父指针列、没有全量父指针表
+    return CURRENT_VERSION             # 结构已是当前（dump 丢了版本号）
+
+
+# 只读：这个库要跑哪几步（不写库、不备份）
+def plan(conn: sqlite3.Connection) -> tuple:
+    version = detect_version(conn)
+    if version > CURRENT_VERSION:
+        raise MigrationError(
+            f"这个库的结构版本是 {version}，比当前程序支持的 "
+            f"{CURRENT_VERSION} 更新；请升级程序再打开。")
+    if not _table_exists(conn, "projects"):
+        return version, []
+    return version, _pending(conn, version)
+
+
+def describe_pending(conn: sqlite3.Connection) -> list:
+    version, todo = plan(conn)
+    return [f"v{v}：{desc}" for v, desc, _fn in todo]
+
+
+# Database.__init__ 调它：允许迁移就迁移，不允许就抛 NeedMigration 让人去跑工具
+def ensure_ready(conn: sqlite3.Connection, db_path: str, ctx: dict,
+                 allow_migrate: bool = False) -> list:
+    version, todo = plan(conn)
+    if not todo:
+        mark_current(conn)             # 已是当前结构（或空库）：幂等盖章
+        return []
+    if not allow_migrate:
+        raise NeedMigration(db_path, version, CURRENT_VERSION, todo)
+    return migrate(conn, db_path, ctx)
+
+
+# 真正动手：备份 -> 关外键 -> 事务里逐步升级（每步盖章）-> 提交；失败回滚。
+# 只应该由 ensure_ready(allow_migrate=True) 或迁移工具调用。
+def migrate(conn: sqlite3.Connection, db_path: str,
+            ctx: dict) -> list[int]:
+    version, todo = plan(conn)
+    if not _table_exists(conn, "projects"):
+        return []                      # 空库：由 db.py 建表后 mark_current
+    if not todo:
+        mark_current(conn)             # 已是当前结构：幂等盖章
+        return []
+
+    backup = _backup(conn, db_path)
+    done = []
+    conn.execute("PRAGMA foreign_keys=OFF")     # 建/删表期间不校验外键
+    try:
+        conn.execute("BEGIN")
+        for target, desc, step in todo:
+            try:
+                step(conn, ctx)
+            except Exception as e:
+                raise MigrationError(
+                    f"迁移到版本 {target}（{desc}）失败：{e}\n"
+                    f"已回滚，备份在：{backup}") from e
+            conn.execute(f"PRAGMA user_version={target}")
+            done.append(target)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON")
+    print(f"[db_migrate] 已从版本 {version} 迁移到 {done[-1]}，"
+          f"备份：{backup}", file=sys.stderr)
+    return done
+
+
+# 给所有入口共用的一句人话提示：告诉他们"数据没动、去哪儿迁移"
+def hint(exc: NeedMigration) -> str:
+    steps = "\n".join(f"  · v{v}：{desc}" for v, desc, _fn in exc.steps)
+    tool = f'python -m db_migrate upgrade "{exc.db_path}"'
+    return (f"这个库还是旧结构（v{exc.from_version} → v{exc.to_version}），"
+            f"数据没有动。\n"
+            f"要升级的步骤：\n{steps}\n"
+            f"请用迁移工具升级（会先备份）：\n  {tool}\n"
+            f"只想先看看会改什么：\n  {tool} --dry-run\n"
+            f"（打包版可双击 db_migrate.exe；升级过程中的每一步都会先备份。）")

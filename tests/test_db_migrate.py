@@ -12,7 +12,7 @@ import sys
 import pytest
 
 import db as db_mod
-import db_migrate
+from pm_workbench.core import db_migrate
 from conftest import sub_env, PROJECT_ROOT
 from test_workbench_ui import copy_pkg
 
