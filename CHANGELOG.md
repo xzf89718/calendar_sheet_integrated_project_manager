@@ -2,6 +2,23 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.22.0**（2026-12-05，重构 S1：主界面 GUI 从 `main.py` 分出去）
+  - `main.py` 从 1678 行砍到 143 行：只剩**入口 + 参数解析**（`--view` /
+    `--check-config` / `--show-icon`）、`--check-config` 的自检内核、图标闪屏；
+    文件头注释明写"**不要在这里实现界面**"
+  - 主窗口 `MainApp` → `WorkbenchWindow`，连同 7 个弹窗（搜索 / 周报 / 模板 /
+    区间筛选 / 列筛选 / 收藏夹 / 当天明细）整体搬进 `workbench_ui/app.py`
+    （1554 行），新增 `run()` 作为"起窗口 + mainloop"的唯一实现
+  - 老命令**行为不变**：`python main.py` 与 `python -m workbench_ui gui` 都仍然
+    可用，两条路最后都落到 `workbench_ui.app.run()`；`workbench_ui` 的 gui 入口
+    只做转调，不在这里实现界面
+  - 为什么这么拆：为后续把平铺模块收进 `pm_workbench` 包做准备——入口与界面
+    分开后，包内 `core / ui / cli / tools` 的分层才有落点
+  - 测试同步：`test_gui_layout` / `test_view_modes` / `smoke` 改从
+    `workbench_ui.app` 取 `WorkbenchWindow` / `FavoritesDialog`；`conftest` 的
+    配置打桩同时打 `main` 与 `workbench_ui.app` 两个模块的 `CFG`
+  - mypy 全绿；pytest 全绿
+
 - **v5.21.0**（2026-12-04，配置子模块改名 `quick_config`，`edit` 命令改叫 `gui`）
   - 用户定：`config_human` 不好记，改叫 **`quick_config`**；图形编辑器的子命令
     `edit` 统一叫 **`gui`**（与 `db_merge` 等子包一致）

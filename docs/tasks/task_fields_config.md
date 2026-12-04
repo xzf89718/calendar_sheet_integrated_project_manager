@@ -28,8 +28,9 @@
    测试的最小配置必须包含它。
 4. 所有 `_` 开头的键都是注释，`Config.__init__` 加载时剔除，程序内接触不到。
 5. 配置**只在启动时读一次**：改配置的流程是"关软件 → 改 JSON → 重启"。
-   损坏时 import 即抛 `ValueError`，`main.py` / `workbench_ui` 捕获后打印
-   错误清单退出（不建库、不弹窗、无 traceback）。
+   损坏时 import 即抛 `ValueError`，`main.py`（`--check-config`）与
+   `workbench_ui.app`（GUI 主窗口）捕获后打印错误清单退出（不建库、不弹窗、
+   无 traceback）。
 6. **冻结绑定陷阱**：`from config import CFG` 是 import 时绑定；`db.py` 还用
    `CFG.names` 冻结了 `SNAPSHOT_FIELDS` 与 `_SCHEMA`，`importer` / `exporter`
    同样冻结了 `DATE/INT/FLOAT/ALIASES`、`COLS/HEADS`。新代码在函数内取
