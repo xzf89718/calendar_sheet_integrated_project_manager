@@ -109,7 +109,24 @@ fields.json  icon/  scripts/  tests/  docs/  setup.*  build_exe.ps1
 | **S4** | `ui/`、`cli/`、`tools/` 搬完；`package = true` + `[project.scripts]`；`setup.*` / `build_exe.ps1` / 测试的 `copy_pkg` 同步；干掉 shim；`main.py` 变成 3 行薄壳 | 全量测试绿；`pip install -e .` 后 `import pmwb` 成功；8 个 exe 能构建（手工验一次） |
 | **S5** | 收尾：`AGENTS.md` ③/④、`docs/`、README 的目录说明与命令、`docs/roadmap.md` 进度更新 | 文档无旧路径；守门测试全绿 |
 
-## 5. 需要你拍板的事
+### 4.1 进度
+
+- **S1 已完成**（v5.22.0）：`WorkbenchWindow` + 7 个弹窗全部搬进
+  `workbench_ui/app.py`，`main.py` 143 行。与上表的差异有两处：① 弹窗没另开
+  `dialogs.py`，全放 `app.py`（要改布局时一处能看全，也少一层 import）；
+  ② `workbench_ui/__main__.py` 的 `gui` 子命令仍转调 `main.main()`（用户定的
+  "只跳转、不在这里实现"），所以并不存在 `workbench_ui → main → workbench_ui.app`
+  的反向依赖问题——`main.main()` 内部才延迟 import `app`。
+
+## 5. 需要你拍板的事（已定）
+
+- 包名：**`pm_workbench`**
+- 根目录 `python main.py`：**保留**（薄壳，老快捷方式与文档继续用）
+- `db_merge` 的 v1 覆盖式：**删**（S2）
+- GUI 公共组件：**不抽**（Tkinter 复用率低，各写一份可接受）
+- `workbench_ui` 名字：进包后改名 **`ui`**（`pm_workbench.ui`）
+- `copy_pkg`：**不动**（整树复制继续用，S4 时再单独复核）
+
 
 1. **包名**：`pmwb/`（短，但意义不明）/ **`pm_workbench/`**（与项目名一致，我倾向这个）/
    `calendarsheet/`？
