@@ -116,6 +116,9 @@ python -m pm_workbench.cli.quick_config init                      # 生成一份
 `RESERVED_FIELD_NAMES` / `SQL_KEYWORDS`（有守门测试与 `db.BASE_SNAPSHOT_COLUMNS`
 对账，两边不会漂移）。
 
+**`label`（中文显示名）重复不拦**（用户 2026-12-05 定）：它不会弄坏数据，只是
+界面上两列同名，改不改由配置的人自己判断。
+
 ### 10.4 状态语义：`status_closed` + 状态字段
 
 ```json
