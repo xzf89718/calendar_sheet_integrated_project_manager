@@ -16,6 +16,7 @@ if _ROOT not in sys.path:
 
 from db import Database
 from config import CFG
+import db_migrate
 import gui_fonts
 import db_split.split_core as core
 
@@ -92,6 +93,10 @@ class SplitApp(tk.Tk):
             return
         try:
             self.db = Database(p)
+        except db_migrate.NeedMigration as e:
+            messagebox.showerror("这个库需要先升级", db_migrate.hint(e),
+                                 parent=self)
+            return
         except Exception as e:
             messagebox.showerror("打开失败", str(e), parent=self)
             return

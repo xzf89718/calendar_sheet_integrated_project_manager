@@ -539,7 +539,7 @@ def test_legacy_db_is_migrated(tmp_path, cfg):
     _make_legacy_db(path)
 
     from db import Database as _Db
-    d = _Db(str(path))
+    d = _Db(str(path), migrate=True)
     try:
         rows = d.conn.execute("SELECT * FROM projects").fetchall()
         assert len(rows) == 1
@@ -563,10 +563,10 @@ def test_legacy_migration_is_idempotent(tmp_path, cfg):
     from db import Database as _Db
     path = tmp_path / "legacy.db"
     _make_legacy_db(path)
-    d = _Db(str(path))
+    d = _Db(str(path), migrate=True)
     d.close()
     first = len(list(tmp_path.glob("legacy.db.backup_*.db")))
-    d = _Db(str(path))
+    d = _Db(str(path), migrate=True)
     d.close()
     assert len(list(tmp_path.glob("legacy.db.backup_*.db"))) == first
 

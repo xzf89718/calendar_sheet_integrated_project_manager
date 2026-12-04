@@ -139,6 +139,10 @@ class MergeApp(tk.Tk):
             finally:
                 t_db.close()
                 s_db.close()
+        except db_migrate.NeedMigration as e:
+            messagebox.showerror("这个库需要先升级", db_migrate.hint(e),
+                                 parent=self)
+            return
         except (core.MergeError, db_migrate.MigrationError) as e:
             messagebox.showerror("生成计划失败", str(e), parent=self)
             return
@@ -289,6 +293,10 @@ class MergeApp(tk.Tk):
             t_db = self._open(self.plan["target"]["path"])
             s_db = self._open(self.plan["source"]["path"])
             result = core.apply_plan_3way(self.plan, t_db, s_db)
+        except db_migrate.NeedMigration as e:
+            messagebox.showerror("这个库需要先升级", db_migrate.hint(e),
+                                 parent=self)
+            return
         except (core.MergeError, db_migrate.MigrationError) as e:
             messagebox.showerror("合并失败", str(e), parent=self)
             return

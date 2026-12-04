@@ -16,6 +16,7 @@ from typing import Any
 from tkinter import filedialog, messagebox
 
 from db import Database
+import db_migrate
 import gui_fonts
 import db_append.append_core as core
 
@@ -117,6 +118,10 @@ class AppendApp(tk.Tk):
                     return None
                 dbs.append(d)
             return t, dbs
+        except db_migrate.NeedMigration as e:
+            messagebox.showerror("这个库需要先升级", db_migrate.hint(e),
+                                 parent=self)
+            return None
         except Exception as e:
             messagebox.showerror("打开失败", str(e), parent=self)
             return None

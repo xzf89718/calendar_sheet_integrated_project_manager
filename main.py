@@ -16,6 +16,7 @@ from datetime import date
 from functools import partial
 from typing import TYPE_CHECKING, Any
 import console_io
+import db_migrate
 
 if TYPE_CHECKING:
     from config import Config
@@ -67,6 +68,11 @@ class MainApp(tk.Tk):
                 self.db = Database(self.db_path)
                 self.db.conn.execute(
                     "SELECT 1 FROM projects LIMIT 1").fetchone()
+            except db_migrate.NeedMigration as e:
+                # v5.20.0：主程序只提示、不迁移——库文件一个字节都不动
+                messagebox.showerror("这个库需要先升级", db_migrate.hint(e))
+                self.destroy()
+                raise SystemExit(1)
             except Exception as e:
                 messagebox.showerror(
                     "数据库错误",

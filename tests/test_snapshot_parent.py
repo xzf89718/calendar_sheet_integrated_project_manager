@@ -198,7 +198,7 @@ def test_merge_remaps_dangling_parent(cfg, tmp_path):
 def test_migration_v3_backfills_chain(tmp_path):
     """没有 parent_id 的库（v5.6.0 及以前）升上来后，链按时间序补好。"""
     path = tmp_path / "old.db"
-    d = db_mod.Database(str(path))
+    d = db_mod.Database(str(path), migrate=True)
     pid = d.create_project(customer="甲")
     d.add_snapshot(pid, note="二")
     d.add_snapshot(pid, note="三")
@@ -213,7 +213,7 @@ def test_migration_v3_backfills_chain(tmp_path):
         conn.execute("PRAGMA user_version=2")
     conn.close()
 
-    d = db_mod.Database(str(path))
+    d = db_mod.Database(str(path), migrate=True)
     try:
         assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
             db_migrate.CURRENT_VERSION
@@ -305,7 +305,7 @@ def test_copy_and_append_record_parents(cfg, tmp_path):
 def test_migration_v4_backfills_parents_table(tmp_path):
     """v5.7.0 的库（有 parent_id、没有 snapshot_parents）升上来后表要补齐。"""
     path = tmp_path / "old.db"
-    d = db_mod.Database(str(path))
+    d = db_mod.Database(str(path), migrate=True)
     pid = d.create_project(customer="甲")
     d.add_snapshot(pid, note="二")
     ids = [s["id"] for s in d.get_snapshots(pid)]
@@ -317,7 +317,7 @@ def test_migration_v4_backfills_parents_table(tmp_path):
         conn.execute("PRAGMA user_version=3")
     conn.close()
 
-    d = db_mod.Database(str(path))
+    d = db_mod.Database(str(path), migrate=True)
     try:
         assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
             db_migrate.CURRENT_VERSION

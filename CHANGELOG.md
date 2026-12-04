@@ -2,6 +2,30 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.20.0**（2026-12-04，数据库迁移改成"只提示、专门的工具才迁移"）
+  - 用户定：**静默升级风险太大**。原来 `db.Database.__init__` 每次开库都就地
+    跑迁移——客户升级程序后一双击，库就被悄悄升级了。现在两件事拆开：
+    - 主程序与所有子模块（15 个入口）开库**只检查版本**：旧库抛
+      `db_migrate.NeedMigration`，入口打印一句人话（"还是旧结构 v3 → v4、
+      **数据没有动**、去哪跑工具"，见 `db_migrate.hint()`）后退出码 1；GUI 弹
+      同一个提示。**库文件一个字节都不动**，也不再留备份
+    - 真正改结构的**唯一入口**是新工具：`python -m db_migrate status <库>`
+      （只读）/ `upgrade <库> [--dry-run] [--yes] [--keep N]`（先备份、失败回滚）
+  - `db_migrate.py` 从单文件改成子包 `db_migrate/`（`import db_migrate` 不变），
+    新增 `detect_version()` 按结构特征回推版本——`db_v1` 那种"uuid 但没墓碑表"
+    的库现在能被准确认成 v1（原来会被当成 v2、跳过建墓碑那一步）
+  - `Database(path, *, migrate=False)`：默认不迁移；`migrate=True` 只给迁移工具
+    与迁移专项测试用，业务代码里出现它就说明有人在偷偷升级别人的库
+  - `setup.sh` / `setup.ps1` 加 `db_migrate` 单字命令；`build_exe.ps1` 加
+    `db_migrate.exe`（控制台，共八个 exe）
+  - AGENTS ③ 补一条硬规矩：结构升级只有一条路；子包清单加 `db_migrate`
+    （守门测试对账）
+  - 新增 `tests/test_db_migrate_tool.py` 15 个用例（四类 golden 库的版本识别、
+    默认不迁移且 sha 不变、`hint()` 文案、`plan()` 只读、比程序新的库被拒、
+    CLI status/upgrade/dry-run/幂等/缺文件）；端到端改成"先提示 → 跑工具 →
+    软件读得到"的新流程
+  - mypy 全绿（61 个文件）
+
 - **v5.19.0**（2026-12-03，人性化配置：图形编辑器（方案 B）+ 配置模板）
   - 新增 `python -m config_human edit`：四个页签的图形编辑器——基本信息
     （产品名/库名）、字段（label/choices/max_lines）、日历类别（显示名/颜色/

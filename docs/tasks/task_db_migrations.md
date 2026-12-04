@@ -1,11 +1,32 @@
 # 任务：库结构迁移（版本账本）
 
-> 最后核对：2026-12-03（v5.8.0）
+> 最后核对：2026-12-04（v5.20.0）
 > 验证方式：`uv run python -m pytest tests/test_db_migrate.py -q`（期望全绿）+ 本文表格与
 >   `db_migrate.MIGRATIONS` 的守门测试
 > 用途：动数据库结构、加迁移步骤时必读。改字段配置（加字段）不用走这里，见
 >   [task_fields_config.md](task_fields_config.md)。
 > 相关红线：AGENTS.md ①-7（测试不碰真实库）、⑨ 危险动作
+
+## 谁能迁移（v5.20.0 起的铁律）
+
+- **主程序与所有子模块只检查、不迁移**：`Database(path)` 发现旧库就抛
+  `db_migrate.NeedMigration`，各入口打印 `db_migrate.hint(e)`（"还是旧结构
+  v3→v4、数据没有动、去跑迁移工具"）后退出码 1；GUI 弹同一个提示。
+  **库文件一个字节都不动**，也不留备份。
+- **唯一的迁移入口**是工具：
+
+```bash
+python -m db_migrate status  <库>                      # 只读：现在第几版、要升几步
+python -m db_migrate upgrade <库> --dry-run            # 只读：会跑哪几步
+python -m db_migrate upgrade <库> [--yes] [--keep N]   # 真正迁移（先备份，失败回滚）
+```
+
+> 期望：`status` / `--dry-run` 前后库文件 sha256 不变；`upgrade` 成功后在库旁边
+> 留一份 `<库>.backup_YYYYmmdd_HHMMSS.db`。
+> 打包版有 `db_migrate.exe`；`setup.sh` / `setup.ps1` 会装 `db_migrate` 单字命令。
+
+`Database(path, migrate=True)` 只给迁移工具与迁移专项测试用——业务代码里出现
+它就说明有人在偷偷升级别人的库。
 
 ## 版本账本（单一真相）
 
@@ -45,7 +66,9 @@
      回收站/收藏夹有数据"的库迁移直接报 `no such table`（v5.7.0 修）；
    - 迁移期间外键已由引擎关闭、整段在一个事务里，**不要自己 commit**。
 3. **登记**：`MIGRATIONS` 追加 `(N, "一句话", _step_00N_xxx)`，
-   `CURRENT_VERSION = N`，并更新本文上面的版本账本。
+   `CURRENT_VERSION = N`，并更新本文上面的版本账本。**同时**更新
+   `db_migrate.detect_version()`——它按结构特征回推版本（丢版本号的 `.dump` 库
+   全靠它）；漏改会让 dump 库被当成旧版重复迁移、或误盖成最新。
 4. **留 golden 库**：把升级前的真实结构库存成 `tests/fixtures/db_v<N-1>.db`
    （几 KB），让"从历史版本升到当前"这条路径永久可回归。
 5. **跑门禁**：

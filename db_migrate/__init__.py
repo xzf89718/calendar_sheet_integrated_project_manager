@@ -1,11 +1,18 @@
 # -*- coding: utf-8 -*-
-# 职责：数据库版本迁移引擎——按 PRAGMA user_version 执行阶梯迁移，迁移前备份，
-#   失败回滚并留痕。纯引擎：不认识 GUI，也不 import db（所需能力由调用方注入）。
-# 对外入口：migrate()（Database.__init__ 里调用）、mark_current()、MigrationError、
+# 职责：数据库版本迁移引擎 + 唯一的迁移入口。按 PRAGMA user_version 执行阶梯
+#   迁移，迁移前备份，失败回滚。
+#
+#   **v5.20.0 起分工变了**：主程序与各子模块开库时**只检查、不迁移**——发现旧库
+#   就抛 NeedMigration，由入口提示"去哪儿迁移"；真正改结构的只有本包的命令行
+#   `python -m db_migrate upgrade <库>`（`status` 只读预估）。
+#
+# 对外入口：ensure_ready()（Database.__init__ 调它）、migrate()、mark_current()、
+#   plan()、describe_pending()、hint()、MigrationError、NeedMigration、
 #   CURRENT_VERSION。
 # 依赖：仅标准库（sqlite3 / os / shutil / sys / datetime）。
 # 约束：只在"真的要迁移"时备份；任何一步失败都抛 MigrationError，调用方不许
-#   带病启动；不可回退的情况（库版本比程序新）直接拒绝。
+#   带病启动；不可回退的情况（库版本比程序新）直接拒绝；**别人传进来的库绝不
+#   偷偷升级**（allow_migrate=False 是默认）。
 
 import os
 import shutil
@@ -17,7 +24,21 @@ CURRENT_VERSION = 4
 
 
 class MigrationError(RuntimeError):
-    """迁移失败（库结构没升上来，调用方应拒绝启动）。"""
+    """迁移失败或库结构不合要求（调用方应拒绝启动）。"""
+
+
+# 库还是旧结构、但调用方没被允许迁移时抛这个：入口据此提示"去哪儿迁移"。
+# 单独一个类是因为它**不是故障**——数据完好，只是需要人（或迁移工具）明确动手。
+class NeedMigration(MigrationError):
+    def __init__(self, db_path: str, from_version: int, to_version: int,
+                 steps: list) -> None:
+        self.db_path = db_path
+        self.from_version = from_version
+        self.to_version = to_version
+        self.steps = steps
+        super().__init__(
+            f"这个库还是旧结构（v{from_version} → v{to_version}，"
+            f"需要升 {to_version - from_version} 步）")
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
@@ -270,30 +291,66 @@ MIGRATIONS = [
 
 
 def _pending(conn: sqlite3.Connection, version: int) -> list[tuple]:
-    legacy = _is_legacy(conn)
-    return [(v, desc, fn) for v, desc, fn in MIGRATIONS
-            if (legacy and version < v) or (not legacy and version < v)]
+    return [(v, desc, fn) for v, desc, fn in MIGRATIONS if version < v]
 
 
-def migrate(conn: sqlite3.Connection, db_path: str,
-            ctx: dict) -> list[int]:
+# 这个库"现在算第几版"：直接读 user_version；丢版本号的库按结构特征回推。
+# 加迁移步骤时要**同时**在这里补一条结构特征——否则 .dump 出来的库会被当成
+# 旧版（或误盖成最新），v5.7.0 踩过这个坑。
+def detect_version(conn: sqlite3.Connection) -> int:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version:
+        return version
+    if not _table_exists(conn, "projects"):
+        return 0                       # 空库
+    if _is_legacy(conn):
+        return 0                       # 整数主键：v1 之前
+    if not _table_exists(conn, "deletions"):
+        return 1                       # uuid 主键但还没有墓碑表
+    cols = _columns(conn, "snapshots")
+    if "parent_id" not in cols:
+        return 2                       # 有 deletions、没父指针
+    if not _table_exists(conn, "snapshot_parents"):
+        return 3                       # 有父指针列、没有全量父指针表
+    return CURRENT_VERSION             # 结构已是当前（dump 丢了版本号）
+
+
+# 只读：这个库要跑哪几步（不写库、不备份）
+def plan(conn: sqlite3.Connection) -> tuple:
+    version = detect_version(conn)
     if version > CURRENT_VERSION:
         raise MigrationError(
             f"这个库的结构版本是 {version}，比当前程序支持的 "
             f"{CURRENT_VERSION} 更新；请升级程序再打开。")
     if not _table_exists(conn, "projects"):
+        return version, []
+    return version, _pending(conn, version)
+
+
+def describe_pending(conn: sqlite3.Connection) -> list:
+    version, todo = plan(conn)
+    return [f"v{v}：{desc}" for v, desc, _fn in todo]
+
+
+# Database.__init__ 调它：允许迁移就迁移，不允许就抛 NeedMigration 让人去跑工具
+def ensure_ready(conn: sqlite3.Connection, db_path: str, ctx: dict,
+                 allow_migrate: bool = False) -> list:
+    version, todo = plan(conn)
+    if not todo:
+        mark_current(conn)             # 已是当前结构（或空库）：幂等盖章
+        return []
+    if not allow_migrate:
+        raise NeedMigration(db_path, version, CURRENT_VERSION, todo)
+    return migrate(conn, db_path, ctx)
+
+
+# 真正动手：备份 -> 关外键 -> 事务里逐步升级（每步盖章）-> 提交；失败回滚。
+# 只应该由 ensure_ready(allow_migrate=True) 或迁移工具调用。
+def migrate(conn: sqlite3.Connection, db_path: str,
+            ctx: dict) -> list[int]:
+    version, todo = plan(conn)
+    if not _table_exists(conn, "projects"):
         return []                      # 空库：由 db.py 建表后 mark_current
-    if version == 0 and not _is_legacy(conn):
-        # v5.3.0：.dump 恢复/手工建的"当前结构"库会丢掉 user_version。
-        # 结构特征已是 uuid 主键 -> 直接盖章，不跑迁移（不会误伤数据）
-        # v5.7.0：但"当前结构"要看全——缺 parent_id 的库（v5.7.0 之前
-        # dump 出来的）不能直接盖到最新版，从 v2 起跑增量步骤补列
-        if "parent_id" in _columns(conn, "snapshots") and                 _table_exists(conn, "snapshot_parents"):
-            mark_current(conn)
-            return []
-        version = 3 if "parent_id" in _columns(conn, "snapshots") else 2
-    todo = _pending(conn, version)
     if not todo:
         mark_current(conn)             # 已是当前结构：幂等盖章
         return []
@@ -321,3 +378,15 @@ def migrate(conn: sqlite3.Connection, db_path: str,
     print(f"[db_migrate] 已从版本 {version} 迁移到 {done[-1]}，"
           f"备份：{backup}", file=sys.stderr)
     return done
+
+
+# 给所有入口共用的一句人话提示：告诉他们"数据没动、去哪儿迁移"
+def hint(exc: NeedMigration) -> str:
+    steps = "\n".join(f"  · v{v}：{desc}" for v, desc, _fn in exc.steps)
+    tool = f'python -m db_migrate upgrade "{exc.db_path}"'
+    return (f"这个库还是旧结构（v{exc.from_version} → v{exc.to_version}），"
+            f"数据没有动。\n"
+            f"要升级的步骤：\n{steps}\n"
+            f"请用迁移工具升级（会先备份）：\n  {tool}\n"
+            f"只想先看看会改什么：\n  {tool} --dry-run\n"
+            f"（打包版可双击 db_migrate.exe；升级过程中的每一步都会先备份。）")

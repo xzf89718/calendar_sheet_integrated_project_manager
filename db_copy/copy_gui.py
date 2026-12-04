@@ -20,6 +20,7 @@ from tkinter import ttk, filedialog, messagebox
 
 from db import Database
 from config import CFG
+import db_migrate
 import gui_fonts
 import db_copy.copy_core as core
 
@@ -392,6 +393,10 @@ class CopierApp(tk.Tk):
         try:
             self.db_a = Database(pa)
             self.db_b = Database(pb)
+        except db_migrate.NeedMigration as e:
+            messagebox.showerror("这个库需要先升级", db_migrate.hint(e),
+                                 parent=self)
+            return
         except Exception as e:
             messagebox.showerror("打开失败", str(e), parent=self)
             return

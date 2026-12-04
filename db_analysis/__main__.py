@@ -48,6 +48,7 @@ from .analysis_core import AnalysisError
 from . import algo_pie
 from . import algo_chi2
 import console_io
+import db_migrate
 
 # 算法表：子命令名 → (内核函数, 一句话说明)。GUI 预留数据源。
 ALGOS = {
@@ -451,6 +452,9 @@ def main(argv: list[str] | None = None) -> int:
                 f.write(algo_chi2.render_html(res, conds, scope))
             print(f"文件已写出：{path}")
         return 0
+    except db_migrate.NeedMigration as e:
+        print(db_migrate.hint(e), file=sys.stderr)
+        return 1
     except AnalysisError as e:
         print(f"错误：{e}", file=sys.stderr)
         return 1

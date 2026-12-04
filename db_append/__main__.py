@@ -70,7 +70,10 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except db_migrate.NeedMigration as e:
+        # v5.20.0：本模块只提示、不迁移——告诉用户去哪儿升级，库一个字节不动
+        print(db_migrate.hint(e), file=sys.stderr)
+        sys.exit(1)
     except db_migrate.MigrationError as e:
-        # v5.3.0：库升级失败不许带病运行——打中文原因（含备份路径）后退出码 1
         print(f"数据库升级失败：{e}", file=sys.stderr)
         sys.exit(1)
