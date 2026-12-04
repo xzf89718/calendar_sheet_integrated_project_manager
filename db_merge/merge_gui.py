@@ -168,7 +168,8 @@ class MergeApp(tk.Tk):
         for a in self.plan["actions"]:
             self.tree.insert(
                 "", "end", iid=a["id"],
-                values=(a["id"], a["type"], a["project"]["title"],
+                values=(a["id"], core.ACTION_LABELS.get(a["type"], a["type"]),
+                        a["project"]["title"],
                         core._describe_v2(a), self._state_text(a)),
                 tags=("auto" if a["auto"] else "conflict",))
 

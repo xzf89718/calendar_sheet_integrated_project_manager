@@ -183,3 +183,64 @@ def test_write_and_load_plan_roundtrip(cfg, tmp_path):
     finally:
         a.close()
         b.close()
+
+
+# ---------- v5.20.2：动作编号要能看出类型 ----------
+
+def test_action_ids_carry_type_prefix(cfg, tmp_path):
+    """id 不是 A01/A02 那种纯序号，而是 类型前缀-序号，用户一眼能懂。"""
+    a, b, pid, _pid2 = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120)
+        b.add_snapshot(pid, amount=150)
+        b.create_project(customer="只在 B")
+        plan = _plan(a, b, tmp_path)
+        ids = {x["type"]: x["id"] for x in plan["actions"]}
+        assert ids["import_project"].startswith("IMP-")
+        assert ids["merge_project"].startswith("MRG-")
+        assert ids["field_conflict"].startswith("FLD-")
+        # 同一类型内序号从 01 起、互不重复
+        for kind in ("IMP", "MRG", "FLD"):
+            same = [x["id"] for x in plan["actions"]
+                    if x["id"].startswith(kind + "-")]
+            assert same == sorted(same)
+            assert len(set(same)) == len(same)
+    finally:
+        a.close()
+        b.close()
+
+
+def test_action_labels_are_chinese(cfg, tmp_path):
+    """每个动作类型都有中文名，GUI/终端不显示 fast_forward_source 这种。"""
+    for kind in core.ACTION_PREFIX:
+        assert core.ACTION_LABELS.get(kind), kind
+    a, b, pid, _pid2 = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, note="往前一步")     # 让 source 落后 -> FFS
+        plan = _plan(a, b, tmp_path)
+        md = core.render_review(plan)
+        assert "source 快进" in md
+        assert "fast_forward_source" not in md   # 表格里只给中文
+        assert "动作编号 = 类型前缀" in md       # 顶部有编号说明
+    finally:
+        a.close()
+        b.close()
+
+
+def test_old_style_ids_still_approved(cfg, tmp_path):
+    """老计划文件里的 A01 这类 id 仍然能裁决——只按字符串匹配，不强制重生成。"""
+    a, b, pid, _pid2 = _fork(tmp_path)
+    try:
+        a.add_snapshot(pid, amount=120)
+        b.add_snapshot(pid, amount=150)
+        plan = _plan(a, b, tmp_path)
+        for act in plan["actions"]:                 # 手工改回旧形态
+            act["id"] = "A" + act["id"].split("-")[1]
+        core.approve_plan_3way(plan, all_ok=True)
+        for act in plan["actions"]:
+            if act["type"] == "field_conflict":
+                core.approve_plan_3way(plan, take_target=[act["id"]])
+        assert core.unresolved_actions(plan) == []
+    finally:
+        a.close()
+        b.close()

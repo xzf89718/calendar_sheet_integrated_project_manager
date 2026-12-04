@@ -292,7 +292,7 @@ def render_review(plan: dict) -> str:
     lines += ["", "## 怎么审批", "",
               "```bash",
               f"python -m db_merge approve {plan['target']['path']}.merge_plan_*.json --all",
-              f"python -m db_merge approve <plan.json> --skip A03,A04",
+              f"python -m db_merge approve <plan.json> --skip DEL-01,DEL-02",
               f"python -m db_merge apply <plan.json>",
               "```", "",
               f"（动作指纹：`{plan['actions_fp']}`；两份库的状态指纹已记录，"
@@ -506,6 +506,31 @@ def _sync_recycled_snapshots(db1: "_db.Database", db2: "_db.Database",
 #   冲突  —— 删除冲突、字段冲突、无共同祖先；必须逐条裁决
 # 人审的落点是"md 过一遍 + 一次全局确认 + 冲突逐条"，不是每条都点。
 
+# 动作类型 → 给用户看的中文名（GUI/终端都用它，别让人读 fast_forward_source）
+ACTION_LABELS = {
+    "import_project": "并入新项目",
+    "import_to_source": "补进 source",
+    "fast_forward_source": "source 快进",
+    "fast_forward_target": "target 快进",
+    "merge_project": "生成合并快照",
+    "unrelated_project": "两边历史不相干",
+    "deletion_conflict": "删除冲突",
+    "field_conflict": "字段冲突",
+}
+
+# 动作 id 的前缀：一眼看出是哪类动作，后面跟两位序号。
+# 老计划文件里的 A01 照样能用（裁决只按 id 字符串匹配），不需要迁移。
+ACTION_PREFIX = {
+    "import_project": "IMP",
+    "import_to_source": "SRC",
+    "fast_forward_source": "FFS",
+    "fast_forward_target": "FFT",
+    "merge_project": "MRG",
+    "unrelated_project": "UNR",
+    "deletion_conflict": "DEL",
+    "field_conflict": "FLD",
+}
+
 # 需要人裁决的动作类型
 CONFLICT_TYPES = ("deletion_conflict", "field_conflict", "unrelated_project")
 
@@ -537,11 +562,14 @@ def build_plan_3way(target_db: "_db.Database", source_db: "_db.Database",
     actions: list = []
     seq = 0
 
+    counts: dict = {}
+
     def add(kind: str, pid: str, detail: dict, title: str,
             auto: bool, **extra: object) -> str:
         nonlocal seq
         seq += 1
-        aid = f"A{seq:02d}"
+        counts[kind] = counts.get(kind, 0) + 1
+        aid = f"{ACTION_PREFIX.get(kind, 'ACT')}-{counts[kind]:02d}"
         item: dict = {"id": aid, "type": kind,
                       "project": {"id": pid, "title": title},
                       "detail": detail, "auto": auto}
@@ -728,6 +756,9 @@ def _render_review_v2(plan: dict) -> str:
         "同步成一致。",
         "> **历史不会丢**：source 独有的进展作为合并快照的第二父保留下来。",
         "> **删除一律算冲突**，必须逐条裁决；执行前自动备份两个库。",
+        "> 动作编号 = 类型前缀 + 序号：`DEL` 删除冲突、`FLD` 字段冲突、"
+        "`MRG` 生成合并快照、`FFS`/`FFT` 快进、`IMP`/`SRC` 并入、"
+        "`UNR` 历史不相干。",
         "",
         "## 摘要",
         "",
@@ -738,7 +769,8 @@ def _render_review_v2(plan: dict) -> str:
     if auto:
         lines += ["| 动作 | 类型 | 项目 | 说明 |", "|---|---|---|---|"]
         for a in auto:
-            lines.append(f"| {a['id']} | {a['type']} | "
+            label = ACTION_LABELS.get(a["type"], a["type"])
+            lines.append(f"| {a['id']} | {label} | "
                          f"{a['project']['title']} | {_describe_v2(a)} |")
     else:
         lines.append("（无）")
@@ -755,7 +787,8 @@ def _render_review_v2(plan: dict) -> str:
             for a in other:
                 mark = ("未裁决" if a.get("approve") is None
                         else ("同意" if a["approve"] else "跳过"))
-                lines.append(f"| {a['id']} | {a['type']} | "
+                label = ACTION_LABELS.get(a["type"], a["type"])
+                lines.append(f"| {a['id']} | {label} | "
                              f"{a['project']['title']} | {_describe_v2(a)} "
                              f"| {mark} |")
             lines.append("")
@@ -774,13 +807,13 @@ def _render_review_v2(plan: dict) -> str:
     lines += ["", "## 怎么裁决", "",
               "```bash",
               "# 删除 / 不相干项目：同意或跳过",
-              "python -m db_merge approve <plan.json> --only A01",
-              "python -m db_merge approve <plan.json> --skip A02",
+              "python -m db_merge approve <plan.json> --only DEL-01",
+              "python -m db_merge approve <plan.json> --skip DEL-02",
               "",
               "# 字段冲突：取 target / 取 source / 手工填第三值",
-              "python -m db_merge approve <plan.json> --take-target A05",
-              "python -m db_merge approve <plan.json> --take-source A06",
-              "python -m db_merge approve <plan.json> --set A07=135",
+              "python -m db_merge approve <plan.json> --take-target FLD-01",
+              "python -m db_merge approve <plan.json> --take-source FLD-02",
+              "python -m db_merge approve <plan.json> --set FLD-03=135",
               "```", "",
               f"（动作指纹：`{plan['actions_fp']}`；两个库的状态指纹已记录，"
               "生成计划后库有变动，apply 会拒绝执行。）", ""]

@@ -31,11 +31,11 @@ python -m db_merge plan --target A.db --source B.db
 # ② 看与裁决（可组合使用）
 python -m db_merge review A.db.merge_plan_20261203_173000.json
 python -m db_merge approve A.db.merge_plan_...json --all              # 同意所有删除冲突
-python -m db_merge approve A.db.merge_plan_...json --skip A03,A05      # 跳过
-python -m db_merge approve A.db.merge_plan_...json --only A01,A02      # 同意
-python -m db_merge approve A.db.merge_plan_...json --take-target A05   # 字段冲突取 target
-python -m db_merge approve A.db.merge_plan_...json --take-source A06   # 取 source
-python -m db_merge approve A.db.merge_plan_...json --set A07=135       # 手填第三值
+python -m db_merge approve A.db.merge_plan_...json --skip DEL-01,DEL-02      # 跳过
+python -m db_merge approve A.db.merge_plan_...json --only DEL-01,DEL-02      # 同意
+python -m db_merge approve A.db.merge_plan_...json --take-target FLD-01      # 取 target
+python -m db_merge approve A.db.merge_plan_...json --take-source FLD-02      # 取 source
+python -m db_merge approve A.db.merge_plan_...json --set FLD-03=135          # 手填第三值
 
 # ③ 执行
 python -m db_merge apply A.db.merge_plan_20261203_173000.json
@@ -63,6 +63,23 @@ JSON 给机器，同名 `.md` 给人。要点：
 | `actions_fp` | 动作内容指纹（不含审批状态，所以审批不会让它失效） |
 
 三种裁决方式等价（都写同一份 JSON）：改字段、`approve` 命令、GUI 勾选和下拉。
+
+## 动作编号怎么读
+
+动作 id = **类型前缀 + 该类型内的两位序号**，所以光看 id 就知道它是什么：
+
+| 前缀 | 动作 | 中文名 |
+|---|---|---|
+| `IMP` | `import_project` | 并入新项目 |
+| `SRC` | `import_to_source` | 补进 source |
+| `FFS` | `fast_forward_source` | source 快进 |
+| `FFT` | `fast_forward_target` | target 快进 |
+| `MRG` | `merge_project` | 生成合并快照 |
+| `DEL` | `deletion_conflict` | 删除冲突 |
+| `FLD` | `field_conflict` | 字段冲突 |
+| `UNR` | `unrelated_project` | 两边历史不相干 |
+
+> 旧计划文件里的 `A01`、`A02` 照样能用（裁决只按 id 字符串匹配），不必重新生成。
 
 ## 动作类型
 
