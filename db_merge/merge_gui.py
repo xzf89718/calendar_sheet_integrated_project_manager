@@ -22,7 +22,7 @@ class MergeApp(tk.Tk):
     def __init__(self, default_target: str | None = None) -> None:
         super().__init__()
         gui_fonts.apply(self, "db_merge")
-        self.title("跨库合并（三方合并）v5.12.0")
+        self.title("跨库合并（三方合并）")
         gui_fonts.apply_window(self, "db_merge", 1240, 760)
         self.plan: dict | None = None
         self.plan_path: str | None = None
@@ -64,6 +64,33 @@ class MergeApp(tk.Tk):
         tk.Button(bar, text="同意全部删除冲突",
                   command=self._approve_all_other).pack(side="left")
 
+        # 先把底部两块钉到窗口下方，再让表格区 expand 吃掉剩余空间。
+        # 反过来的话（先 pack 表格 expand=True）红字规则和"执行合并"会被挤出
+        # 可见区——v5.12.0 实测就是这个现象：用户看不到合并按钮。
+        warn = tk.Label(
+            self, justify="left", anchor="w", fg="#b71c1c", bg="#fdecea",
+            padx=8, pady=6, wraplength=1180,
+            text=("合并规则：先按快照的父子关系判断——一边落后就快进；两边都改过就生成"
+                  "合并快照（两个父：target 原 HEAD + source 原 HEAD），"
+                  "随后两个库同步成一致。\n"
+                  "历史不会丢：source 独有的进展作为合并快照的第二父保留下来。"
+                  "删除一律算冲突，必须逐条裁决；"
+                  "执行前自动备份两个库（.backup_日期_时间.db）。"))
+        warn.pack(side="bottom", fill="x", padx=8, pady=(0, 6))
+
+        bottom = tk.Frame(self, padx=8, pady=8)
+        bottom.pack(side="bottom", fill="x")
+        tk.Checkbutton(
+            bottom, variable=self.ack_var,
+            text="我已理解：执行会生成合并快照，并把两个库同步成一致"
+        ).pack(side="left")
+        self.apply_btn = tk.Button(
+            bottom, text="执行合并", bg="#b71c1c", fg="white",
+            command=self._apply)
+        self.apply_btn.pack(side="right")
+        self.status = tk.Label(bottom, text="尚未生成计划", anchor="w")
+        self.status.pack(side="left", padx=12)
+
         mid = tk.Frame(self, padx=8, pady=6)
         mid.pack(fill="both", expand=True)
         cols = ("id", "type", "project", "detail", "state")
@@ -80,28 +107,6 @@ class MergeApp(tk.Tk):
         ysb.pack(side="right", fill="y")
         self.tree.tag_configure("conflict", foreground="#b71c1c")
         self.tree.tag_configure("auto", foreground="#555555")
-
-        warn = tk.Label(
-            self, justify="left", anchor="w", fg="#b71c1c", bg="#fdecea",
-            padx=8, pady=6, wraplength=1180,
-            text=("合并规则：先按快照的父子关系判断——一边落后就快进；两边都改过就生成"
-                  "合并快照（两个父：target 原 HEAD + source 原 HEAD），"
-                  "随后两个库同步成一致。\n"
-                  "历史不会丢：source 独有的进展作为合并快照的第二父保留下来。"
-                  "删除一律算冲突，必须逐条裁决；"
-                  "执行前自动备份两个库（.backup_日期_时间.db）。"))
-        warn.pack(fill="x", padx=8)
-
-        bottom = tk.Frame(self, padx=8, pady=8)
-        bottom.pack(fill="x")
-        tk.Checkbutton(
-            bottom, variable=self.ack_var,
-            text="我已理解：执行会生成合并快照，并把两个库同步成一致"
-        ).pack(side="left")
-        tk.Button(bottom, text="执行合并", bg="#b71c1c",
-                  fg="white", command=self._apply).pack(side="right")
-        self.status = tk.Label(bottom, text="尚未生成计划", anchor="w")
-        self.status.pack(side="left", padx=12)
 
     def _pick_target(self) -> None:
         path = filedialog.askopenfilename(

@@ -241,3 +241,14 @@ def test_template_button_asks_before_overwrite(tmp_path, monkeypatch,
         assert target.read_text(encoding="utf-8") == "原样保留"
     finally:
         app.destroy()
+
+
+def test_save_button_is_visible(app):
+    """保存按钮必须钉在窗口内（反向 pack 顺序会把它挤出可见区）。"""
+    _close(app)
+    app.update()
+    btn = app.save_btn
+    assert btn.cget("text") == "保存"
+    assert btn.winfo_ismapped()
+    assert (btn.winfo_rooty() + btn.winfo_height()
+            <= app.winfo_rooty() + app.winfo_height())

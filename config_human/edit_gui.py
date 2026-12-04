@@ -96,6 +96,16 @@ class EditorApp(tk.Tk):
         tk.Button(bar, text="生成模板…", command=self._make_template).pack(
             side="right", padx=(6, 0))
         tk.Button(bar, text="重新载入", command=self._load).pack(side="right")
+        # 底部条先 pack 到下方，再让 Notebook 填剩余空间——顺序反过来会把
+        # "保存"按钮挤出可见区（跨库合并 GUI 就栽在这，见 test_merge_gui_layout）
+        bottom = tk.Frame(self, padx=8, pady=8)
+        bottom.pack(side="bottom", fill="x")
+        self.status = tk.Label(bottom, text="", anchor="w")
+        self.status.pack(side="left")
+        self.save_btn = tk.Button(bottom, text="保存", bg="#1565c0", fg="white",
+                                  command=self._save)
+        self.save_btn.pack(side="right")
+
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True, padx=8)
         self.tab_top = tk.Frame(self.nb, padx=10, pady=10)
@@ -106,13 +116,6 @@ class EditorApp(tk.Tk):
         self.nb.add(self.tab_fields, text="字段")
         self.nb.add(self.tab_cal, text="日历类别")
         self.nb.add(self.tab_switch, text="开关与界面")
-
-        bottom = tk.Frame(self, padx=8, pady=8)
-        bottom.pack(fill="x")
-        self.status = tk.Label(bottom, text="", anchor="w")
-        self.status.pack(side="left")
-        tk.Button(bottom, text="保存", bg="#1565c0", fg="white",
-                  command=self._save).pack(side="right")
 
     # ---------- 读配置并铺控件 ----------
     def _load(self) -> None:
