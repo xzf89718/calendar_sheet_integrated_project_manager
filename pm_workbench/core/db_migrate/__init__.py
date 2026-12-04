@@ -41,6 +41,18 @@ class NeedMigration(MigrationError):
             f"需要升 {to_version - from_version} 步）")
 
 
+# 版本没问题、但库里缺少当前 fields.json 要求的字段列：需要人明确补一次。
+# 继承 NeedMigration 是**故意的**——所有入口都只 catch 那一个类型，
+# 这样不用去改十几个入口；hint() 按类型给不同的指引。
+class NeedSetup(NeedMigration):
+    def __init__(self, db_path: str, missing_columns: list,
+                 extra_columns: "list | None" = None) -> None:
+        super().__init__(db_path, CURRENT_VERSION, CURRENT_VERSION, [])
+        self.missing_columns = missing_columns
+        self.extra_columns = extra_columns or []
+        self.args = (f"这个库缺少 {len(missing_columns)} 个字段列",)
+
+
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
     row = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
@@ -63,6 +75,43 @@ def _is_legacy(conn: sqlite3.Connection) -> bool:
     if not _table_exists(conn, "projects"):
         return False
     return _id_type(conn, "projects").startswith("INT")
+
+
+# 库里缺哪些业务列：[(表名, 列名, SQL 类型)]。ctx 里要有 snapshot_fields /
+# sql_types / base_columns（db.Database 传进来）
+def missing_columns(conn: sqlite3.Connection, ctx: dict) -> list:
+    if not _table_exists(conn, "snapshots"):
+        return []
+    sql_types = ctx.get("sql_types", {})
+    out = []
+    for table in ("snapshots", "recycled_snapshots"):
+        if not _table_exists(conn, table):
+            continue                    # 没开回收站的库没有这张表，不算缺
+        have = set(_columns(conn, table))
+        for field, ftype in ctx["fields_with_types"]:
+            if field not in have:
+                out.append((table, field, sql_types.get(ftype, "TEXT")))
+    return out
+
+
+# 库里多出来的业务列（配置里已经没有）：字段改名/删字段的痕迹。
+# 只报告，不自动迁移——旧数据还在那一列里，得让人自己决定怎么处理。
+def extra_columns(conn: sqlite3.Connection, ctx: dict) -> list:
+    if not _table_exists(conn, "snapshots"):
+        return []
+    known = set(ctx.get("base_columns", []))
+    known |= {name for name, _t in ctx["fields_with_types"]}
+    return sorted(set(_columns(conn, "snapshots")) - known)
+
+
+def add_columns(conn: sqlite3.Connection, gaps: list) -> list:
+    added = []
+    with conn:
+        for table, field, sqltype in gaps:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {field} {sqltype}")
+            if table == "snapshots":
+                added.append(field)
+    return added
 
 
 def mark_current(conn: sqlite3.Connection) -> None:
@@ -337,17 +386,30 @@ def ensure_ready(conn: sqlite3.Connection, db_path: str, ctx: dict,
                  allow_migrate: bool = False,
                  readonly: bool = False) -> list:
     version, todo = plan(conn)
-    if not todo:
-        if not readonly:               # 只读连接不能写 user_version
-            mark_current(conn)         # 已是当前结构（或空库）：幂等盖章
+    if todo:
+        if not allow_migrate:
+            raise NeedMigration(db_path, version, CURRENT_VERSION, todo)
+        migrate(conn, db_path, ctx)
+    elif not readonly:
+        mark_current(conn)             # 已是当前结构：幂等盖章（不写则不变）
+    if readonly:
+        return []                      # 只读连接不检查列（也不改）
+    if not _table_exists(conn, "projects"):
+        return []                      # 空库：db.py 接着按配置建表
+    gaps = missing_columns(conn, ctx)
+    if not gaps:
         return []
     if not allow_migrate:
-        raise NeedMigration(db_path, version, CURRENT_VERSION, todo)
-    return migrate(conn, db_path, ctx)
+        # v6.2.0：不再静默补列——缺列就让入口拒绝，指路给迁移工具
+        raise NeedSetup(db_path, [f"{table}.{field}" for table, field, _t in gaps],
+                        extra_columns(conn, ctx))
+    added = add_columns(conn, gaps)
+    if added:
+        print(f"[db_migrate] 已按当前 fields.json 补 {len(added)} 列："
+              f"{'、'.join(added)}", file=sys.stderr)
+    return []
 
 
-# 真正动手：备份 -> 关外键 -> 事务里逐步升级（每步盖章）-> 提交；失败回滚。
-# 只应该由 ensure_ready(allow_migrate=True) 或迁移工具调用。
 def migrate(conn: sqlite3.Connection, db_path: str,
             ctx: dict) -> list[int]:
     version, todo = plan(conn)
@@ -384,6 +446,18 @@ def migrate(conn: sqlite3.Connection, db_path: str,
 
 # 给所有入口共用的一句人话提示：告诉他们"数据没动、去哪儿迁移"
 def hint(exc: NeedMigration) -> str:
+    if isinstance(exc, NeedSetup):
+        tool = f'python -m pm_workbench.core.db_migrate upgrade "{exc.db_path}"'
+        lines = [f"这个库缺少当前 fields.json 要求的 {len(exc.missing_columns)} 个"
+                 f"字段列，数据没有动。",
+                 f"缺的列：{'、'.join(exc.missing_columns)}"]
+        if exc.extra_columns:
+            lines.append(
+                f"另外库里有配置已不再使用的列：{'、'.join(exc.extra_columns)}"
+                f"（可能是字段改名——旧数据还在那一列里，本工具不会自动搬）")
+        lines += ["请用迁移工具补齐（会先备份）：", f"  {tool}",
+                  f"只想先看看会改什么：", f"  {tool} --dry-run"]
+        return "\n".join(lines)
     steps = "\n".join(f"  · v{v}：{desc}" for v, desc, _fn in exc.steps)
     tool = f'python -m pm_workbench.core.db_migrate upgrade "{exc.db_path}"'
     return (f"这个库还是旧结构（v{exc.from_version} → v{exc.to_version}），"

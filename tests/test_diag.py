@@ -60,3 +60,21 @@ def test_selfcheck_reports_old_schema(workdir, cfg, monkeypatch):
                         lambda conn: (3, [(3, "加父指针表")]))
     problems, _notes = diag.selfcheck()
     assert any("旧结构" in p and "db_migrate upgrade" in p for p in problems)
+
+def test_selfcheck_reports_missing_and_extra_columns(workdir, cfg):
+    """库缺列 → 自检点名 + 指路；多出来的列 → 提示可能是改名。"""
+    import sqlite3
+
+    path = workdir / cfg.db_name
+    db_mod.Database(str(path)).close()
+    conn = sqlite3.connect(str(path))
+    with conn:
+        conn.execute("ALTER TABLE snapshots DROP COLUMN note")
+        conn.execute("ALTER TABLE snapshots ADD COLUMN 旧列 TEXT")
+    conn.close()
+
+    problems, _notes = diag.selfcheck()
+    joined = chr(10).join(problems)
+    assert "note" in joined and "db_migrate upgrade" in joined
+    assert "旧列" in joined
+

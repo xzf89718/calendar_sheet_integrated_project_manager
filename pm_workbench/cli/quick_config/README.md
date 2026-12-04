@@ -70,7 +70,7 @@ python -m pm_workbench.cli.quick_config init --out template_fields.json --force
 |---|---|
 | 产品名、库名 | 字段 `name`（改名等于换列，历史数据看不到） |
 | 字段的 label / choices / max_lines | 字段 `type`（历史值可能不再合法） |
-| **新增字段**（纯增量，首启自动补列） | 删字段、改 `status` 字段 |
+| **新增字段**（纯增量，需跑 `db_migrate upgrade` 补列） | 删字段、改 `status` 字段 |
 | 日历类别的显示名 / 颜色 / 上不上日历 | 日历类别的 key 与绑定字段 |
 | 开关类：图标、视图、格式、每日条数、收藏夹、回收站 | `templates`、`display_mainsheet` 顺序 |
 

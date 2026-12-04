@@ -28,12 +28,28 @@ def _open_readonly(path: str) -> sqlite3.Connection:
     return conn
 
 
+# 列级差异（缺列/多余列）：status 与 upgrade 都要看，所以单独抽出来。
+# db 模块是懒导入——它在 import 时就要 db_migrate，顶层互相导入会成环。
+def _column_state(path: str, conn: sqlite3.Connection) -> tuple:
+    from pm_workbench.core import config
+    from pm_workbench.core import db as db_mod
+    ctx = {
+        "fields_with_types": [(f["name"], f["type"])
+                              for f in config.CFG.fields],
+        "sql_types": db_mod.SQL_TYPES,
+        "base_columns": db_mod.BASE_SNAPSHOT_COLUMNS,
+    }
+    return (db_migrate.missing_columns(conn, ctx),
+            db_migrate.extra_columns(conn, ctx))
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     conn = _open_readonly(args.db)
     try:
         version = db_migrate.detect_version(conn)
         todo = (db_migrate.describe_pending(conn)
                 if version <= db_migrate.CURRENT_VERSION else [])
+        gaps, extras = _column_state(args.db, conn)
     finally:
         conn.close()
     print(f"库：{args.db}")
@@ -42,13 +58,25 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(f"这个库比当前程序新（v{version} > v{db_migrate.CURRENT_VERSION}），"
               f"请升级程序再打开。", file=sys.stderr)
         return 1
-    if not todo:
+    if gaps:
+        print(f"缺 {len(gaps)} 个字段列（当前 fields.json 要求）："
+              f"{'、'.join(f for _t, f, _s in gaps)}")
+    if extras:
+        print(f"有配置已不再使用的列（可能是字段改名，旧数据还在里面）："
+              f"{'、'.join(extras)}")
+    if not todo and not gaps:
         print("已经是最新结构，不需要迁移。")
+        return 0
+    if not todo:
+        print("")
+        print("补齐这些列：")
+        print(f'  python -m pm_workbench.core.db_migrate upgrade "{args.db}"')
         return 0
     print(f"需要升 {len(todo)} 步（会先备份原库）：")
     for line in todo:
         print(f"  · {line}")
-    print(f"\n执行迁移：python -m pm_workbench.core.db_migrate upgrade \"{args.db}\"")
+    print("")
+    print(f'执行迁移：python -m pm_workbench.core.db_migrate upgrade "{args.db}"')
     return 0
 
 
@@ -56,11 +84,12 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
     if not os.path.exists(args.db):
         print(f"库文件不存在：{args.db}", file=sys.stderr)
         return 1
-    # 先只读探一遍：要么报"不需要"，要么让人看到要升哪几步
+    # 先只读探一遍：要么报"不需要"，要么让人看到要升哪几步 / 补哪些列
     conn = _open_readonly(args.db)
     try:
         version = db_migrate.detect_version(conn)
         todo = db_migrate.describe_pending(conn)
+        gaps, extras = _column_state(args.db, conn)
     finally:
         conn.close()
     if version > db_migrate.CURRENT_VERSION:
@@ -68,17 +97,26 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
               f"{db_migrate.CURRENT_VERSION} 更新；请升级程序再打开。",
               file=sys.stderr)
         return 1
-    if not todo:
+    if gaps:
+        print(f"缺 {len(gaps)} 个字段列（当前 fields.json 要求）："
+              f"{'、'.join(f for _t, f, _s in gaps)}")
+    if extras:
+        print(f"有配置已不再使用的列（可能是字段改名，旧数据还在里面）："
+              f"{'、'.join(extras)}（本工具不自动搬数据）")
+    if not todo and not gaps:
         print("已经是最新结构，不需要迁移。")
         return 0
-    print(f"将要升级：v{version} → v{db_migrate.CURRENT_VERSION}")
-    for line in todo:
-        print(f"  · {line}")
+    if todo:
+        print(f"将要升级：v{version} → v{db_migrate.CURRENT_VERSION}")
+        for line in todo:
+            print(f"  · {line}")
     if args.dry_run:
-        print("\n（--dry-run：只看不跑，库文件没有改动）")
+        print("")
+        print("（--dry-run：只看不跑，库文件没有改动）")
         return 0
     if not args.yes and sys.stdin.isatty():
-        answer = input("\n确认执行？会先自动备份原库。[y/N] ").strip().lower()
+        answer = input("")
+        answer = input("确认执行？会先自动备份原库。[y/N] ").strip().lower()
         if answer not in ("y", "yes"):
             print("已取消，库文件没有改动。")
             return 1
@@ -94,7 +132,6 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
     if args.keep:
         print(f"（备份保留份数：{args.keep}；其余旧备份请手工清理）")
     return 0
-
 
 def _build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(

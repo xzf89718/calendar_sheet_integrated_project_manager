@@ -37,8 +37,8 @@ class MergeError(RuntimeError):
 
 
 # 只读打开库文件，读出 snapshots 表的 {列名: 声明类型}。用 mode=ro 是有意的：
-# Database.__init__ 会按当前配置补列（_reconcile_columns），一旦用写模式打开，
-# "缺列"这个事实就被自己抹掉了，校对必然通过。
+# 写模式打开会被 db 层按配置检查/补齐列（v6.2.0 起改为拒绝，但只读最稳），
+# 一旦那样，"缺列"这个事实就被抹掉了，校对必然通过。
 def _snapshot_columns(path: str) -> dict:
     if not os.path.exists(path):
         raise MergeError(f"库文件不存在：{path}")

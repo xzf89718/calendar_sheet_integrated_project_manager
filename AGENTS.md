@@ -60,8 +60,8 @@
 就是另一个产品（`example/` 里有求职、实验两个形态）。
 
 **数据怎么流**：`fields.json` → `pm_workbench.core.config.CFG`（import 时冻结的
-只读视图）→ `pm_workbench.core.db.Database`（单文件 SQLite，按配置自动补列、
-按版本阶梯迁移）→ 四类消费方：
+只读视图）→ `pm_workbench.core.db.Database`（单文件 SQLite；**开库不改库**——缺列
+只抛 `NeedSetup` 指路给迁移工具，按版本阶梯迁移也一样）→ 四类消费方：
 
 - 主程序 GUI：`pm_workbench.ui.app`（`WorkbenchWindow`）/ `editor` / `reader` /
   `calendar_gui`（都在 `pm_workbench.ui`）
@@ -129,7 +129,7 @@
 
 | 场景 | 文件 | 一句话 |
 |------|------|--------|
-| 动快照 / 表结构 / 回收站 / 库路径 | [docs/tasks/task_data_model.md](docs/tasks/task_data_model.md) | 数据语义红线与自动补列 |
+| 动快照 / 表结构 / 回收站 / 库路径 | [docs/tasks/task_data_model.md](docs/tasks/task_data_model.md) | 数据语义红线与改库的唯一入口 |
 | 动 `fields.json` 相关逻辑、`CFG` | [docs/tasks/task_fields_config.md](docs/tasks/task_fields_config.md) | 配置驱动与 import 时冻结绑定 |
 | 加 / 改 CLI 子命令与参数 | [docs/tasks/task_cli.md](docs/tasks/task_cli.md) | 退出码、字段名、`--db` 有无 |
 | 加 / 改测试 | [docs/tasks/task_testing.md](docs/tasks/task_testing.md) | conftest、GUI 规矩、双平台 |

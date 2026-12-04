@@ -20,7 +20,7 @@
 
 ## 步骤
 
-1. 先读 `db.py` 顶部的 schema 生成与 `_reconcile_columns`：表由配置推导，
+1. 先读 `db.py` 顶部的 schema 生成：表由配置推导，
    业务字段平铺在 `snapshots` 里，类型映射见 `db._SQL_TYPES`。
 2. 记住三条语义红线（v3.13.0 起）：空字符串、零值、`None`（缺失）
    **三种语义永不相混**；写库统一走 `db._db_value`，比较 / 排序走 `db._cmp_value`。
@@ -101,7 +101,7 @@ snapshot_parents(snapshot_id, parent_id, seq)   -- 主键 (snapshot_id, seq)
   `MIGRATIONS` 步数保持一致；
 - 新增一步：写 `_step_00N_xxx(conn, ctx)`，追加到 `MIGRATIONS`，
   `CURRENT_VERSION += 1`；迁移前会自动备份、失败回滚；
-- **不要绕过迁移改表**：`_reconcile_columns` 只负责"按配置补列"，行级/结构级
+- **不要绕过迁移改表**：补列与行级/结构级
   演进一律走迁移阶梯；**也不要在业务代码里开自动迁移**——`Database(path)` 默认
   只检查版本，旧库提示"去跑 `python -m pm_workbench.core.db_migrate upgrade <库>`"；
 - 迁移失败时程序拒绝启动（这是设计），排障看 stderr 里的版本号与备份路径。

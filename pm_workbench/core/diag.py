@@ -65,6 +65,37 @@ def write_exception_log(exc_type: Any, exc_value: Any, exc_tb: Any,
     return path
 
 
+# 库里的列与当前 fields.json 是否对得上（缺列会挡住启动；多余列只提示）
+def _column_problems(path: str) -> list:
+    from pm_workbench.core import db as db_mod
+    import sqlite3
+    ctx = {
+        "fields_with_types": [(f["name"], f["type"]) for f in config.CFG.fields],
+        "sql_types": db_mod.SQL_TYPES,
+        "base_columns": db_mod.BASE_SNAPSHOT_COLUMNS,
+    }
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error as e:
+        return [f"数据库打不开：{path}（{e}）"]
+    try:
+        gaps = db_migrate.missing_columns(conn, ctx)
+        extras = db_migrate.extra_columns(conn, ctx)
+    finally:
+        conn.close()
+    out = []
+    if gaps:
+        out.append(
+            f"数据库缺少当前 fields.json 要求的 {len(gaps)} 个字段列："
+            + "、".join(f for _t, f, _s in gaps)
+            + chr(10)
+            + f'  先跑：python -m pm_workbench.core.db_migrate upgrade "{path}"')
+    if extras:
+        out.append(f"数据库里有配置已不再使用的列（可能是字段改名，"
+                   f"旧数据还在那一列里）：{'、'.join(extras)}")
+    return out
+
+
 # 自检：把"装完能不能正常用"要看的都过一遍，返回 (问题清单, 提示清单)。
 # 只读，不动任何文件（日志目录会尝试创建，建不出来也算一条问题）
 def selfcheck(db_name: str = "") -> tuple:
@@ -111,6 +142,7 @@ def selfcheck(db_name: str = "") -> tuple:
                     f"\"{target}\"")
             else:
                 notes.append(f"数据库结构是当前版本（v{version}）：{target}")
+                problems += _column_problems(target)
 
     # 4) 可选依赖（缺了只是功能降级，不算问题）
     for mod, what in (("openpyxl", "Excel 导入导出"),
