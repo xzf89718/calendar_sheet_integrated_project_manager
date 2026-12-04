@@ -137,6 +137,13 @@ class MergeApp(tk.Tk):
             messagebox.showwarning("同一个文件", "target 与 source 不能是同一个库")
             return
         try:
+            # 先按当前 fields.json 校对两边的列（必须在开库之前：开库会补列）
+            problems = core.check_pair(t_path, s_path)
+            if problems:
+                messagebox.showerror(
+                    "两个库的结构对不上", "不能合并：\n  - "
+                    + "\n  - ".join(problems), parent=self)
+                return
             t_db, s_db = self._open(t_path), self._open(s_path)
             try:
                 self.plan = core.build_plan_3way(

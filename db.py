@@ -24,7 +24,8 @@ SNAPSHOT_FIELDS = CFG.names
 MILESTONES = CFG.choice_fields.get("milestone", [])
 STATUS_OPTIONS = CFG.status_options
 
-_SQL_TYPES = {"date": "TEXT", "int": "INTEGER", "float": "REAL",
+# 字段类型 → SQLite 列类型：合并前的"库结构校对"也用它，所以是公开名
+SQL_TYPES = {"date": "TEXT", "int": "INTEGER", "float": "REAL",
               "text": "TEXT", "choice": "TEXT", "status": "TEXT"}
 
 
@@ -177,7 +178,7 @@ def check_date_bounds(fields: dict) -> list[str]:
 # （要么是 id，要么是"没有"），`WHERE parent_id IS NULL` 即可找根。
 def _schema_sql() -> str:
     cols = ",\n    ".join(
-        f"{f['name']} {_SQL_TYPES[f['type']]}" for f in CFG.fields)
+        f"{f['name']} {SQL_TYPES[f['type']]}" for f in CFG.fields)
     return f"""
 CREATE TABLE IF NOT EXISTS projects (
     id          TEXT PRIMARY KEY,                  -- uuid4().hex（v5.2.0）
@@ -249,7 +250,7 @@ _SCHEMA = _schema_sql()
 
 def _recycled_schema_sql() -> str:
     cols = ",\n    ".join(
-        f"{f['name']} {_SQL_TYPES[f['type']]}" for f in CFG.fields)
+        f"{f['name']} {SQL_TYPES[f['type']]}" for f in CFG.fields)
     return f"""
 CREATE TABLE IF NOT EXISTS recycled_projects (
     id          TEXT PRIMARY KEY,
@@ -370,11 +371,11 @@ class Database:
                 if f["name"] not in existing:
                     self.conn.execute(
                         f"ALTER TABLE snapshots ADD COLUMN "
-                        f"{f['name']} {_SQL_TYPES[f['type']]}")
+                        f"{f['name']} {SQL_TYPES[f['type']]}")
                 if rexisting and f["name"] not in rexisting:
                     self.conn.execute(
                         f"ALTER TABLE recycled_snapshots ADD COLUMN "
-                        f"{f['name']} {_SQL_TYPES[f['type']]}")
+                        f"{f['name']} {SQL_TYPES[f['type']]}")
 
     def resolve_project_id(self, prefix: str) -> str:
         text = str(prefix).strip()

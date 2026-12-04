@@ -119,6 +119,12 @@ def _patch_cfg(monkeypatch, cfg_obj):
         monkeypatch.setattr(_gui_mod, "CFG", cfg_obj)
     except ImportError:
         pass
+    # db_merge.merge_core 也在模块级绑定了 CFG（列校对用它算期望类型）
+    try:
+        from db_merge import merge_core as _merge_core
+        monkeypatch.setattr(_merge_core, "CFG", cfg_obj)
+    except ImportError:
+        pass
 
 
 @pytest.fixture()

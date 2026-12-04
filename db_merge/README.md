@@ -11,6 +11,26 @@
 > 6. 字段冲突**逐字段**裁决：取 target / 取 source / 手工填第三值；
 > 7. 执行前自动备份两个库：`<库>.backup_YYYYMMDD_HHMMSS.db`。
 
+## 能不能合：先对列
+
+合并在**开库之前**先校对两件事：每个库文件的 `snapshots` 表里有没有
+`fields.json` 要求的列（名字 + 类型）。
+
+```bash
+# 只看能不能合，不生成计划（退出码 0=能合 / 1=对不上）
+python -m db_merge check --target A.db --source B.db
+# 两台机器各自带一份 fields.json：给两次，依次对应 target、source
+python -m db_merge check --target A.db --source B.db \
+       --fields A_fields.json --fields B_fields.json
+```
+
+- 校对用 `mode=ro` 只读打开库文件——`Database` 开库会按配置补列，用写模式打开
+  的话"缺列"这个事实会被自己抹掉，校对必然通过
+- 库比 json **多**列不算问题（历史残留字段），合并只按 json 取列
+- 给两份 json 时，顺带核对这两份自己的字段定义（生效列的名字与类型必须一致，
+  这是工作流的约定，仍然查一遍）
+- `plan` / GUI 的"生成合并计划"都会先跑这一步，对不上直接拒绝，不产出计划
+
 ## 三个阶段
 
 ```
