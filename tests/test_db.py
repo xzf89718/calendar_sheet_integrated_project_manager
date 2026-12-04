@@ -292,9 +292,12 @@ def test_query_project_ids(seeded):
 
 def test_query_missing_current_joined_out(seeded):
     # 没有 current_id 的项目不出现在列表（防御性：孤儿项目不炸列表）
-    first_pid = seeded.list_projects(include_closed=True)[0]["id"]
-    seeded.conn.execute("UPDATE projects SET current_id=NULL WHERE id=?",
-                        (first_pid,))
+    #
+    # 必须明确挑一个**进行中**的项目：list_projects 按 created_at DESC, title 排，
+    # 而 created_at 只有秒级精度——5 个项目若跨秒创建，排序会变，取到已关闭的
+    # 项目就清不掉一条 open，断言随之偶发失败（这就是那次 assert 3 == 2）。
+    pid = seeded.list_projects()[0]["id"]          # 默认只列进行中，稳
+    seeded.conn.execute("UPDATE projects SET current_id=NULL WHERE id=?", (pid,))
     rows, total = seeded.query_projects()
     assert total == 2
 
@@ -344,7 +347,8 @@ def test_snapshots_between(seeded):
 
 
 def test_weekly_plan(seeded):
-    pid = seeded.list_projects(include_closed=True)[0]["id"]
+    # 同上的排序问题：weekly_plan 默认只查进行中项目，必须挑 open 的
+    pid = seeded.list_projects()[0]["id"]
     seeded.add_snapshot(pid, next_followup="2026-04-01")
     rows = seeded.weekly_plan("2026-03-30", "2026-04-05")
     assert len(rows) == 1 and rows[0]["id"] == pid
