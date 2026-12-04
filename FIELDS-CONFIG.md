@@ -99,6 +99,23 @@ python -m pm_workbench.cli.quick_config init                      # 生成一份
 **一个框架里恰好一个** `type: "status"` 的字段——它是唯一影响程序
 行为的变量（见下节）。
 
+#### 10.3.1 `name` 的规矩（v6.3.0：保留字段名）
+
+`name` 直接当数据库列名用（建表语句是拼串，不做引号转义），所以有硬约束，
+配错会在 `quick_config check` / 启动时直接报错：
+
+| 规则 | 反例 | 为什么 |
+|---|---|---|
+| 只允许字母、数字、下划线，且不以数字开头 | `客户名`、`accept date`、`accept-date`、`2col` | 列名要拼进 SQL，中文/空格/连字符会语法错 |
+| **不能与程序保留列名重名** | `id`、`project_id`、`snapshot_at`、`parent_id`、`changed_by`、`change_summary`、`recycled_at`、`rowid` | 这些是 `snapshots` / `recycled_snapshots` 自己的固定列，撞名会让建表/补列失败 |
+| 不能是 SQL 关键字 | `order`、`group`、`index`、`from` | 拼进 SQL 会语法错（要表达"顺序"就写 `order_no`） |
+| **重名不分大小写** | 已有 `customer` 再加 `CUSTOMER` | SQLite 列名不分大小写，两个名字会变成同一列 |
+| 创建后不要再改名 | `brief` → `brief_desc` | 改名 = 新列 + 旧列闲置；旧数据还留在旧列里，看着像丢了 |
+
+保留名与关键字的完整名单在 `pm_workbench/core/config_rules.py` 的
+`RESERVED_FIELD_NAMES` / `SQL_KEYWORDS`（有守门测试与 `db.BASE_SNAPSHOT_COLUMNS`
+对账，两边不会漂移）。
+
 ### 10.4 状态语义：`status_closed` + 状态字段
 
 ```json

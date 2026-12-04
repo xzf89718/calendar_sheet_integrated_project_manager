@@ -2,6 +2,23 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.3.0**（2026-12-05，fields.json 引入「保留字段名」+ 字段名合法性校验）
+  - 背景：业务字段的 `name` 直接当数据库列名用（建表语句是拼串，不做引号转义）。
+    写成 `id` / `project_id` 会撞上 `snapshots` 自己的固定列（`CREATE TABLE` 直接
+    报 duplicate column），写成 `order` / `客户名` / `accept date` 会让建表/补列语法错，
+    而 `customer` 与 `CUSTOMER` 在 SQLite 里是同一列——这些以前都不拦
+  - `config_rules` 新增 `RESERVED_FIELD_NAMES`（id / project_id / snapshot_at /
+    parent_id / changed_by / change_summary / recycled_at / rowid）与
+    `SQL_KEYWORDS`、`FIELD_NAME_RE`，`validate_config_data` 逐条拦：
+    非安全标识符 / 保留名 / SQL 关键字 / **重名不分大小写**
+  - 守门测试：`RESERVED_FIELD_NAMES` 必须覆盖 `db.BASE_SNAPSHOT_COLUMNS`
+    与 `recycled_at`（防两边漂移）；仓库 `fields.json` 与 `example/` 两份
+    形态仍全部通过校验（不过度收紧）
+  - 文档：`FIELDS-CONFIG.md` 新增 10.3.1「name 的规矩」（含保留名与关键字），
+    `quick_config` README 的 `check` 说明补上这条；AGENTS ③ 数据模型加字段名红线
+  - 新增 6 条配置校验用例（保留名 / 大小写重名 / 非法标识符 / SQL 关键字 /
+    正常新字段仍可加 / 保留名单对账）
+
 - **v6.2.0**（2026-12-05，开库不再改库：缺列要人明确补，改库只走 db_migrate）
   - **问题**：`Database()` 一开库就按当前 `fields.json` 给缺的字段列
     `ALTER TABLE ADD COLUMN`。方便，但三个场景会咬人——换错一份配置（库被

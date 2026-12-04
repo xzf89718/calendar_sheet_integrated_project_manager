@@ -49,6 +49,62 @@ def test_field_duplicate_name():
     assert any("重复" in e for e in validate_config_data(d))
 
 
+def test_field_name_case_insensitive_duplicate():
+    """SQLite 列名不分大小写：Name 与 name 会撞成同一列，必须拦。"""
+    d = _base()
+    d["fields"].append({"name": "CUSTOMER", "label": "客户2", "type": "text"})
+    errs = validate_config_data(d)
+    assert any("重复" in e for e in errs)
+
+
+def test_field_name_reserved():
+    """保留列名（程序自己用的 snapshots 固定列）不能当业务字段。"""
+    for reserved in ("id", "project_id", "snapshot_at", "parent_id",
+                     "changed_by", "change_summary", "recycled_at", "rowid"):
+        d = _base()
+        d["fields"].append({"name": reserved, "label": "X", "type": "text"})
+        errs = validate_config_data(d)
+        assert any("保留" in e and reserved in e for e in errs), reserved
+    # 大小写变体同样拦
+    d = _base()
+    d["fields"].append({"name": "Project_ID", "label": "X", "type": "text"})
+    assert any("保留" in e for e in validate_config_data(d))
+
+
+def test_reserved_names_cover_db_base_columns():
+    """保留名单必须覆盖 db 层真正用到的那批固定列（对账，防两边漂移）。"""
+    from pm_workbench.core import db as db_mod
+    from pm_workbench.core.config_rules import RESERVED_FIELD_NAMES
+    missing = [c for c in db_mod.BASE_SNAPSHOT_COLUMNS
+               if c not in RESERVED_FIELD_NAMES]
+    assert missing == [], "保留名清单漏了 db 的固定列：" + "、".join(missing)
+    assert "recycled_at" in RESERVED_FIELD_NAMES
+
+
+def test_field_name_must_be_identifier():
+    """建表语句直接拼列名：中文、空格、连字符、数字开头都会炸，必须拦在配置层。"""
+    for bad in ("客户名", "accept date", "accept-date", "2col", "a.b", ""):
+        d = _base()
+        d["fields"].append({"name": bad, "label": "X", "type": "text"})
+        errs = validate_config_data(d)
+        assert errs, bad
+        assert any("列名" in e or "缺少 name" in e for e in errs), (bad, errs)
+
+
+def test_field_name_sql_keyword_is_rejected():
+    d = _base()
+    d["fields"].append({"name": "order", "label": "顺序", "type": "text"})
+    assert any("SQL 关键字" in e for e in validate_config_data(d))
+
+
+def test_field_name_normal_new_field_still_passes():
+    """别把口子收过头：正常的英文新字段必须还能加。"""
+    d = _base()
+    d["fields"].append({"name": "accept_date", "label": "验收日期",
+                        "type": "date"})
+    assert validate_config_data(d) == []
+
+
 def test_field_bad_type():
     d = _base()
     d["fields"][0]["type"] = "richtext"
