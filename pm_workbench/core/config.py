@@ -2,11 +2,12 @@
 # 职责：加载并校验根目录 fields.json，import 时实例化全局 CFG；字段、列、
 #   状态、日历类别、界面尺寸全由它驱动，"改配置不改代码"。
 # 对外入口：CFG（names / labels / display_cols / date_fields / field_defaults /
-#   choice_fields / status_options 等派生视图）、Config、validate_config_data、
+#   choice_fields / status_options 等派生视图）、Config、BASE_DIR、
+#   resolve_base_dir（锚定规则，可单测）、validate_config_data /
 #   validate_config_issues（带键路径，供行号定位）。
 # 依赖：仅标准库 + BASE_DIR 下的 fields.json；不 import tkinter。
 # 约束：运行期只读一次，改配置必须重启；配置损坏时 import 抛 ValueError，
-#   由 main.py / workbench_ui 捕获后打印清单退出（不建库、不弹窗、无 traceback）。
+#   由 pm_workbench.entry 捕获后打印清单退出（不建库、不弹窗、无 traceback）。
 
 import json
 import os
@@ -18,16 +19,34 @@ from pm_workbench.core.config_rules import (CORE_APPEND_KEY, CORE_CALENDAR_KEYS,
 
 from pm_workbench.core import parse_core as _parse_core
 
-# 基础目录：开发时 = 代码所在目录；PyInstaller 打包后 = exe 所在目录。
-# fields.json / 数据库 / 备份等一切数据文件都锚到这里，
-# 保证"exe 旁边放 JSON、旁边长数据库"的目标形态在两种模式下一致。
-if getattr(sys, "frozen", False):
-    BASE_DIR = os.path.dirname(os.path.abspath(sys.executable))
-else:
-    # 源码运行：本文件在 <根>/pm_workbench/core/config.py，锚到"根"
-    # （fields.json、数据库、backups/ 都放根目录；v5.24.0 进包时改的这一行）
-    BASE_DIR = os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.abspath(__file__))))
+# 基础目录（fields.json / 数据库 / backups / exports / logs 都锚到它）：
+#   ① 环境变量 PW_HOME 指到哪就用哪（明确指定，优先级最高）
+#   ② **当前目录里如果有 fields.json**，就用当前目录——`setup` 造出来的单字命令
+#      可以在任何"数据目录"里直接跑（绿色包语义：JSON 和 .db 在旁边）
+#   ③ 冻结（PyInstaller）：exe 所在目录；源码：包往上三级 = 仓库根
+# 为什么要有 ②：v6.3.1 之前命令一律锚仓库根，于是 `db_copy` 在数据目录里跑却读了
+# 仓库那份 fields.json 与 sales_pm.db（v6.3.0 之前还会因此静默改库，见 NeedSetup）。
+def resolve_base_dir(cwd: "str | None" = None,
+                     frozen: "bool | None" = None,
+                     exe: "str | None" = None,
+                     pkg_file: "str | None" = None) -> str:
+    env = os.environ.get("PW_HOME")
+    if env:
+        return os.path.abspath(os.path.expanduser(env))
+    here = os.path.abspath(cwd or os.getcwd())
+    if os.path.exists(os.path.join(here, "fields.json")):
+        return here
+    if frozen is None:
+        frozen = bool(getattr(sys, "frozen", False))
+    if frozen:
+        return os.path.dirname(os.path.abspath(exe or sys.executable))
+    # 源码运行：本文件在 <根>/pm_workbench/core/config.py，往上三级是"根"
+    src = pkg_file or __file__
+    return os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(src))))
+
+
+BASE_DIR = resolve_base_dir()
 
 # 唯一的配置文件：基础目录的 fields.json
 # 主程序与 db_copy / db_append 等子模块共用这一份。

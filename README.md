@@ -1,4 +1,4 @@
-# 日历表格聚合项目跟进工作台 v6.3.0
+# 日历表格聚合项目跟进工作台 v6.3.1
 
 <img src="icon/pm_workbench_icon.png" width="300" alt="日历·表格·分析">
 
@@ -54,7 +54,11 @@ uv run python main.py
 uv run python -m pm_workbench.tools.db_analysis pie --field city
 ```
 
-数据文件首次启动自动创建，与程序同目录。
+数据文件首次启动自动创建，**与程序同目录**。
+
+单字命令（`setup.*` 生成的 `db_copy` / `workbench_ui` 等）按"当前目录优先"找配置：
+在哪个目录里跑，就用那个目录的 `fields.json` 与 `.db`；当前目录没有 `fields.json`
+才回退到仓库根。想强制指定数据目录，设环境变量 `PW_HOME`。
 
 出问题时先跑一条自检（目录可写 / 日志目录 / 库版本 / 依赖）：
 

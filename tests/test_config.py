@@ -328,3 +328,56 @@ def test_io_format_default_excel(cfg):
     assert cfg.io_format("export_format") == "excel"
     assert cfg.io_format("weekly_format") == "excel"
     assert cfg.io_format("import_format") == "excel"
+
+# ---------- v6.3.1：基础目录锚定（命令在哪个目录跑就用哪个目录的配置） ----------
+
+def test_resolve_base_dir_prefers_env(tmp_path, monkeypatch):
+    from pm_workbench.core.config import resolve_base_dir
+    monkeypatch.setenv("PW_HOME", str(tmp_path))
+    assert resolve_base_dir(cwd=str(tmp_path / "x")) == str(tmp_path)
+
+
+def test_resolve_base_dir_uses_cwd_with_fields_json(tmp_path, monkeypatch):
+    """当前目录里有 fields.json —— 单字命令在"数据目录"里跑就该用这一份。"""
+    from pm_workbench.core.config import resolve_base_dir
+    monkeypatch.delenv("PW_HOME", raising=False)
+    (tmp_path / "fields.json").write_text("{}", encoding="utf-8")
+    assert resolve_base_dir(cwd=str(tmp_path)) == str(tmp_path)
+
+
+def test_resolve_base_dir_falls_back_to_package_root(tmp_path, monkeypatch):
+    """当前目录没有 fields.json：源码运行回退到"包往上三级"（仓库根）。"""
+    from pm_workbench.core import config
+    monkeypatch.delenv("PW_HOME", raising=False)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    got = config.resolve_base_dir(cwd=str(empty), frozen=False,
+                                  pkg_file=str(tmp_path / "r" / "pm_workbench"
+                                                / "core" / "config.py"))
+    assert got == str(tmp_path / "r")
+
+
+def test_resolve_base_dir_frozen_uses_exe_dir(tmp_path, monkeypatch):
+    from pm_workbench.core.config import resolve_base_dir
+    monkeypatch.delenv("PW_HOME", raising=False)
+    exe = tmp_path / "dist" / "sales_pm.exe"
+    assert resolve_base_dir(cwd=str(tmp_path), frozen=True,
+                           exe=str(exe)) == str(tmp_path / "dist")
+
+
+def test_cli_in_data_dir_uses_that_dir(tmp_path):
+    """端到端：在只有 fields.json 的目录里跑 CLI，库要长在这个目录里。"""
+    import subprocess
+    import sys
+
+    from conftest import mod_path, sub_env
+
+    data = minimal_config_data(db_name="anchor.db")
+    (tmp_path / "fields.json").write_text(
+        json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    r = subprocess.run([sys.executable, "-m", mod_path("workbench_ui"), "list"],
+                       cwd=str(tmp_path), capture_output=True, encoding="utf-8",
+                       errors="replace", env=sub_env(), timeout=120)
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "anchor.db").exists(), "库没长在当前目录里"
+

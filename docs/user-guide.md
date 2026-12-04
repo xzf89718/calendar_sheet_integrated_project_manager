@@ -16,6 +16,9 @@
   `db_migrate` 是命令行，双击后按提示敲参数。
 - 数据只有一个 `.db` 文件，默认在 exe 同目录（`fields.json` 的
   `db_name` 决定文件名）。**拷走这个文件就是备份**。
+- 命令行工具（`db_copy` / `quick_config` / `workbench_ui` …）按"当前目录优先"
+  找数据：在数据目录里打开命令行再跑，它就用这个目录的 `fields.json` 与 `.db`；
+  这个目录里没有 `fields.json` 才会去用程序目录那份。想固定指定：设 `PW_HOME`。
 
 **源码方式（开发者/自己改配置的人）**：见 `README.md` 第一节，
 `uv sync` 后 `uv run python main.py`。

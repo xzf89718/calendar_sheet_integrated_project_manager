@@ -122,8 +122,9 @@
   `pm_workbench.tools.db_assign` / `pm_workbench.tools.db_recycled` /
   `pm_workbench.tools.db_merge` / `pm_workbench.tools.weekreport_clean`
   （这张清单有守门测试 `tests/test_code_style.py` 对账，加子包要一起改）。
-运行期目录锚定 `BASE_DIR`（v6.0.0 起由 "包往上两级/三级" 算出：源码运行 = 仓库根，
-冻结后 = exe 目录）：
+运行期目录锚定 `BASE_DIR`（`config.resolve_base_dir()`，v6.3.1 定的顺序：
+① 环境变量 `PW_HOME`；② **当前目录里有 `fields.json` 就用当前目录**（单字命令
+在数据目录里直接跑）；③ 冻结 = exe 目录 / 源码 = 包往上三级 = 仓库根）：
 `fields.json`、数据库、`backups/`、`exports/`、`logs/`（错误日志，已 gitignore）
 都在它下面。**计划与方案**：
 路线图 `docs/roadmap.md`，实施前评估 `docs/*-plan.md`，任务手册 `docs/tasks/`。

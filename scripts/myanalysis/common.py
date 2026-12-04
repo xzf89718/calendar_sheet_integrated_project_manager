@@ -14,7 +14,19 @@ from datetime import date, timedelta
 from importlib.util import find_spec
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parents[2]   # 项目根（fields.json 同目录）
+# 项目根（fields.json / 数据库同目录）。顺序与 config.resolve_base_dir 一致：
+# PW_HOME → 当前目录里若有 fields.json 就用它 → 否则脚本往上三级（仓库根）。
+def _resolve_base() -> Path:
+    env = os.environ.get("PW_HOME")
+    if env:
+        return Path(env).expanduser().resolve()
+    cwd = Path.cwd()
+    if (cwd / "fields.json").exists():
+        return cwd
+    return Path(__file__).resolve().parents[2]
+
+
+BASE_DIR = _resolve_base()
 
 _TOKEN = re.compile(r"^@today(-(\d+)([dm]))?$")
 
