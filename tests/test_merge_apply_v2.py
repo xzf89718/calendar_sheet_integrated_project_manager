@@ -342,19 +342,18 @@ def test_revive_restores_local_favorites(cfg_rec_fav, tmp_path):
         b.close()
 
 
-def test_overwrite_keeps_dst_favorites(cfg_fav, tmp_path):
-    """旧覆盖路径也不能把目标库的收藏夹清空（collection_items 是 CASCADE）。"""
+def test_overwrite_history_keeps_dst_favorites(cfg_fav, tmp_path):
+    """整段重写项目（复活走的正是这段代码）不能把本库收藏夹清空——
+    collection_items 对 projects 是 ON DELETE CASCADE，先记下来再补回。"""
     a, b, pid = _fork(tmp_path)
     try:
         cid = b.create_collection("B 的本机重点")
         b.collection_add(cid, [pid])
         a.add_snapshot(pid, note="A 推进")
-        plan = core.build_plan(a, b, str(tmp_path / "A.db"),
-                               str(tmp_path / "B.db"))
-        for act in plan["actions"]:
-            act["approve"] = True
-        core.apply_plan(plan, a, b)
+        core._overwrite_history(b, a, pid)
         assert _fav_names(b) == ["B 的本机重点"]
+        # 历史确实被换成了 a 的那一份
+        assert [r["id"] for r in b.get_snapshots(pid)] ==             [r["id"] for r in a.get_snapshots(pid)]
     finally:
         a.close()
         b.close()

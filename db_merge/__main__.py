@@ -82,34 +82,19 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 def cmd_approve(args: argparse.Namespace) -> int:
     plan = core.load_plan(args.plan)
-    if plan.get("format") == core.FORMAT_V2:
-        core.approve_plan_3way(
-            plan, all_ok=args.all, only=args.only, skip=args.skip,
-            take_target=args.take_target, take_source=args.take_source,
-            sets=args.set)
-    else:                                  # 旧格式计划（v5.11.0 之前生成）
-        only = [x for x in (args.only or "").split(",") if x]
-        skip = [x for x in (args.skip or "").split(",") if x]
-        if args.take_target or args.take_source or args.set:
-            raise core.MergeError("旧格式计划没有字段冲突，不支持 --take-*/--set")
-        core.approve_plan(plan, all_ok=args.all, only=only, skip=skip)
+    core.approve_plan_3way(
+        plan, all_ok=args.all, only=args.only, skip=args.skip,
+        take_target=args.take_target, take_source=args.take_source,
+        sets=args.set)
     core.save_plan(plan, args.plan)
-    if plan.get("format") == core.FORMAT_V2:
-        left = core.unresolved_actions(plan)
-        n_auto = sum(1 for a in plan["actions"] if a["auto"])
-        print(f"已更新裁决：自动动作 {n_auto} 条（无需裁决）、"
-              f"待裁决 {len(left)} 条")
-        if left:
-            print(f"还没裁决：{'、'.join(left)}")
-        else:
-            print("全部裁决完成，可以 apply。")
+    left = core.unresolved_actions(plan)
+    n_auto = sum(1 for a in plan["actions"] if a["auto"])
+    print(f"已更新裁决：自动动作 {n_auto} 条（无需裁决）、"
+          f"待裁决 {len(left)} 条")
+    if left:
+        print(f"还没裁决：{'、'.join(left)}")
     else:
-        n_ok = sum(1 for a in plan["actions"] if a["approve"])
-        n_no = sum(1 for a in plan["actions"] if a["approve"] is False)
-        n_none = sum(1 for a in plan["actions"] if a["approve"] is None)
-        print(f"已更新审批：同意 {n_ok}、跳过 {n_no}、未审 {n_none}")
-        if n_none:
-            print("还有未审动作，apply 会被拒绝。")
+        print("全部裁决完成，可以 apply。")
     return 0
 
 
@@ -118,10 +103,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
     t_db = _open(plan["target"]["path"])
     s_db = _open(plan["source"]["path"])
     try:
-        if plan.get("format") == core.FORMAT_V2:
-            result = core.apply_plan_3way(plan, t_db, s_db)
-        else:
-            result = core.apply_plan(plan, t_db, s_db)
+        result = core.apply_plan_3way(plan, t_db, s_db)
     finally:
         t_db.close()
         s_db.close()
