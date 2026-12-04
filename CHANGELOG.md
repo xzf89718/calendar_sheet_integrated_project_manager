@@ -15,6 +15,11 @@
   - 守门测试：`tests/test_code_style.py` 的"函数不许有 docstring"现在覆盖
     `scripts/`（只留 `tests/` 例外），并新增"每个脚本开头要有 `# 职责` 文件头"
     与"测试模块要有 docstring"两条对账
+  - README 的装 uv 说明换成官方安装脚本（不再推荐 `pip install uv`）：
+    Windows 用 `powershell -ExecutionPolicy ByPass -c "irm
+    https://astral.sh/uv/install.ps1 | iex"`（或 `winget install
+    --id=astral-sh.uv -e`），macOS/Linux 用
+    `curl -LsSf https://astral.sh/uv/install.sh | sh`，升级用 `uv self update`
   - mypy 全绿；pytest 全绿
 
 - **v6.0.0**（2026-12-05，重构 S3+S4：整个项目收进 `pm_workbench` 包，可 `import`）
