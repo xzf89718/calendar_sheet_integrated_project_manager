@@ -47,8 +47,11 @@ def main(argv: list[str] | None = None) -> int:
         if not ok:
             print(f"配置不一致：{msg}", file=sys.stderr)
             return 1
-        pids = [r["id"] for r in core.list_projects(db_a)] \
-            if args.all else args.pids
+        if args.all:
+            pids = [r["id"] for r in core.list_projects(db_a)]
+        else:
+            # v6.3.3：项目 id 允许只写前几位（uuid 前 8 位就够定位）
+            pids = [db_a.resolve_project_id(p) for p in args.pids]
         n_p, n_s = core.copy_projects(db_a, db_b, pids)
     except Exception as e:
         print(f"复制失败（已整体回滚）：{e}", file=sys.stderr)

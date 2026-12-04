@@ -145,20 +145,26 @@ def cmd_list(db: "_db.Database", closed: bool = False,
 
 # ---------- show / new / follow ----------
 
-def _require_project(db: "_db.Database", pid: str) -> Any:
+# 项目 id 允许只写前几位（最少 4 位）：resolve 出完整 uuid，找不到/有歧义都转成
+# BenchError 给命令行看。**调用方必须用返回的完整 id**——拿原样前缀去查会查不到
+def _resolve_pid(db: "_db.Database", pid: str) -> str:
     try:
-        pid = db.resolve_project_id(pid)  # v5.2.0：允许只写前 8 位
+        return db.resolve_project_id(pid)
     except ValueError as e:
         raise BenchError(str(e)) from None
+
+
+def _require_project(db: "_db.Database", pid: str) -> tuple:
+    pid = _resolve_pid(db, pid)
     row = db.get_current(pid)
     if row is None:
         raise BenchError(f"项目 {pid} 不存在")
-    return row
+    return pid, row
 
 
 def cmd_show(db: "_db.Database", pid: str,
              hist: int | None = None) -> dict:
-    cur = _require_project(db, pid)
+    pid, cur = _require_project(db, pid)
     title = _rg(db.get_project(pid), "title")
     snaps = db.get_snapshots(pid)          # 时间正序
     if hist is not None:
@@ -225,7 +231,7 @@ def cmd_new(db: "_db.Database", sets: list[str],
 def cmd_follow(db: "_db.Database", pid: str, sets: list[str],
                note: str | None = None) -> tuple[str, object]:
     cfg = _cfg()
-    _require_project(db, pid)
+    pid, _cur = _require_project(db, pid)
     given = _parse_sets(sets)
     if note and "followup_note" in cfg.names:
         given.setdefault("followup_note", note)
@@ -471,15 +477,14 @@ def cmd_fav_delete(db: "_db.Database", name: str) -> None:
 
 def cmd_fav_add(db: "_db.Database", name: str, ids: list[str]) -> None:
     cid = _find_collection(db, name)
-    for pid in ids:
-        _require_project(db, pid)
-    db.collection_add(cid, ids)
+    resolved = [_require_project(db, pid)[0] for pid in ids]
+    db.collection_add(cid, resolved)
 
 
 def cmd_fav_remove(db: "_db.Database", name: str, ids: list[str]) -> None:
     cid = _find_collection(db, name)
     for pid in ids:
-        db.collection_remove(cid, pid)
+        db.collection_remove(cid, _resolve_pid(db, pid))
 
 
 # ---------- cal（只读打印） ----------

@@ -125,6 +125,21 @@ def test_copy_selected_and_all(lib, tmp_path):
         d.close()
 
 
+def test_copy_accepts_short_id_prefix(lib, tmp_path):
+    """v6.3.3：db_copy 的项目 id 也认 uuid 前 8 位。"""
+    import sqlite3 as _s
+    dst = str(tmp_path / "prefix.db")
+    conn = _s.connect(lib)
+    try:
+        pid = conn.execute(
+            "SELECT id FROM projects ORDER BY rowid").fetchone()[0]
+    finally:
+        conn.close()
+    r = _run("db_copy", lib, dst, pid[:8])
+    assert r.returncode == 0, r.stderr
+    assert "已复制 1 个项目" in r.stdout
+
+
 def test_copy_requires_selection(lib, tmp_path):
     r = _run("db_copy", lib, str(tmp_path / "x.db"))
     assert r.returncode != 0

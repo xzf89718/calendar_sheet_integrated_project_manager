@@ -90,6 +90,31 @@ def test_cli_new_follow_show_roundtrip(pkg):
     assert "第 2 条历史" in r.stdout
 
 
+def test_cli_accepts_short_id_prefix(pkg):
+    """v6.3.3：项目 id 只写前 8 位也能定位（show / follow 都认）。"""
+    run_ui(pkg, "new", "--set", "customer=前缀测试")
+    short = pid_by_row(pkg)[:8]
+
+    r = run_ui(pkg, "show", short)
+    assert r.returncode == 0, r.stderr
+    assert "项目 " + short + "  前缀测试" in r.stdout
+
+    r = run_ui(pkg, "follow", short, "--note", "前缀跟进")
+    assert r.returncode == 0, r.stderr
+    assert "已追加快照" in r.stdout
+
+    r = run_ui(pkg, "show", short, "--hist", "1")
+    assert r.returncode == 0 and "前缀跟进" in r.stdout
+
+
+def test_cli_rejects_too_short_prefix(pkg):
+    """少于 4 位不给猜：报"id 前缀至少 4 位"而不是随便挑一个。"""
+    run_ui(pkg, "new", "--set", "customer=甲")
+    r = run_ui(pkg, "show", pid_by_row(pkg)[:3])
+    assert r.returncode == 1
+    assert "至少 4 位" in r.stderr
+
+
 def test_cli_show_missing_id_exit_1(pkg):
     r = run_ui(pkg, "show", "99")
     assert r.returncode == 1
