@@ -60,7 +60,7 @@ def _drop_parent(schema: str) -> str:
 def _cols_sql() -> str:
     type_of = {f["name"]: f["type"] for f in db_mod.CFG.fields}
     return ",\n    ".join(
-        f"{f} {db_mod._SQL_TYPES[type_of[f]]}" for f in FIELDS)
+        f"{f} {db_mod.SQL_TYPES[type_of[f]]}" for f in FIELDS)
 
 
 def _v0_schema() -> str:

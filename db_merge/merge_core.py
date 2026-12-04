@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 # 职责：跨库合并的纯逻辑——把 target/source 两个库比对成一份可审批的"合并计划"，
 #   校验通过后按计划执行。分两阶段：plan（只读，产出中间文件）-> apply（校验后写）。
-# 对外入口：MergeError、build_plan_3way()、render_review()、write_plan()、
-#   load_plan()、approve_plan_3way()、apply_plan_3way()、save_plan()、
-#   plan_path_for()、unresolved_actions()、fields_fingerprint()、
-#   state_fingerprint()。
-# 依赖：db（Database / SNAPSHOT_FIELDS）、config.CFG。
+# 对外入口：MergeError、check_schema()、build_plan_3way()、render_review()、
+#   write_plan()、load_plan()、approve_plan_3way()、apply_plan_3way()、
+#   save_plan()、plan_path_for()、unresolved_actions()、state_fingerprint()。
+# 依赖：db（Database / SNAPSHOT_FIELDS / SQL_TYPES）、config.CFG。
 # 约束：plan 阶段绝不写库；apply 前必须校验两个库的状态指纹与动作指纹，
 #   并且所有动作都要人工审批（approve 字段非 null）才执行。
 
@@ -13,7 +12,9 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import db as _db
@@ -35,10 +36,87 @@ class MergeError(RuntimeError):
     """合并前置条件不满足（配置不一致、库已变动、未审批等）。"""
 
 
-def fields_fingerprint(cfg: Any = None) -> str:
+# 只读打开库文件，读出 snapshots 表的 {列名: 声明类型}。用 mode=ro 是有意的：
+# Database.__init__ 会按当前配置补列（_reconcile_columns），一旦用写模式打开，
+# "缺列"这个事实就被自己抹掉了，校对必然通过。
+def _snapshot_columns(path: str) -> dict:
+    if not os.path.exists(path):
+        raise MergeError(f"库文件不存在：{path}")
+    uri = Path(path).resolve().as_uri() + "?mode=ro"
+    try:
+        conn = sqlite3.connect(uri, uri=True)
+    except sqlite3.Error as e:
+        raise MergeError(f"打不开库文件：{path}（{e}）") from e
+    try:
+        rows = conn.execute("PRAGMA table_info(snapshots)").fetchall()
+    except sqlite3.DatabaseError as e:
+        raise MergeError(f"这个文件不像是本软件的库：{path}（{e}）") from e
+    finally:
+        conn.close()
+    return {r[1]: (r[2] or "").upper() for r in rows}
+
+
+# 按 fields.json 校对**一个库文件**有没有它要求的列（名字与类型）。返回人话清单，
+# 空列表 = 这个库能参与合并。多出来的列不管：那是历史残留或别的产品字段，
+# 合并时按配置取列，不会往对面塞对不上的数据。
+def check_schema(path: str, cfg: Any = None) -> list:
     conf = cfg or CFG
-    pairs = sorted((f["name"], f["type"]) for f in conf.fields)
-    return hashlib.sha256(repr(pairs).encode("utf-8")).hexdigest()[:16]
+    cols = _snapshot_columns(path)
+    name = os.path.basename(path)
+    if not cols:
+        return [f"{name}：没有 snapshots 表，不像是本软件的库"]
+    missing, wrong = [], []
+    for f in conf.fields:
+        want = _db.SQL_TYPES[f["type"]]
+        got = cols.get(f["name"])
+        if got is None:
+            missing.append(f["name"])
+        elif got != want.upper():
+            wrong.append(f"{f['name']}（库里是 {got or '未声明类型'}，"
+                         f"fields.json 要求 {want}）")
+    out = []
+    if missing:
+        out.append(f"{name}：缺少 fields.json 要求的 {len(missing)} 列——"
+                   + "、".join(missing))
+    if wrong:
+        out.append(f"{name}：{len(wrong)} 列类型对不上——" + "；".join(wrong))
+    return out
+
+
+# 两个库文件都要过 check_schema：过了才谈得上合并（列对不上就合，数据会错位）。
+# cfg_t / cfg_s 可以各给一份 fields.json（两台机器各自带的那份）；只给一份就两边
+# 共用。两份不同时**顺带核对它们自己的字段定义**——工作流的约定是"一起合并的
+# 库，json 在生效列的名字与类型上必须一致"，约定归约定，还是查一遍。
+def check_pair(target_path: str, source_path: str,
+               cfg_t: Any = None, cfg_s: Any = None) -> list:
+    conf_t = cfg_t or cfg_s or CFG
+    conf_s = cfg_s or conf_t
+    problems = check_schema(target_path, conf_t) + check_schema(source_path, conf_s)
+    if conf_t is not conf_s:
+        problems += _config_diff(conf_t, conf_s)
+    return problems
+
+
+# 两份 fields.json 的字段定义（名字 + 类型）差在哪；一致就返回空清单
+def _config_diff(cfg_a: Any, cfg_b: Any) -> list:
+    def pairs(conf: Any) -> dict:
+        return {f["name"]: _db.SQL_TYPES[f["type"]] for f in conf.fields}
+
+    a, b = pairs(cfg_a), pairs(cfg_b)
+    only_a = [n for n in a if n not in b]
+    only_b = [n for n in b if n not in a]
+    wrong = [f"{n}（target 的 json 是 {a[n]}，source 的 json 是 {b[n]}）"
+             for n in a if n in b and a[n] != b[n]]
+    out = []
+    if only_a:
+        out.append("target 的 fields.json 多出这些字段："
+                   + "、".join(only_a))
+    if only_b:
+        out.append("source 的 fields.json 多出这些字段："
+                   + "、".join(only_b))
+    if wrong:
+        out.append("两份 fields.json 类型不同：" + "；".join(wrong))
+    return out
 
 
 def state_fingerprint(db: "_db.Database") -> str:
@@ -357,10 +435,6 @@ def _count_ahead(db_a: "_db.Database", db_b: "_db.Database", pid: str) -> int:
 
 def build_plan_3way(target_db: "_db.Database", source_db: "_db.Database",
                     target_path: str = "", source_path: str = "") -> dict:
-    fp_t, fp_s = fields_fingerprint(CFG), fields_fingerprint(CFG)
-    if fp_t != fp_s:
-        raise MergeError("两个库的 fields.json 数据定义段不一致，拒绝合并")
-
     t_ids, s_ids = _ids(target_db), _ids(source_db)
     t_del, s_del = _deleted_ids(target_db), _deleted_ids(source_db)
     names = list(_db.SNAPSHOT_FIELDS)
@@ -475,8 +549,8 @@ def build_plan_3way(target_db: "_db.Database", source_db: "_db.Database",
         "format": FORMAT_V2,
         "tool_version": getattr(CFG, "version", "") or "5.10.0",
         "created_at": datetime.now().isoformat(sep=" ", timespec="seconds"),
-        "target": {"path": target_path, "fields_fp": fp_t},
-        "source": {"path": source_path, "fields_fp": fp_s},
+        "target": {"path": target_path},
+        "source": {"path": source_path},
         "summary": _summarize_v2(actions),
         "preconditions": {
             "target_state_fp": state_fingerprint(target_db),

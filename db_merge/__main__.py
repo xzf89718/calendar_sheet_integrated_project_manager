@@ -2,6 +2,7 @@
 """跨库合并命令行入口（v5.12.0：三方合并）。
 
 用法：
+    python -m db_merge check   --target A.db --source B.db [--fields fields.json]
     python -m db_merge plan    --target A.db --source B.db [--out plan.json]
     python -m db_merge review  <plan.json>
     python -m db_merge approve <plan.json> [--all]
@@ -24,6 +25,7 @@ import argparse
 import os
 import sys
 import tempfile
+from typing import Any
 
 import db as _db
 import db_migrate
@@ -52,7 +54,51 @@ def _open_both(args: argparse.Namespace) -> tuple:
     return _open(args.target), _open(args.source)
 
 
+def _load_cfg(path: "str | None") -> Any:
+    if not path:
+        return None
+    from config import Config
+    try:
+        return Config(path=path)
+    except ValueError as e:
+        raise core.MergeError(
+            f"这份 fields.json 用不了（{path}）：{e}") from e
+
+
+# 能不能合，先看列：两个库文件里有没有 fields.json 要求的列（名字与类型）。
+# 必须**在开库之前**做——Database 开库会按配置补列，补完就查不出缺列了。
+# --fields 给一次 = 两边共用一份；给两次 = target 一份、source 一份。
+def _schema_problems(args: argparse.Namespace) -> list:
+    cfgs = [_load_cfg(x) for x in (args.fields or [])]
+    if len(cfgs) > 2:
+        raise core.MergeError(
+            "--fields 最多给两次：一次（两边共用）或两次（各一份）")
+    cfg_t = cfgs[0] if cfgs else None
+    cfg_s = cfgs[1] if len(cfgs) > 1 else None
+    return core.check_pair(args.target, args.source, cfg_t, cfg_s)
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    problems = _schema_problems(args)
+    if problems:
+        print("不能合并：库结构与 fields.json 对不上", file=sys.stderr)
+        for line in problems:
+            print(f"  - {line}", file=sys.stderr)
+        print("处理办法：换成建库时那两份 fields.json（--fields 依次给 "
+              "target、source 各一份）；确实要合并，先把两边对齐。",
+              file=sys.stderr)
+        return 1
+    print(f"可以合并：{os.path.basename(args.target)} 与 "
+          f"{os.path.basename(args.source)} 都有 fields.json 要求的列")
+    return 0
+
+
 def cmd_plan(args: argparse.Namespace) -> int:
+    problems = _schema_problems(args)
+    if problems:
+        raise core.MergeError(
+            "两个库的结构与 fields.json 对不上，不能合并：\n  - "
+            + "\n  - ".join(problems))
     print(RULE)
     t_db, s_db = _open_both(args)
     try:
@@ -133,10 +179,21 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog=RULE, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    p = sub.add_parser("check", help="只校对两个库的列与 fields.json 是否对得上")
+    p.add_argument("--target", required=True, help="主库路径")
+    p.add_argument("--source", required=True, help="被合并进来的库路径")
+    p.add_argument("--fields", action="append", metavar="JSON",
+                   help="用这份 fields.json 校对；给两次 = target、source 各一份"
+                        "（默认用本程序自己那份）")
+    p.set_defaults(func=cmd_check)
+
     p = sub.add_parser("plan", help="比对两个库，生成可裁决的合并计划（只读）")
     p.add_argument("--target", required=True, help="主库路径")
     p.add_argument("--source", required=True, help="被合并进来的库路径")
     p.add_argument("--out", help="计划文件路径（默认放 target 同目录）")
+    p.add_argument("--fields", action="append", metavar="JSON",
+                   help="用这份 fields.json 校对列；给两次 = target、source 各一份"
+                        "（默认用本程序自己那份）")
     p.set_defaults(func=cmd_plan)
 
     p = sub.add_parser("review", help="打印计划的 Markdown 版本")
