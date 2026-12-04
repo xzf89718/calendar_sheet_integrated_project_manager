@@ -2,10 +2,13 @@
 # 职责：fields.json 的校验规则（纯函数，无副作用）——返回带键路径的问题清单，
 #   供启动路径与 quick_config 共用同一份口径。
 # 对外入口：KNOWN_TYPES、CORE_DATE_KEYS、CORE_APPEND_KEY、CORE_CALENDAR_KEYS、
-#   validate_config_issues、validate_config_data。
-# 依赖：仅标准库。
+#   RESERVED_FIELD_NAMES、FIELD_NAME_RE、validate_config_issues、
+#   validate_config_data。
+# 依赖：仅标准库（re 用于字段名形状校验）。
 # 约束：**不要 import config**——config 在 import 时就实例化 CFG，配置文件坏了会
 #   直接抛 ValueError，而"配置坏了"恰恰是本模块要诊断的场景。
+
+import re
 
 # 字段类型全集（fields.json 的 type 只允许这些）
 KNOWN_TYPES = ("date", "int", "float", "text", "choice", "status")
@@ -16,6 +19,39 @@ KNOWN_TYPES = ("date", "int", "float", "text", "choice", "status")
 CORE_DATE_KEYS = ("start", "followup", "close")
 CORE_APPEND_KEY = "append"
 CORE_CALENDAR_KEYS = CORE_DATE_KEYS + (CORE_APPEND_KEY,)
+
+# 程序自己用的**保留列名**：字段写成这些名字，建表/补列时会撞上数据库自己的列
+# （`id` 之类的甚至会让 CREATE TABLE 直接报 duplicate column）。名单来自
+# snapshots / recycled_snapshots 两张表的固定列，改那边要同步改这里
+# （tests/test_config.py 有对账：db.BASE_SNAPSHOT_COLUMNS 必须都在名单里）。
+RESERVED_FIELD_NAMES = frozenset({
+    "id", "project_id", "snapshot_at", "parent_id", "changed_by",
+    "change_summary",          # snapshots 的固定列
+    "recycled_at",             # recycled_snapshots 的固定列
+    "rowid",                   # SQLite 自带隐式列
+})
+
+# 字段名必须是"安全标识符"：字母/下划线开头，只含字母数字下划线。
+# 建表语句是直接拼列名的（不做引号转义），所以空格、连字符、点、中文都会炸。
+FIELD_NAME_RE = r"^[A-Za-z_][A-Za-z0-9_]*$"
+
+# SQLite 关键字：当列名会让 ALTER TABLE / CREATE TABLE 语法错。
+# 只列"真会报错"的那批（SQLite 允许部分关键字当列名，但拼串不加引号时不稳）。
+SQL_KEYWORDS = frozenset("""
+abort action add after all alter analyze and as asc attach autoincrement
+before begin between by cascade case cast check collate column commit
+conflict constraint create cross current_date current_time current_timestamp
+database default deferrable deferred delete desc detach distinct drop each
+else end escape except exclusive exists explain fail filter first following
+for foreign from full generated glob group groups having if ignore immediate
+in index indexed initially inner insert instead intersect into is isnull join
+key last left like limit match natural no not nothing notnull null of offset
+on or order others outer over partition plan pragma preceding primary query
+raise range recursive references regexp reindex release rename replace
+restrict right rollback row rows savepoint select set table temp temporary
+then ties to transaction trigger unbounded union unique update using vacuum
+values view virtual when where window with without
+""".split())
 
 
 # 校验一条配置：返回结构化的问题清单（键路径 + 消息 + 修复建议）。
@@ -38,17 +74,41 @@ def validate_config_issues(data: object) -> list[dict]:
         add("fields", "fields 段缺失或为空（至少需要一个字段）",
             "fields 是一个数组，里面每个对象描述一个字段")
         fields = []
-    names, ftypes = set(), {}
+    names: set = set()
+    names_lower: set = set()
+    ftypes: dict = {}
     for i, f in enumerate(fields):
         if not isinstance(f, dict) or not f.get("name"):
             add(f"fields[{i}].name", f"fields 第 {i + 1} 项缺少 name",
                 "每个字段都要有 name（英文标识，程序内部用它）")
             continue
         n = f["name"]
-        if n in names:
+        if not isinstance(n, str):
+            add(f"fields[{i}].name", f"fields 第 {i + 1} 项的 name 必须是字符串",
+                'name 写成 "customer" 这样的字符串，不要写数字')
+            continue
+        bad_shape = not re.match(FIELD_NAME_RE, n)
+        if bad_shape:
+            add(f"fields[{i}].name",
+                f"字段名 {n!r} 不能用作列名：只允许字母/数字/下划线，"
+                f"且不能以数字开头",
+                '改成 "customer" / "accept_date" 这种英文标识符')
+        elif n.lower() in RESERVED_FIELD_NAMES:
+            add(f"fields[{i}].name",
+                f"字段名 {n!r} 是程序保留的列名，不能用作业务字段",
+                f"保留名：{'、'.join(sorted(RESERVED_FIELD_NAMES))}；换个名字")
+        elif n.lower() in SQL_KEYWORDS:
+            add(f"fields[{i}].name",
+                f"字段名 {n!r} 是 SQL 关键字，建表时会语法错",
+                '换个名字（例如 order → order_no）')
+        # 重名按大小写不敏感比：SQLite 的列名本身不分大小写，
+        # Name 与 name 会撞成同一列
+        dup = [other for other in names_lower if other == n.lower()]
+        if dup:
             add(f"fields[{i}].name", f"fields 里字段名重复：{n}",
-                "字段名必须唯一；改名，或删掉多余的那一项")
+                "字段名必须唯一（不分大小写）；改名，或删掉多余的那一项")
         names.add(n)
+        names_lower.add(n.lower())
         ftypes[n] = f.get("type")
         if f.get("type") not in KNOWN_TYPES:
             add(f"fields[{i}].type",

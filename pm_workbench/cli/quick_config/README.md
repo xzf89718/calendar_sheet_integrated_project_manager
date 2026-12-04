@@ -53,10 +53,15 @@ python -m pm_workbench.cli.quick_config init --out template_fields.json --force
 
 ```
 库预检：库里的 snapshots 表缺 1 个字段对应的列：budget
-库预检：  这些列会在下次启动时自动补上（旧数据保持原样，新列为空）
+库预检：  补齐要显式跑一次迁移工具（v6.2.0 起开库不再自动补列）：
+库预检：  python -m pm_workbench.core.db_migrate upgrade "库路径"
 库预检：库里有 1 个列在 fields.json 里已不存在：qty
-库预检：  SQLite 不支持删列：这些列会留着但不再被使用，不影响读写
+库预检：  可能是字段改名：旧数据还在那一列里，本工具不搬；SQLite 不支持删列
 ```
+
+`check` 同时守住**字段名的规矩**（v6.3.0）：只能是英文标识符、不能与程序保留
+列名（`id` / `project_id` / `snapshot_at` …）重名、不能是 SQL 关键字、
+重名不分大小写——详见 `FIELDS-CONFIG.md` 10.3.1。
 
 ## 图形编辑器（`edit`）
 

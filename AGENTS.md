@@ -93,7 +93,10 @@
 | `collections` / `collection_items` | 收藏夹 = **纯索引**，指向 `projects.id`；属于**本机状态**，合并时不跨库搬 |
 
 三条不变式：① 快照只增不改（改数据 = 写新快照）；② 空串 / 0 / NULL 三语义永不
-相混；③ 删除先落墓碑。**结构升级只有一条路**：主程序与各子模块开库只检查版本，
+相混；③ 删除先落墓碑。另有一条**字段名红线**（v6.3.0）：业务字段名必须是安全
+标识符，且不得与 `snapshots` / `recycled_snapshots` 的固定列重名（保留名清单
+`config_rules.RESERVED_FIELD_NAMES`，与 `db.BASE_SNAPSHOT_COLUMNS` 有守门测试
+对账）——建表语句是拼串，撞名或关键字会让改库直接失败。**结构升级只有一条路**：主程序与各子模块开库只检查版本，
 旧库一律提示"去跑 `python -m pm_workbench.core.db_migrate upgrade <库>`"（库文件一个字节不动），
 真正迁移只发生在 `db_migrate` 这个工具里。跨库合并（`db_merge`）在"快照父指针"上做三方合并：能快进
 就快进，两边都改过才生成**两个父**的合并快照，随后两个库同步成一致。
