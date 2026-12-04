@@ -5,9 +5,9 @@
     python -m db_merge plan    --target A.db --source B.db [--out plan.json]
     python -m db_merge review  <plan.json>
     python -m db_merge approve <plan.json> [--all]
-                                        [--only A01,A02] [--skip A03]
-                                        [--take-target A05] [--take-source A06]
-                                        [--set A07=135 ...]
+                                        [--only DEL-01,DEL-02] [--skip DEL-01]
+                                        [--take-target FLD-01] [--take-source FLD-02]
+                                        [--set FLD-03=135 ...]
     python -m db_merge apply   <plan.json>
     python -m db_merge gui     [--target A.db]
 
@@ -172,7 +172,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--take-source", dest="take_source",
                    help="字段冲突取 source 的值（逗号分隔的 id）")
     p.add_argument("--set", action="append", metavar="ID=值",
-                   help="字段冲突手工填第三值，可重复：--set A07=135")
+                   help="字段冲突手工填第三值，可重复：--set FLD-03=135")
     p.set_defaults(func=cmd_approve)
 
     p = sub.add_parser("apply", help="按计划执行合并")
