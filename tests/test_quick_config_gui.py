@@ -11,7 +11,7 @@ import pytest
 
 tk = pytest.importorskip("tkinter")
 
-from quick_config import edit_gui
+from pm_workbench.cli.quick_config import edit_gui
 
 BASE = {
     "product_name": "旧产品",

@@ -2,8 +2,8 @@
 """db_migrate 命令行入口（v5.20.0）：唯一的迁移入口。
 
 用法：
-    python -m db_migrate status  <库>            只读：现在第几版、要升哪几步
-    python -m db_migrate upgrade <库> [--dry-run] [--keep N] [--yes]
+    python -m pm_workbench.core.db_migrate status  <库>            只读：现在第几版、要升哪几步
+    python -m pm_workbench.core.db_migrate upgrade <库> [--dry-run] [--keep N] [--yes]
 
 设计（用户定）：主程序与各子模块开库时**只提示不迁移**，真正改结构只在这里。
 `status` 与 `--dry-run` 都只读——库文件一个字节都不动；`upgrade` 先备份再动手。
@@ -48,7 +48,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"需要升 {len(todo)} 步（会先备份原库）：")
     for line in todo:
         print(f"  · {line}")
-    print(f"\n执行迁移：python -m db_migrate upgrade \"{args.db}\"")
+    print(f"\n执行迁移：python -m pm_workbench.core.db_migrate upgrade \"{args.db}\"")
     return 0
 
 

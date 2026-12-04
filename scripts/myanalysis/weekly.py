@@ -28,7 +28,7 @@ def run_weeklies(ctx):
     for r in rows:
         label = r.get("name") or "weekly"
         out = mkdir(ctx["out"], "weekly")
-        args = ["workbench_ui", "weekly", out]
+        args = ["pm_workbench.ui", "weekly", out]
         for flag, key in (("--date-from", "date_from"),
                           ("--date-to", "date_to"),
                           ("--plan-from", "plan_from"),
@@ -45,6 +45,6 @@ def run_weeklies(ctx):
             continue
         src = srcs[-1]
         dst_dir = mkdir(ctx["out"], "clean")
-        run(["weekreport_clean", "clean", src, "-o",
+        run(["pm_workbench.tools.weekreport_clean", "clean", src, "-o",
              dst_dir / f"{Path(src).stem}_cleaned.xlsx"],
             label=f"clean:{label}", check=False)

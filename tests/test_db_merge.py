@@ -12,9 +12,9 @@ import sqlite3
 
 import pytest
 
-import db as db_mod
-from config import Config
-from db_merge import merge_core as core
+import pm_workbench.core.db as db_mod
+from pm_workbench.core.config import Config
+from pm_workbench.tools.db_merge import merge_core as core
 
 
 @pytest.fixture()
@@ -161,8 +161,8 @@ def test_two_json_files_are_cross_checked(cfg, two_dbs, tmp_path):
 
 
 def test_check_command_exit_codes(cfg, two_dbs, tmp_path, capsys):
-    """`python -m db_merge check`：能合返回 0，列对不上返回 1 并列出问题。"""
-    from db_merge import __main__ as cli
+    """`python -m pm_workbench.tools.db_merge check`：能合返回 0，列对不上返回 1 并列出问题。"""
+    from pm_workbench.tools.db_merge import __main__ as cli
 
     t, s = two_dbs
     t.create_project(customer="甲")
@@ -179,7 +179,7 @@ def test_check_command_exit_codes(cfg, two_dbs, tmp_path, capsys):
 
 def test_plan_command_refuses_before_opening(cfg, two_dbs, tmp_path, capsys):
     """`plan` 在开库之前就拒绝：缺列的库连一个字节都不会被补列改掉。"""
-    from db_merge import __main__ as cli
+    from pm_workbench.tools.db_merge import __main__ as cli
 
     t, s = two_dbs
     t.create_project(customer="甲")

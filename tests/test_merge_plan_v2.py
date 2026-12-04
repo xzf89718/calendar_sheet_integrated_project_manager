@@ -7,9 +7,9 @@ apply 层还没接（S4），这里只验证"计划说得对不对"。
 import json
 import shutil
 
-import db as db_mod
-from db_merge import judge_core as judge
-from db_merge import merge_core as core
+import pm_workbench.core.db as db_mod
+from pm_workbench.tools.db_merge import judge_core as judge
+from pm_workbench.tools.db_merge import merge_core as core
 
 
 def _fork(tmp_path):

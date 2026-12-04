@@ -37,14 +37,14 @@ function Build-One($name, $entry) {
 }
 
 try {
-    Build-One 'sales_pm'         'main.py'
-    Build-One 'db_copy'          'db_copy\copy_gui.py'
-    Build-One 'db_append'        'db_append\append_gui.py'
-    Build-One 'weekreport_clean' 'weekreport_clean\clean_gui.py'
-    Build-One 'db_assign'        'db_assign\assign_gui.py'
-    Build-One 'db_split'         'db_split\split_gui.py'
-    Build-One 'quick_config'     'quick_config\__main__.py'
-    Build-One 'db_migrate'       'db_migrate\__main__.py'
+    Build-One 'sales_pm'             'pm_workbench\entry.py'
+    Build-One 'db_copy'              'pm_workbench\tools\db_copy\copy_gui.py'
+    Build-One 'db_append'            'pm_workbench\tools\db_append\append_gui.py'
+    Build-One 'weekreport_clean'         'pm_workbench\tools\weekreport_clean\clean_gui.py'
+    Build-One 'db_assign'            'pm_workbench\tools\db_assign\assign_gui.py'
+    Build-One 'db_split'             'pm_workbench\tools\db_split\split_gui.py'
+    Build-One 'quick_config'         'pm_workbench\cli\quick_config\__main__.py'
+    Build-One 'db_migrate'           'pm_workbench\core\db_migrate\__main__.py'
 
     Copy-Item 'fields.json' 'dist\fields.json' -Force
 

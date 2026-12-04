@@ -16,8 +16,7 @@ isatty=False，一律不碰。
 import pathlib
 import sys
 
-import console_io
-
+import pm_workbench.core.console_io as console_io
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -89,8 +88,9 @@ def test_every_cli_entry_calls_it():
     # 入口可能有多层（v5.24.0 起工具进了 pm_workbench/ 包）；兼容壳不算入口，
     # 它们本身就是转发到实现，实现里已经调过。
     entries = [ROOT / "main.py"] + sorted(ROOT.glob("*/__main__.py"))         + sorted(ROOT.glob("*/*/__main__.py"))         + sorted(ROOT.glob("*/*/*/__main__.py"))
+    # 入口 = 自己定义了 main() 的文件；三行壳/main.py 只是转发，不算入口
     entries = [p for p in entries
-               if "兼容壳" not in p.read_text(encoding="utf-8")]
+               if "def main(" in p.read_text(encoding="utf-8")]
     assert len(entries) >= 10, f"入口数量不对：{len(entries)}"
     missing = [str(p.relative_to(ROOT)) for p in entries
                if "console_io.enable_utf8()" not in p.read_text(encoding="utf-8")]

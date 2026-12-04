@@ -2310,8 +2310,8 @@ wheels = [
 
 [[package]]
 name = "pm-workbench"
-version = "5.23.1"
-source = { virtual = "." }
+version = "6.0.0"
+source = { editable = "." }
 dependencies = [
     { name = "openpyxl" },
     { name = "scipy", version = "1.13.1", source = { registry = "https://pypi.tuna.tsinghua.edu.cn/simple" }, marker = "python_full_version < '3.10'" },

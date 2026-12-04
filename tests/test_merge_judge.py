@@ -6,8 +6,8 @@
 """
 import shutil
 
-import db as db_mod
-from db_merge import judge_core as judge
+import pm_workbench.core.db as db_mod
+from pm_workbench.tools.db_merge import judge_core as judge
 
 
 def _fork(tmp_path):

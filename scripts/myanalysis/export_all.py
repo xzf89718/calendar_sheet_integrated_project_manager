@@ -20,7 +20,7 @@ def run_exports(ctx):
     out = mkdir(ctx["out"], "exports")
     for r in rows:
         label = r.get("name") or "export"
-        args = ["workbench_ui", "export", out]
+        args = ["pm_workbench.ui", "export", out]
         if r.get("template"):
             args += ["--template", r["template"]]
         for w in r.get("where", []):

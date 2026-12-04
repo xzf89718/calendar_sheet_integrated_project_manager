@@ -16,7 +16,7 @@ import sys
 
 import pytest
 
-from conftest import sub_env, PROJECT_ROOT, pid_by_row
+from conftest import mod_path, sub_env, PROJECT_ROOT, pid_by_row
 from test_workbench_ui import copy_pkg, run_ui
 
 HAS_MPL = importlib.util.find_spec("matplotlib") is not None
@@ -44,7 +44,7 @@ def _rolling_labels():
     :rtype: list
     """
     from datetime import date
-    from db_analysis.algo_timeline import window_months
+    from pm_workbench.tools.db_analysis.algo_timeline import window_months
     return [lab for _y, _m, lab in window_months("rolling", today=date.today())]
 
 
@@ -55,7 +55,7 @@ def _year_labels():
     :rtype: list
     """
     from datetime import date
-    from db_analysis.algo_timeline import window_months
+    from pm_workbench.tools.db_analysis.algo_timeline import window_months
     return [lab for _y, _m, lab in window_months("year", today=date.today())]
 
 
@@ -68,7 +68,7 @@ def _month_first(index):
     :rtype: datetime.date
     """
     from datetime import date
-    from db_analysis.algo_timeline import window_months
+    from pm_workbench.tools.db_analysis.algo_timeline import window_months
     y, m, _lab = window_months("rolling", today=date.today())[index]
     return date(y, m, 1)
 
@@ -76,7 +76,7 @@ def _month_first(index):
 
 def run_ana(pkg, *argv):
     return subprocess.run(
-        [sys.executable, "-m", "db_analysis", *argv],
+        [sys.executable, "-m", mod_path("db_analysis"), *argv],
         cwd=str(pkg), capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=120)
 
 
@@ -751,7 +751,7 @@ def test_timeline_mode_year_columns(pkg):
 # ---------- timeline 纯逻辑单元测试（不 subprocess） ----------
 
 def test_timeline_window_rolling_six_back_five_fwd():
-    from db_analysis.algo_timeline import window_months
+    from pm_workbench.tools.db_analysis.algo_timeline import window_months
     from datetime import date
     months = window_months("rolling", today=date(2026, 11, 10))
     assert len(months) == 12
@@ -762,7 +762,7 @@ def test_timeline_window_rolling_six_back_five_fwd():
 
 
 def test_timeline_week_of_month_and_cell_index():
-    from db_analysis.algo_timeline import _ym_week, _cell_index, \
+    from pm_workbench.tools.db_analysis.algo_timeline import _ym_week, _cell_index, \
         window_months
     from datetime import date
     assert _ym_week("2026-11-01")[1] == 0

@@ -1,7 +1,7 @@
 # setup.ps - create one-word command shims for the db_* submodules.
 #
 # After running this script you can type, from any directory:
-#   db_split <args>        (instead of: uv run python -m db_split <args>)
+#   db_split <args>        (instead of: uv run python -m pm_workbench.tools.db_split <args>)
 #   db_copy / db_append / db_assign / db_recycled / db_analysis / db_merge /
 #   quick_config work the same.
 #
@@ -26,28 +26,30 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Bin  = Join-Path $Root "bin"
 New-Item -ItemType Directory -Force -Path $Bin | Out-Null
 
-$Modules = @(
-    "workbench_ui",
-    "db_recycled",
-    "db_split",
-    "db_copy",
-    "db_append",
-    "db_assign",
-    "db_analysis",
-    "weekreport_clean",
-    "db_merge",
-    "quick_config",
-    "db_migrate"
-)
+# command name -> dotted module path inside the pm_workbench package
+$Modules = [ordered]@{
+    "workbench_ui"   = "pm_workbench.ui"
+    "db_recycled"    = "pm_workbench.tools.db_recycled"
+    "db_split"       = "pm_workbench.tools.db_split"
+    "db_copy"        = "pm_workbench.tools.db_copy"
+    "db_append"      = "pm_workbench.tools.db_append"
+    "db_assign"      = "pm_workbench.tools.db_assign"
+    "db_analysis"    = "pm_workbench.tools.db_analysis"
+    "weekreport_clean" = "pm_workbench.tools.weekreport_clean"
+    "db_merge"       = "pm_workbench.tools.db_merge"
+    "quick_config"   = "pm_workbench.cli.quick_config"
+    "db_migrate"     = "pm_workbench.core.db_migrate"
+}
 
-foreach ($m in $Modules) {
+foreach ($m in $Modules.Keys) {
+    $target = $Modules[$m]
     $shim = Join-Path $Bin "$m.cmd"
     $lines = @(
         "@echo off",
-        "rem One-word shim for: uv run python -m $m",
+        "rem One-word shim for: uv run python -m $target",
         "set ROOT=%~dp0..",
         "set PYTHONPATH=%ROOT%;%PYTHONPATH%",
-        "uv run --project `"%ROOT%`" python -m $m %*"
+        "uv run --project `"%ROOT%`" python -m $target %*"
     )
     [System.IO.File]::WriteAllText($shim, ($lines -join "`r`n") + "`r`n")
     Write-Host ("created " + $shim)
@@ -74,6 +76,6 @@ if (($env:Path -split ";") -notcontains $Bin) {
 Write-Host ""
 Write-Host "Done. New terminals will have the commands automatically."
 Write-Host "This terminal has them too. Try one:"
-foreach ($m in $Modules) {
+foreach ($m in $Modules.Keys) {
     Write-Host ("    " + $m + " --help")
 }

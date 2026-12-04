@@ -338,7 +338,7 @@ class Database:
         self.conn.execute("PRAGMA foreign_keys=ON")
         # v5.20.0：默认**不迁移**——主程序与各子模块只检查版本，发现旧库就抛
         # db_migrate.NeedMigration，由入口提示"去哪儿迁移"；真正改结构的只有
-        # `python -m db_migrate upgrade <库>`（它自己传 migrate=True 一类的路径）。
+        # `python -m pm_workbench.core.db_migrate upgrade <库>`（它自己传 migrate=True 一类的路径）。
         # 这样别人传进来的库不会被我们偷偷升级。
         db_migrate.ensure_ready(self.conn, path, {
             "schema": _SCHEMA,

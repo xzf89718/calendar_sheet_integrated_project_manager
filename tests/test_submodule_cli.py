@@ -12,14 +12,14 @@ import sys
 
 import pytest
 
-from db import Database
-from conftest import sub_env, PROJECT_ROOT
+from pm_workbench.core.db import Database
+from conftest import mod_path, sub_env, PROJECT_ROOT
 from test_workbench_ui import copy_pkg
 
 
 def _run(mod, *argv, cwd=None):
     return subprocess.run(
-        [sys.executable, "-m", mod, *argv],
+        [sys.executable, "-m", mod_path(mod), *argv],
         capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=60,
         cwd=str(cwd or PROJECT_ROOT))
 

@@ -58,7 +58,7 @@ class Config:
         except _parse_core.ConfigSyntaxError as err:
             raise ValueError(f"fields.json 配置错误：\n- {err}") from None
         # 配置校验器（v2.6.0）：启动即全量核对 fields.json，错误逐条列出；
-        # v5.18.0 起每条后面补"（第 N 行）"，与 `python -m quick_config check`
+        # v5.18.0 起每条后面补"（第 N 行）"，与 `python -m pm_workbench.cli.quick_config check`
         # 看到的完全一致
         issues = validate_config_issues(data)
         if issues:

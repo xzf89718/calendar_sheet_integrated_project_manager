@@ -5,7 +5,7 @@
 """
 import pytest
 
-from db import diff_summary, normalize_date
+from pm_workbench.core.db import diff_summary, normalize_date
 
 
 # ---------- normalize_date：全角/中文/混合分隔符 ----------
@@ -414,7 +414,7 @@ def test_create_empty_name_falls_back(cfg, dbs, monkeypatch):
 
 def test_validate_choice_and_status_domain(cfg):
     """choice / status 越界必须拒绝，并列出合法取值。"""
-    from db import validate_field_input
+    from pm_workbench.core.db import validate_field_input
     v, err = validate_field_input("stage", "报价")
     assert (v, err) == ("报价", None)
     v, err = validate_field_input("stage", "已取消")
@@ -429,7 +429,7 @@ def test_validate_choice_and_status_domain(cfg):
 
 def test_validate_number_bounds(cfg, monkeypatch):
     """int/float 的 min/max 只在 fields.json 配了才生效。"""
-    from db import validate_field_input
+    from pm_workbench.core.db import validate_field_input
     assert validate_field_input("qty", "5") == (5, None)
     # 没配 min/max -> 不凭空造范围
     assert validate_field_input("qty", "9999") == (9999, None)
@@ -453,7 +453,7 @@ def test_validate_number_bounds(cfg, monkeypatch):
 
 def test_validate_snapshot_collects_all_errors(cfg):
     """多字段同时出错要一次列全，不是短路。"""
-    from db import validate_snapshot_fields
+    from pm_workbench.core.db import validate_snapshot_fields
     cleaned, errs = validate_snapshot_fields(
         {"qty": "abc", "start_date": "胡说", "stage": "不存在",
          "amount": "1.5"})
@@ -468,7 +468,7 @@ def test_validate_snapshot_collects_all_errors(cfg):
 
 def test_new_id_shape(cfg):
     """项目 ID 是 32 位小写十六进制，且每次都不同。"""
-    from db import new_id
+    from pm_workbench.core.db import new_id
     a, b = new_id(), new_id()
     assert len(a) == 32 and a.islower()
     int(a, 16)                      # 能当十六进制解析
@@ -477,7 +477,7 @@ def test_new_id_shape(cfg):
 
 def test_fingerprint_field_order_irrelevant(cfg):
     """字段顺序不影响快照 ID（配置顺序变了 ID 不该变）。"""
-    from db import snapshot_fingerprint as fp
+    from pm_workbench.core.db import snapshot_fingerprint as fp
     a = fp("p1", "2026-01-01 10:00:00.000000", {"b": 0, "a": "x"})
     b = fp("p1", "2026-01-01 10:00:00.000000", {"a": "x", "b": 0})
     assert a == b
@@ -485,7 +485,7 @@ def test_fingerprint_field_order_irrelevant(cfg):
 
 def test_fingerprint_distinguishes_null_empty_zero(cfg):
     """v3.13.0 红线：None / "" / 0 必须是三个不同的 ID。"""
-    from db import snapshot_fingerprint as fp
+    from pm_workbench.core.db import snapshot_fingerprint as fp
     base = "2026-01-01 10:00:00.000000"
     zero = fp("p1", base, {"a": "x", "b": 0})
     empty = fp("p1", base, {"a": "x", "b": ""})
@@ -495,7 +495,7 @@ def test_fingerprint_distinguishes_null_empty_zero(cfg):
 
 def test_fingerprint_time_and_project_matter(cfg):
     """微秒不同 / 项目不同 -> ID 不同（同项目同内容同时间才算重复）。"""
-    from db import snapshot_fingerprint as fp
+    from pm_workbench.core.db import snapshot_fingerprint as fp
     a = fp("p1", "2026-01-01 10:00:00.000000", {"a": "x"})
     b = fp("p1", "2026-01-01 10:00:00.000001", {"a": "x"})
     c = fp("p2", "2026-01-01 10:00:00.000000", {"a": "x"})
@@ -542,7 +542,7 @@ def test_legacy_db_is_migrated(tmp_path, cfg):
     path = tmp_path / "legacy.db"
     _make_legacy_db(path)
 
-    from db import Database as _Db
+    from pm_workbench.core.db import Database as _Db
     d = _Db(str(path), migrate=True)
     try:
         rows = d.conn.execute("SELECT * FROM projects").fetchall()
@@ -564,7 +564,7 @@ def test_legacy_db_is_migrated(tmp_path, cfg):
 
 def test_legacy_migration_is_idempotent(tmp_path, cfg):
     """再开一次：不再迁移、不再产生新备份。"""
-    from db import Database as _Db
+    from pm_workbench.core.db import Database as _Db
     path = tmp_path / "legacy.db"
     _make_legacy_db(path)
     d = _Db(str(path), migrate=True)
@@ -577,7 +577,7 @@ def test_legacy_migration_is_idempotent(tmp_path, cfg):
 
 def test_new_db_is_writable(tmp_path, cfg):
     """新库（TEXT 主键）正常可写，readonly 为 False。"""
-    from db import Database as _Db
+    from pm_workbench.core.db import Database as _Db
     d = _Db(str(tmp_path / "new.db"))
     try:
         pid = d.create_project(customer="甲")
@@ -620,6 +620,6 @@ def test_resolve_project_id_ambiguous(cfg, dbs, monkeypatch):
 
 
 def test_short_id_display(cfg):
-    from db import short_id
+    from pm_workbench.core.db import short_id
     assert short_id("0123456789abcdef") == "01234567"
     assert short_id("abc") == "abc"

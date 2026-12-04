@@ -25,7 +25,7 @@ def run_timelines(ctx):
     out = mkdir(ctx["out"], "timeline")
     for r in rows:
         label = r.get("name") or "timeline"
-        args = ["db_analysis", "timeline"]
+        args = ["pm_workbench.tools.db_analysis", "timeline"]
         for w in r.get("where", []):
             args += ["--where", expand_where(w)]
         if r.get("split"):

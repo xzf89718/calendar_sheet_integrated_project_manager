@@ -1,6 +1,6 @@
 [project]
 name = "pm-workbench"
-version = "5.23.1"
+version = "6.0.0"
 description = "日历表格聚合项目跟进工作台：Tkinter 桌面端 + 单 SQLite 文件的数据跟进工具"
 readme = "README.md"
 license = "MIT"
@@ -16,14 +16,37 @@ dependencies = [
 # 可选：db_analysis pie --png 出图；不装时退化为只出计数表。
 plot = ["matplotlib>=3.8"]
 
+[project.scripts]
+# 装好（uv sync / pip install -e .）之后这些命令直接在 PATH 上；
+# 与 setup.ps1 / setup.sh 造的单字命令同名同义。
+pm-workbench = "pm_workbench.entry:main"
+workbench_ui = "pm_workbench.ui.__main__:main"
+db_copy = "pm_workbench.tools.db_copy.__main__:main"
+db_append = "pm_workbench.tools.db_append.__main__:main"
+db_assign = "pm_workbench.tools.db_assign.__main__:main"
+db_split = "pm_workbench.tools.db_split.__main__:main"
+db_analysis = "pm_workbench.tools.db_analysis.__main__:main"
+db_recycled = "pm_workbench.tools.db_recycled.__main__:main"
+db_merge = "pm_workbench.tools.db_merge.__main__:main"
+weekreport_clean = "pm_workbench.tools.weekreport_clean.__main__:main"
+quick_config = "pm_workbench.cli.quick_config.__main__:main"
+db_migrate = "pm_workbench.core.db_migrate.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pm_workbench"]
+
 [dependency-groups]
 dev = ["pytest>=8.0", "mypy>=1.11"]
 exe = ["pyinstaller>=6.0"]
 
 [tool.uv]
-# 本项目不是可安装包：所有入口都以 `uv run python main.py` / `uv run python -m <包>` 运行，
-# uv 只负责创建 .venv 并装依赖，不把源码装进 site-packages（否则平铺模块的 import 行为会变）。
-package = false
+# v6.0.0：项目本身是可安装包（`pip install -e .` 后 `import pm_workbench` 可用）。
+# 入口仍是 `uv run python main.py`（三行壳）或 `python -m pm_workbench`。
+package = true
 
 # 默认走清华镜像：国内直连 pypi.org 实测约 40KB/s，镜像约 400KB/s，
 # 一次全量安装差一个数量级。海外协作者可注释掉这三行后 `uv lock` 重新生成。

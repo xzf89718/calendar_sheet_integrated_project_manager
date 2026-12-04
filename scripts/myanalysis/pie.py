@@ -36,7 +36,7 @@ def run_pies(ctx):
         if not fields:
             print(f"[{label}] fields 为空，跳过本行。")
             continue
-        args = ["db_analysis", "pie"]
+        args = ["pm_workbench.tools.db_analysis", "pie"]
         for f in fields:
             args += ["--field", f]
         for w in r.get("where", []):

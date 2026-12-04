@@ -2,7 +2,7 @@
 # setup.sh - create one-word command shims for the db_* submodules (Linux/macOS).
 #
 # After running this script you can type, from any directory:
-#   db_split <args>        (instead of: uv run python -m db_split <args>)
+#   db_split <args>        (instead of: uv run python -m pm_workbench.tools.db_split <args>)
 #   db_copy / db_append / db_assign / db_recycled / db_analysis / db_merge /
 #   quick_config work the same.
 #
@@ -25,15 +25,25 @@ mkdir -p "$BIN"
 
 MODULES="workbench_ui db_recycled db_split db_copy db_append db_assign db_analysis weekreport_clean db_merge quick_config db_migrate"
 
+module_path() {
+    case "$1" in
+        workbench_ui)     echo "pm_workbench.ui" ;;
+        quick_config)     echo "pm_workbench.cli.quick_config" ;;
+        db_migrate)       echo "pm_workbench.core.db_migrate" ;;
+        *)                echo "pm_workbench.tools.$1" ;;
+    esac
+}
+
 for m in $MODULES; do
+    target="$(module_path "$m")"
     shim="$BIN/$m"
     cat > "$shim" <<EOF
 #!/usr/bin/env bash
-# One-word shim for: uv run python -m $m
+# One-word shim for: uv run python -m $target
 SELF="\$(readlink -f "\${BASH_SOURCE[0]}")"
 PKG_ROOT="\$(cd "\$(dirname "\$SELF")/.." && pwd)"
 export PYTHONPATH="\$PKG_ROOT\${PYTHONPATH:+:\$PYTHONPATH}"
-exec uv run --project "\$PKG_ROOT" python -m $m "\$@"
+exec uv run --project "\$PKG_ROOT" python -m $target "\$@"
 EOF
     chmod +x "$shim"
     echo "created $shim"

@@ -4,7 +4,7 @@
 #
 #   **v5.20.0 起分工变了**：主程序与各子模块开库时**只检查、不迁移**——发现旧库
 #   就抛 NeedMigration，由入口提示"去哪儿迁移"；真正改结构的只有本包的命令行
-#   `python -m db_migrate upgrade <库>`（`status` 只读预估）。
+#   `python -m pm_workbench.core.db_migrate upgrade <库>`（`status` 只读预估）。
 #
 # 对外入口：ensure_ready()（Database.__init__ 调它）、migrate()、mark_current()、
 #   plan()、describe_pending()、hint()、MigrationError、NeedMigration、
@@ -383,7 +383,7 @@ def migrate(conn: sqlite3.Connection, db_path: str,
 # 给所有入口共用的一句人话提示：告诉他们"数据没动、去哪儿迁移"
 def hint(exc: NeedMigration) -> str:
     steps = "\n".join(f"  · v{v}：{desc}" for v, desc, _fn in exc.steps)
-    tool = f'python -m db_migrate upgrade "{exc.db_path}"'
+    tool = f'python -m pm_workbench.core.db_migrate upgrade "{exc.db_path}"'
     return (f"这个库还是旧结构（v{exc.from_version} → v{exc.to_version}），"
             f"数据没有动。\n"
             f"要升级的步骤：\n{steps}\n"

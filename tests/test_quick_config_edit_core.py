@@ -11,7 +11,7 @@ import os
 
 import pytest
 
-from quick_config import edit_core, init_core, lint_core
+from pm_workbench.cli.quick_config import edit_core, init_core, lint_core
 
 BASE = {
     "product_name": "旧产品",

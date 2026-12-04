@@ -72,20 +72,22 @@ def test_no_lint_suppressions_in_source():
 def test_agents_framework_lists_all_subpackages():
     """AGENTS ③ 的子包清单必须与真实目录一一对应（加子包要一起改文档）。
 
-    判定"子包"的标准：根目录下同时有 `__init__.py` 与 `__main__.py` 的目录
-    ——这正是 AGENTS ③ 约定的 `<name>/{__init__.py, *_core.py, __main__.py, README.md}`
-    形态。
+    v6.0.0 起整个项目在 `pm_workbench/` 包里，所以扫的是包内：同时有
+    `__init__.py` 与 `__main__.py` 的目录就是"可执行子包"，AGENTS ③ 必须用
+    点路径（`pm_workbench.ui` 这种）逐个列出来。
     """
     agents = (PROJECT_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     section = agents.split("## ③ 项目框架")[1].split("## ④")[0]
-    real = sorted(
-        p.name for p in PROJECT_ROOT.iterdir()
-        if p.is_dir() and (p / "__init__.py").exists()
-        and (p / "__main__.py").exists()
-        and p.name not in SKIP_TOP)
-    assert real, "应该至少有一个子包"
+    pkg = PROJECT_ROOT / "pm_workbench"
+    real = []
+    for path in pkg.rglob("*"):
+        if not path.is_dir() or "__pycache__" in path.parts:
+            continue
+        if (path / "__init__.py").exists() and (path / "__main__.py").exists():
+            real.append(".".join(path.relative_to(PROJECT_ROOT).parts))
+    real = sorted(real)
+    assert real, "应该至少有一个可执行子包"
     missing = [n for n in real if f"`{n}`" not in section]
-    stale = [n for n in ("workbench_ui", "db_merge", "quick_config")
-             if f"`{n}`" in section and n not in real]
     assert missing == [], "AGENTS ③ 的子包清单漏了：" + "、".join(missing)
-    assert stale == [], "AGENTS ③ 列了不存在的子包：" + "、".join(stale)
+    # 反向：还写着"根目录平铺核心模块"就说明文档没跟上 v6.0.0 的包结构
+    assert "根目录平铺核心模块" not in section,         "AGENTS ③ 还写着平铺目录，v6.0.0 起代码在 pm_workbench/ 包里"
