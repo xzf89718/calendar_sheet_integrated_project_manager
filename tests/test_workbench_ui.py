@@ -408,8 +408,12 @@ def test_cmd_cal(cfg, seeded, monkeypatch):
     entries = bc.cmd_cal(db, 2026, 1)
     assert any(e[0] == "2026-01-05" for e in entries)
     day = bc.cmd_cal(db, 2026, 1, 5)
-    first_pid = seeded.list_projects(include_closed=True)[0]["id"]
-    assert len(day) == 1 and day[0][3] == first_pid
+    # 按内容挑：只有 start_date=2026-01-05 的那个项目该出现在这一天。
+    # 不能用 list_projects()[0]——它按 created_at DESC 排，跨越秒边界时会变。
+    expected = [r["id"] for r in seeded.list_projects(include_closed=True)
+                if r["start_date"] == "2026-01-05"]
+    assert len(expected) == 1
+    assert len(day) == 1 and day[0][3] == expected[0]
 
 
 def test_backup_database(cfg, dbs, monkeypatch, tmp_path):
