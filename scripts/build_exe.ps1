@@ -11,9 +11,9 @@
 # ============================================
 $ErrorActionPreference = 'Stop'
 
-# Repo root = this script's own directory (robust in powershell.exe and pwsh)
-$Root = $PSScriptRoot
-if (-not $Root) { $Root = (Get-Location).Path }
+# Repo root = parent of this scripts/ folder (v6.0.1: moved into scripts/)
+$Root = Split-Path -Parent $PSScriptRoot
+if (-not $PSScriptRoot) { $Root = (Get-Location).Path }
 
 function Build-One($name, $entry) {
     Write-Host "`n=== Building $name (entry: $entry) ===" -ForegroundColor Cyan

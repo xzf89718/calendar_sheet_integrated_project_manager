@@ -1,20 +1,10 @@
 # -*- coding: utf-8 -*-
-"""提交前大文件体检：列出将要入库的、超过阈值的文件。
-
-默认只看**暂存区**（`git diff --cached`），即"这次 commit 会进仓库的东西"；
-`--all` 改看整个工作树里被 git 跟踪的文件。
-
-用法：:
-
-    uv run python scripts/check_big_files.py              # 暂存区，阈值 1 MiB
-    uv run python scripts/check_big_files.py --all         # 已跟踪文件
-    uv run python scripts/check_big_files.py --limit 2     # 阈值 2 MiB
-
-阈值单位是 MiB（1048576 字节）。只读检查，从不改文件、从不删文件。
-
-退出码：0 = 没有超限文件；1 = 有超限文件（需人工审核后再决定是否提交）；
-2 = 参数错误。
-"""
+# 职责：提交前的大文件体检——列出将要入库的、超过阈值的文件（只读，从不改/删文件）。
+#   默认只看暂存区（git diff --cached，即"这次 commit 会进仓库的东西"），
+#   --all 改看整个工作树里被 git 跟踪的文件；阈值单位 MiB。
+# 对外入口：main()（退出码 0 = 干净，1 = 有超限需人工审核，2 = 参数错误）。
+# 依赖：标准库 + git 命令（不在仓库里时 git_lines 返回空列表，不炸）。
+# 约束：发现超限必须停下交用户审核，不许自动提交或自动删除。
 import argparse
 import os
 import subprocess
@@ -24,14 +14,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_LIMIT_MIB = 1.0
 
 
+# 跑一条 git 命令，按行返回输出；git 不存在或返回非零都给空列表（调用方按"没文件"处理）
 def git_lines(*args):
-    """跑一条 git 命令，按行返回输出。
-
-    :param args: 传给 git 的参数（不含 "git" 本身）。
-    :type args: str
-    :return: 去空行后的输出行列表；命令失败时返回空列表。
-    :rtype: list
-    """
     try:
         out = subprocess.run(["git", *args], cwd=ROOT, capture_output=True,
                              text=True, check=False)
@@ -42,30 +26,16 @@ def git_lines(*args):
     return [ln for ln in out.stdout.splitlines() if ln.strip()]
 
 
+# 待检查的相对路径：scan_all=True 取所有被跟踪的文件，否则只取暂存区的新增/修改
 def target_files(scan_all):
-    """列出待检查的相对路径（仓库根为基准）。
-
-    :param scan_all: True = 所有被 git 跟踪的文件；False = 仅暂存区新增/修改的文件。
-    :type scan_all: bool
-    :return: 相对路径列表。
-    :rtype: list
-    """
     if scan_all:
         return git_lines("ls-files")
     listed = git_lines("diff", "--cached", "--name-only", "--diff-filter=ACMR")
     return [p for p in listed if os.path.isfile(os.path.join(ROOT, p))]
 
 
+# 挑出超过阈值的文件，按大小降序：[（相对路径, 字节数）, ...]
 def oversized(paths, limit_bytes):
-    """挑出超过阈值的文件。
-
-    :param paths: 相对仓库根的路径列表。
-    :type paths: list
-    :param limit_bytes: 阈值（字节）。
-    :type limit_bytes: int
-    :return: [(相对路径, 字节数), ...]，按字节数降序。
-    :rtype: list
-    """
     hits = []
     for rel in paths:
         full = os.path.join(ROOT, rel)
@@ -80,11 +50,6 @@ def oversized(paths, limit_bytes):
 
 
 def main():
-    """CLI 入口：打印超限文件清单，0 = 干净，1 = 有超限。
-
-    :return: 0 = 没有超限文件；1 = 有超限文件需要人工审核。
-    :rtype: int
-    """
     ap = argparse.ArgumentParser(description="提交前大文件体检（只读）")
     ap.add_argument("--all", action="store_true",
                     help="检查所有被 git 跟踪的文件（默认只查暂存区）")

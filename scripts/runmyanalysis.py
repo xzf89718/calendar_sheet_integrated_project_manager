@@ -1,25 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""runmyanalysis.py - pm_workbench 本地一键分析
-
-用法（项目根目录下）：
-    python scripts/runmyanalysis.py
-
-组织方式（v2，2026-11-12 用户重定）：不是"一个开关跑全部"，而是
-四张任务清单——导出 / 周报 / 饼图 / 时间线，每行一个任务，
-行首 "on": True/False 选用，删行也行。每行的参数就是对应 CLI
-接口的开放，改行即调参。
-
-实现拆在 scripts/myanalysis/ 包内（common / export_all / weekly /
-pie / timeline），全部通过项目 CLI（python -m ...）调用，
-不 import 项目内部实现。
-
-日期小令牌（where / from / to 的值里可用）：
-    @today        = 今天
-    @today-30d    = 30 天前
-    @today-1m     = 一个月前（日历月，同日；月底自动钳制）
-例："start_date=@today-1m~@today" = 过去一个月内开始的项目。
-"""
+# 职责：pm_workbench 的本地一键分析入口——读本文件里的四张任务清单
+#   （导出 / 周报 / 饼图 / 时间线），逐行调项目 CLI（python -m ...）。
+#   实现拆在 scripts/myanalysis/（common / export_all / weekly / pie / timeline），
+#   不 import 项目内部实现。
+# 对外入口：main()；参数区 EXPORTS / WEEKLIES / PIES / TIMELINES / OUT_DIR。
+# 依赖：myanalysis 五个模块 + 标准库；被调的是 pm_workbench 的各子包。
+# 约束：只读为主（导出/周报/分析），改 pm_workbench 的只有 weekly 的清洗那一步；
+#   日期小令牌 @today / @today-30d / @today-1m（日历月，同日钳制）可用在
+#   where / from / to 的值里，例："start_date=@today-1m~@today" = 过去一个月。
+#
+# 用法（项目根目录下）：uv run python scripts/runmyanalysis.py
 from pathlib import Path
 import sys
 
@@ -97,13 +88,8 @@ TIMELINES = [
 # ===========================================================================
 
 
+# 把四张任务清单收成一次运行的上下文：{"out": Path, "exports": ..., ...}
 def _ctx():
-    """汇总四张任务清单为一次运行的上下文 dict。
-
-    :return: {"out": 输出目录 Path, "exports": ..., "weeklies": ...,
-        "pies": ..., "timelines": ...}。
-    :rtype: dict
-    """
     return {
         "out": Path(OUT_DIR).expanduser(),
         "exports": EXPORTS,
@@ -113,11 +99,8 @@ def _ctx():
     }
 
 
+# 依次跑导出 / 周报 / 饼图 / 时间线；产出全进 OUT_DIR，最后打印清单
 def main():
-    """本地一键分析入口：依次跑导出 / 周报 / 饼图 / 时间线四组任务。
-
-    产出全部进 OUT_DIR（自动创建），完成后打印产出文件清单。
-    """
     ctx = _ctx()
     ctx["out"].mkdir(parents=True, exist_ok=True)
     print(f"输出文件夹：{ctx['out']}")

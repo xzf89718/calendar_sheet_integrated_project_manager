@@ -1,4 +1,4 @@
-# 日历表格聚合项目跟进工作台 v6.0.0
+# 日历表格聚合项目跟进工作台 v6.0.1
 
 <img src="icon/pm_workbench_icon.png" width="300" alt="日历·表格·分析">
 
@@ -29,10 +29,20 @@ SQLite 数据库 .db 文件**里——复制即备份，任何 SQLite 工具可�
 包管理与环境管理统一用 [uv](https://docs.astral.sh/uv/)（v4.0.0 起，
 不再使用 `requirements.txt` / 手动 venv）：
 
-```bash
-# 1. 装 uv（一次即可；Windows 也可 winget install astral-sh.uv）
-pip install uv
+```powershell
+# 1. 装 uv（一次即可）。Windows 用 PowerShell 官方安装脚本：
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+#    也可以用 winget：winget install --id=astral-sh.uv -e
+#    装完重开一个终端（安装脚本会把 uv 放进 PATH）；以后升级用 uv self update
+```
 
+```bash
+# 1'. macOS / Linux（bash）用官方安装脚本：
+curl -LsSf https://astral.sh/uv/install.sh | sh
+#    没有 curl 就用：wget -qO- https://astral.sh/uv/install.sh | sh
+```
+
+```bash
 # 2. 解压后进入文件夹，按 pyproject.toml + uv.lock 建 .venv 并装依赖
 #    （Excel 导入导出 + Windows 通知；锁文件保证跨机器版本一致）
 uv sync
@@ -53,7 +63,7 @@ uv run python -m pm_workbench.tools.db_analysis pie --field city
 （国内直连 pypi.org 慢一个数量级），海外使用可以把那三行
 `[[tool.uv.index]]` 注释掉再 `uv lock`。饼图 PNG 是可选能力：
 `uv sync --extra plot`。打包成 exe（可选）：
-`uv sync --group exe` 后运行 `build_exe.ps1`（PowerShell），dist
+`uv sync --group exe` 后运行 `scripts/build_exe.ps1`（PowerShell），dist
 目录整个拷走即用。
 
 ## 二、让 AI 帮你部署和安装

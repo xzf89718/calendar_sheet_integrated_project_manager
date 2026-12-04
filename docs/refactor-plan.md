@@ -87,7 +87,7 @@ pmwb/                        ← 顶层包（名字见 §5-1）
     db_copy/ db_append/ db_split/ db_assign/ db_recycled/ db_merge/ db_analysis/
     weekreport_clean/
 main.py                      ← 兼容薄壳：from pmwb.__main__ import main
-fields.json  icon/  scripts/  tests/  docs/  setup.*  build_exe.ps1
+fields.json  icon/  tests/  docs/  scripts/（含 setup.* 与 build_exe.ps1）
 ```
 
 配套：

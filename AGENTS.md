@@ -154,7 +154,9 @@
   多出来的 skip 通常是"没装 matplotlib"这类可选能力，见 task_testing）。
 - **类型检查**：`uv run mypy .`（期望 `Success: no issues found in NN source files`）。
   门禁 = 这两条都过。
-- **打包**：`pwsh ./build_exe.ps1`（先 `uv sync --group exe`），产物平铺在 `dist/`。
+- **打包**：`pwsh ./scripts/build_exe.ps1`（先 `uv sync --group exe`），产物平铺在 `dist/`。
+- **单字命令**：`scripts/setup.ps1` / `scripts/setup.sh` 生成 `bin/` shim 并加 PATH
+  （装了包之后 `[project.scripts]` 的命令也在，二选一）。
 - **环境变量**：运行期软件不读任何环境变量（不联网）。构建侧只有 uv 的
   `UV_DEFAULT_INDEX`（默认已指向清华镜像，见 `pyproject.toml`）。
 - **数据位置**：`BASE_DIR` 下 `fields.json` 同目录的 `.db`；备份 = 复制该文件。

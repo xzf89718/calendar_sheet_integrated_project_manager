@@ -2,6 +2,26 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.0.1**（2026-12-05，清理：脚本注释统一、setup/打包脚本收进 scripts/）
+  - `scripts/` 全部按源码的注释标准改写（v6.0.1 起与 `pm_workbench/` 同标准）：
+    模块 docstring 换成文件头 `# 职责 / 对外入口 / 依赖 / 约束`，删掉函数级
+    docstring 与复述代码的行内注释，只留"坑 / 用户决策 / 历史 BUG"那类；
+    `tests/` 仍保留 docstring（pytest -v 要显示用例意图）
+  - `scripts/` 收拢到一处：`setup.ps1` / `setup.sh` / `build_exe.ps1` 从根目录
+    搬进来（脚本里"仓库根 = 上一级"，用法改成 `scripts/...`），README、
+    `scripts/README.md`、AGENTS ②、`docs/refactor-plan` 的路径同步
+  - 删掉 `DELETED-FILES.txt` 与 `apply-deleted.ps1`（当年迁移遗留的临时件，
+    已无用）
+  - 守门测试：`tests/test_code_style.py` 的"函数不许有 docstring"现在覆盖
+    `scripts/`（只留 `tests/` 例外），并新增"每个脚本开头要有 `# 职责` 文件头"
+    与"测试模块要有 docstring"两条对账
+  - README 的装 uv 说明换成官方安装脚本（不再推荐 `pip install uv`）：
+    Windows 用 `powershell -ExecutionPolicy ByPass -c "irm
+    https://astral.sh/uv/install.ps1 | iex"`（或 `winget install
+    --id=astral-sh.uv -e`），macOS/Linux 用
+    `curl -LsSf https://astral.sh/uv/install.sh | sh`，升级用 `uv self update`
+  - mypy 全绿；pytest 全绿
+
 - **v6.0.0**（2026-12-05，重构 S3+S4：整个项目收进 `pm_workbench` 包，可 `import`）
   - **目录**：产品代码全部搬进可安装包 `pm_workbench/`，根目录只剩
     `fields.json`（产品形态）、`main.py`（三行壳）、`pyproject.toml`、`tests/`、

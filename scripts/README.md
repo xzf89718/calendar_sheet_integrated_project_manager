@@ -1,20 +1,23 @@
 # scripts/ —— 开发者脚本
 
-面向开发者/高级用户的辅助脚本，普通使用者不需要碰这里。
-全部脚本锚定仓库根目录的 `fields.json` 与数据库，无额外配置。
+面向开发者/高级用户的辅助脚本，普通使用者不需要碰这里（双击 exe 即可）。
+全部脚本锚定仓库根的 `fields.json` 与数据库，无额外配置。
 
 | 文件 | 作用 | 用法 |
 |------|------|------|
-| `runmyanalysis.py` | 本地一键分析：四张任务清单（导出/周报/饼图/时间线），每行一个任务，参数全在行上，支持 `@today` / `@today-1m` 日期令牌；改文件头参数区即可 | `uv run python scripts/runmyanalysis.py`（先跑 `setup.ps1` / `setup.sh` 生成 shim 后有短命令） |
+| `setup.ps1` / `setup.sh` | 生成单字命令 shim（`db_copy` / `db_merge` / `quick_config` …）到 `bin/` 并加进 PATH；Windows 用 ps1，Linux/macOS 用 sh | `powershell -ExecutionPolicy Bypass -File scripts/setup.ps1` / `bash scripts/setup.sh`。装了包（`uv sync`）也可以直接用 `[project.scripts]` 里的命令，二选一 |
+| `build_exe.ps1` | PyInstaller 打 8 个 exe 到 `dist/`（先 `uv sync --group exe`） | `pwsh ./scripts/build_exe.ps1` |
+| `runmyanalysis.py` | 本地一键分析：四张任务清单（导出/周报/饼图/时间线），每行一个任务，参数全在行上，支持 `@today` / `@today-1m` 日期令牌；改文件头参数区即可 | `uv run python scripts/runmyanalysis.py` |
 | `myanalysis/` | runmyanalysis 的任务执行内核（common 工具 + export_all / pie / timeline / weekly 四个执行器），被 runmyanalysis.py 调用，一般不直接运行 | — |
-| `show_icon.py` | 品牌图标字符画重采样：把 `icon/pm_workbench_icon.png` 转成终端字符画，写回 show_icon.ps1 / show_icon.sh 薄脚本 | `uv run python scripts/show_icon.py [--cols 48]` |
-| `show_icon.ps1` / `show_icon.sh` | 重采样产物：纯薄脚本（ps1 走 [Console] 颜色 / sh 走 ANSI），CLI 启动时 `--show-icon` 只执行它们、零 PNG 解码 | 由 CLI 自动调用，也可手动运行看效果 |
+| `check_big_files.py` | 提交前大文件体检：默认只看暂存区，超 1 MiB 就报（超限必须停下人工审核） | `uv run python scripts/check_big_files.py [--all] [--limit MIB]` |
+| `show_icon.ps1` / `show_icon.sh` | 终端品牌字符画（纯薄脚本：ps1 走 [Console] 颜色 / sh 走 ANSI），CLI 启动时 `--show-icon` 只执行它们、零 PNG 解码 | 由 CLI 自动调用，也可手动运行看效果 |
 
 注意：
 
-- `show_icon.ps1` / `show_icon.sh` 是生成产物，换图标后必须重跑
-  `show_icon.py` 再生（脚本头部有 mtime/size 溯源标记可核对）；
-- 跑过 pytest 后这两个文件可能出现换行符污染（`git status` 显示
+- 品牌图标的重采样器在 `pm_workbench/ui/show_icon.py`（`uv run python -m
+  pm_workbench.ui.show_icon`），换图标后必须重跑它再生上面两个薄脚本
+  （脚本头部有 mtime/size 溯源标记可核对）；
+- 跑过 pytest 后这两个薄脚本可能出现换行符污染（`git status` 显示
   modified），属良性，`git checkout --` 还原即可；
 - 全部 PowerShell 脚本保持纯英文，避免 Windows PowerShell 5.1
   非 ASCII 编码问题。
