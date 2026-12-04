@@ -329,13 +329,17 @@ def diff_summary(old: "sqlite3.Row | dict | None", new: dict) -> str:
 # 持有 sqlite3 连接（Row 工厂），对外提供项目/快照写入、
 # 列表查询引擎、收藏夹、回收站搬运、日历与周报取数。
 class Database:
-    def __init__(self, path: str = "sales_pm.db") -> None:
+    def __init__(self, path: str = "sales_pm.db",
+                 *, migrate: bool = False) -> None:
         self.db_path = path                  # v3.3.0：备份等场景要用
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=ON")
-        # v5.3.0：先跑版本迁移（旧库在这里就地升级），再建表/补列
-        db_migrate.migrate(self.conn, path, {
+        # v5.20.0：默认**不迁移**——主程序与各子模块只检查版本，发现旧库就抛
+        # db_migrate.NeedMigration，由入口提示"去哪儿迁移"；真正改结构的只有
+        # `python -m db_migrate upgrade <库>`（它自己传 migrate=True 一类的路径）。
+        # 这样别人传进来的库不会被我们偷偷升级。
+        db_migrate.ensure_ready(self.conn, path, {
             "schema": _SCHEMA,
             "parents_sql": _PARENTS_SQL,
             "recycled_schema": _recycled_schema_sql(),
@@ -344,7 +348,7 @@ class Database:
             "new_id": new_id,
             "fingerprint": snapshot_fingerprint,
             "snapshot_fields": SNAPSHOT_FIELDS,
-        })
+        }, allow_migrate=migrate)
         self.conn.executescript(_SCHEMA)
         self.conn.executescript(_PARENTS_SQL)   # v5.8.0：父指针全量表（含额外父）
         db_migrate.mark_current(self.conn)   # 空库/已升级库幂等盖章

@@ -36,7 +36,8 @@ $Modules = @(
     "db_analysis",
     "weekreport_clean",
     "db_merge",
-    "config_human"
+    "config_human",
+    "db_migrate"
 )
 
 foreach ($m in $Modules) {

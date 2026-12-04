@@ -190,6 +190,9 @@ def main(argv: "list[str] | None" = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         return args.func(args)
+    except db_migrate.NeedMigration as e:
+        print(db_migrate.hint(e), file=sys.stderr)
+        return 1
     except (core.MergeError, db_migrate.MigrationError) as e:
         print(f"合并失败：{e}", file=sys.stderr)
         return 1
@@ -198,6 +201,9 @@ def main(argv: "list[str] | None" = None) -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except db_migrate.NeedMigration as e:
+        print(db_migrate.hint(e), file=sys.stderr)
+        sys.exit(1)
     except db_migrate.MigrationError as e:
         print(f"数据库升级失败：{e}", file=sys.stderr)
         sys.exit(1)

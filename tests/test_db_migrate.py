@@ -77,11 +77,50 @@ def _make_legacy_db(pkg):
         conn.close()
 
 
-def test_e2e_legacy_db_is_migrated_and_readable_by_software(pkg):
-    """端到端：旧库被软件打开时自动迁移，list 读得到、数据条数不变、留备份。"""
-    _make_legacy_db(pkg)
-    assert (pkg / "sales_pm.db").exists()
+def _sha(path) -> str:
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
+
+def test_e2e_legacy_db_only_gets_a_hint_from_the_app(pkg):
+    """v5.20.0：主程序只**提示**、不迁移——库文件一个字节都不许动。"""
+    _make_legacy_db(pkg)
+    db_file = pkg / "sales_pm.db"
+    before = _sha(db_file)
+
+    r = _run("workbench_ui", "list", cwd=pkg)
+    assert r.returncode == 1
+    assert "还是旧结构" in r.stderr
+    assert "db_migrate upgrade" in r.stderr        # 告诉用户去哪儿迁移
+    assert _sha(db_file) == before, "只提示、不许动库"
+    assert not list(pkg.glob("sales_pm.db.backup_*.db")), "没迁移就不该有备份"
+
+    r = _run("db_analysis", "pie", "--field", "customer", cwd=pkg)
+    assert r.returncode == 1
+    assert "还是旧结构" in r.stderr
+    assert _sha(db_file) == before
+
+
+def test_e2e_migrate_tool_then_software_reads_it(pkg):
+    """迁移工具升级 → 软件读得到；数据条数不变、id 已是 uuid、留了备份。"""
+    _make_legacy_db(pkg)
+    db_file = pkg / "sales_pm.db"
+
+    # ① 先看会跑哪几步（只读）
+    before = _sha(db_file)
+    r = _run("db_migrate", "status", str(db_file), cwd=pkg)
+    assert r.returncode == 0, r.stderr
+    assert "当前结构版本：v0" in r.stdout
+    assert _sha(db_file) == before, "status 只读"
+
+    # ② 真迁移
+    r = _run("db_migrate", "upgrade", str(db_file), "--yes", cwd=pkg)
+    assert r.returncode == 0, r.stderr
+    assert "迁移完成" in r.stdout
+    backups = list(pkg.glob("sales_pm.db.backup_*.db"))
+    assert len(backups) == 1
+
+    # ③ 软件现在读得到
     r = _run("workbench_ui", "list", cwd=pkg)          # 默认只看 open
     assert r.returncode == 0, r.stderr
     assert "共 1 条" in r.stdout and "武汉" in r.stdout
@@ -91,7 +130,7 @@ def test_e2e_legacy_db_is_migrated_and_readable_by_software(pkg):
     assert "共 2 条" in r.stdout and "戊" in r.stdout
 
     # 数据完整性：迁移后仍是 2 个项目 3 条快照，且 id 已是 uuid
-    conn = sqlite3.connect(str(pkg / "sales_pm.db"))
+    conn = sqlite3.connect(str(db_file))
     try:
         assert conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 2
         assert conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0] == 3
@@ -104,18 +143,19 @@ def test_e2e_legacy_db_is_migrated_and_readable_by_software(pkg):
     finally:
         conn.close()
 
-    backups = list(pkg.glob("sales_pm.db.backup_*.db"))
-    assert len(backups) == 1
-
-    # 再跑一次：不再迁移、不新增备份（幂等）
-    r = _run("workbench_ui", "list", cwd=pkg)
+    # 再跑一次迁移工具：已是最新，不新增备份（幂等）
+    r = _run("db_migrate", "upgrade", str(db_file), "--yes", cwd=pkg)
     assert r.returncode == 0, r.stderr
+    assert "不需要迁移" in r.stdout
     assert len(list(pkg.glob("sales_pm.db.backup_*.db"))) == 1
 
 
 def test_e2e_migrated_db_works_for_analysis(pkg):
     """迁移后的库能被只读分析工具正常读（pie 出统计）。"""
     _make_legacy_db(pkg)
+    r = _run("db_migrate", "upgrade", str(pkg / "sales_pm.db"), "--yes",
+             cwd=pkg)
+    assert r.returncode == 0, r.stderr
     r = _run("db_analysis", "pie", "--field", "customer", "--closed",
              cwd=pkg)
     assert r.returncode == 0, r.stderr
@@ -134,7 +174,7 @@ def test_migration_failure_rolls_back(pkg, monkeypatch):
                         [(1, "注入失败步骤", _boom)])
     with pytest.raises(db_migrate.MigrationError) as ei:
         Database = db_mod.Database
-        Database(str(pkg / "sales_pm.db"))
+        Database(str(pkg / "sales_pm.db"), migrate=True)
     assert "注入的失败" in str(ei.value)
     assert "backup_" in str(ei.value)        # 留痕里带备份路径
     assert len(list(pkg.glob("sales_pm.db.backup_*.db"))) == 1
@@ -189,7 +229,7 @@ def test_upgrade_from_golden_v1_fixture(tmp_path):
               conn.execute("SELECT COUNT(*) FROM recycled_projects").fetchone()[0])
     conn.close()
 
-    d = db_mod.Database(str(dst))
+    d = db_mod.Database(str(dst), migrate=True)
     try:
         assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
             db_migrate.CURRENT_VERSION
@@ -220,7 +260,7 @@ def test_user_version_lost_needs_column_check(tmp_path):
     conn.commit()
     conn.close()
 
-    d = db_mod.Database(str(dst))
+    d = db_mod.Database(str(dst), migrate=True)
     try:
         assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
             db_migrate.CURRENT_VERSION
@@ -241,7 +281,7 @@ def test_user_version_lost_and_structure_is_current(tmp_path):
     conn.execute("PRAGMA user_version=0")
     conn.commit()
     conn.close()
-    db_mod.Database(str(dst)).close()               # 先升到最新结构
+    db_mod.Database(str(dst), migrate=True).close()  # 先升到最新结构
     for bak in tmp_path.glob("dumped.db.backup_*.db"):
         bak.unlink()                                # 清掉上一次的备份
 
@@ -250,7 +290,7 @@ def test_user_version_lost_and_structure_is_current(tmp_path):
     conn.commit()
     conn.close()
 
-    d = db_mod.Database(str(dst))
+    d = db_mod.Database(str(dst), migrate=True)
     try:
         assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
             db_migrate.CURRENT_VERSION
@@ -311,7 +351,7 @@ def test_migration_v1_backfills_tombstones(tmp_path):
     conn.close()
     assert recycled, "golden 库里应有 1 个回收项目"
 
-    d = db_mod.Database(str(dst))
+    d = db_mod.Database(str(dst), migrate=True)
     try:
         assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
             db_migrate.CURRENT_VERSION
@@ -345,7 +385,7 @@ def test_upgrade_from_each_golden_fixture(fixture, tmp_path):
     ver_before = conn.execute("PRAGMA user_version").fetchone()[0]
     conn.close()
 
-    d = db_mod.Database(str(dst))
+    d = db_mod.Database(str(dst), migrate=True)
     try:
         assert d.conn.execute("PRAGMA user_version").fetchone()[0] == \
             db_migrate.CURRENT_VERSION, f"{fixture.stem} 版本不对"

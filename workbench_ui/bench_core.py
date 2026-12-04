@@ -48,6 +48,8 @@ def open_db() -> "_db.Database":
     import db_migrate
     try:
         return _db.Database(os.path.join(_config.BASE_DIR, _cfg().db_name))
+    except db_migrate.NeedMigration as e:
+        raise BenchError(db_migrate.hint(e)) from None
     except db_migrate.MigrationError as e:
         raise BenchError(str(e)) from None
 

@@ -102,7 +102,8 @@ snapshot_parents(snapshot_id, parent_id, seq)   -- 主键 (snapshot_id, seq)
 - 新增一步：写 `_step_00N_xxx(conn, ctx)`，追加到 `MIGRATIONS`，
   `CURRENT_VERSION += 1`；迁移前会自动备份、失败回滚；
 - **不要绕过迁移改表**：`_reconcile_columns` 只负责"按配置补列"，行级/结构级
-  演进一律走迁移阶梯；
+  演进一律走迁移阶梯；**也不要在业务代码里开自动迁移**——`Database(path)` 默认
+  只检查版本，旧库提示"去跑 `python -m db_migrate upgrade <库>`"；
 - 迁移失败时程序拒绝启动（这是设计），排障看 stderr 里的版本号与备份路径。
 
 ## 验收

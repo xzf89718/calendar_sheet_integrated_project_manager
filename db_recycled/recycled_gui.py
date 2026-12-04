@@ -136,8 +136,14 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         print("用法: python db_recycled/recycled_gui.py <xxx.db>")
         sys.exit(1)
+    import db_migrate
     from db import Database
-    _db_obj = Database(sys.argv[1])
+    try:
+        _db_obj = Database(sys.argv[1])
+    except db_migrate.NeedMigration as e:
+        from tkinter import messagebox
+        messagebox.showerror("这个库需要先升级", db_migrate.hint(e))
+        sys.exit(1)
     try:
         sys.exit(run_gui(_db_obj, sys.argv[1]))
     finally:
