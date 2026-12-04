@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""config_human.parse_core（v5.14.0）：位置扫描 + 语法错中文翻译。
+"""quick_config.parse_core（v5.14.0）：位置扫描 + 语法错中文翻译。
 
 两条主线：
 1. **位置要准**：`pos["ui.io.import_format"]` 必须真的指向那个键所在的行。
@@ -12,7 +12,7 @@ import pathlib
 
 import pytest
 
-from config_human import parse_core as pc
+from quick_config import parse_core as pc
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CONFIGS = [ROOT / "fields.json"] + sorted((ROOT / "example").glob("*.json"))

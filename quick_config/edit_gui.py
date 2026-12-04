@@ -3,7 +3,7 @@
 #   四个页签——基本信息 / 字段 / 日历类别 / 开关；结构项（字段 name、type、
 #   status 字段、日历绑定）一律灰掉并给一句"为什么不能改"。
 # 对外入口：EditorApp、run_editor()。
-# 依赖：tkinter、config_human.edit_core（模型与写回）、lint_core（校验）、
+# 依赖：tkinter、quick_config.edit_core（模型与写回）、lint_core（校验）、
 #   gui_fonts（字体与窗口尺寸，可缺省）。
 # 约束：保存前三重保险——① 改完先跑校验，不合法不写；② 弹 diff 让人看改了
 #   什么；③ 写前自动备份。写失败/校验失败都不会动原文件。
@@ -14,7 +14,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
-from config_human import edit_core, init_core, lint_core
+from quick_config import edit_core, init_core, lint_core
 
 
 # 弹窗：新增一个字段（name / label / type / choices）
@@ -64,8 +64,8 @@ class EditorApp(tk.Tk):
         super().__init__()
         try:
             import gui_fonts
-            gui_fonts.apply(self, "config_human")
-            gui_fonts.apply_window(self, "config_human", 980, 720)
+            gui_fonts.apply(self, "quick_config")
+            gui_fonts.apply_window(self, "quick_config", 980, 720)
         except Exception:                     # 字体配置缺省时用系统默认
             self.geometry("980x720")
         self.title(f"配置编辑器 - {os.path.basename(path)}")

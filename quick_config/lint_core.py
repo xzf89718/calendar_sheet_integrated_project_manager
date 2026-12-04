@@ -2,11 +2,11 @@
 # 职责：把 config.validate_config_issues() 的结构化问题落成"给人看的一句话"——
 #   第几行 + 出错那一行的片段 + 怎么改。规则本身一条不重写，全在 config.py。
 # 对外入口：check_text()、check_file()、format_issue()。
-# 依赖：config（规则单一真相）、config_human.parse_core（行号与语法错）。
+# 依赖：config（规则单一真相）、quick_config.parse_core（行号与语法错）。
 # 约束：只读——本模块不改配置、不写文件；返回的 issues 里 message 与启动路径
 #   打印的文本完全一致（同一份规则产出）。
 
-from config_human import parse_core
+from quick_config import parse_core
 
 # 段级问题（缺段、根节点不是对象）没有具体行号，用这句话代替
 _WHOLE_FILE = "（整个文件层面）"

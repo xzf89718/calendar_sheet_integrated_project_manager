@@ -3,7 +3,7 @@
 #   "值清单"，收集改动后生成新文本，校验通过才落盘（先备份），失败不动原文件。
 # 对外入口：EDITABLE_FIELDS、build_model()、apply_changes()、render_text()、
 #   backup_file()、save()、readonly_reason()。
-# 依赖：config_human.parse_core（读文本）、config_human.lint_core（落盘前校验）。
+# 依赖：quick_config.parse_core（读文本）、quick_config.lint_core（落盘前校验）。
 # 约束：**只改值，不改结构**。字段的 name / type、status 字段、删除字段、
 #   calendar_dates 的 key/field、templates、display_mainsheet 顺序一律只读——
 #   这些动了要么伤历史数据、要么破坏归档联动。新增字段是唯一放行的结构改动
@@ -13,7 +13,7 @@ import json
 import os
 import time
 
-from config_human import lint_core, parse_core
+from quick_config import lint_core, parse_core
 
 # 允许编辑的顶层标量
 EDITABLE_FIELDS = ("product_name", "db_name")

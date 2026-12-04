@@ -2,6 +2,32 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.21.0**（2026-12-04，配置子模块改名 `quick_config`，`edit` 命令改叫 `gui`）
+  - 用户定：`config_human` 不好记，改叫 **`quick_config`**；图形编辑器的子命令
+    `edit` 统一叫 **`gui`**（与 `db_merge` 等子包一致）
+  - 命令变成 `python -m quick_config check|explain|gui|init`
+  - 目录 `config_human/` → `quick_config/`，`import config_human` 全部改成
+    `import quick_config`（项目内 22 个文件）；测试改名 `tests/test_quick_config_*.py`
+  - `setup.sh` / `setup.ps1` 的单字命令、`build_exe.ps1` 的 exe 名同步改成
+    `quick_config` / `quick_config.exe`；AGENTS ③ 的子包清单同步（守门测试对账）
+  - 文档：`docs/human-config-plan.md` → `docs/quick-config-plan.md`，
+    `FIELDS-CONFIG.md` 与子包 README 的命令示例同步
+  - 兼容性：**不保留旧名别名**——`python -m config_human`、`... edit` 会报
+    "No module named" / 参数错误；项目内部调用点已全部更新。只有自定义的
+    `ui.config_human` 字体配置键会失效（缺省即用默认字体，不影响功能）
+
+- **v5.20.2**（2026-12-04，合并计划的动作编号改成"一眼看出类型"）
+  - 用户反馈：`A01`/`A02`/`A03` 是纯流水号，看不出是什么动作、重新生成还会变
+  - 编号改成 **类型前缀 + 该类型内序号**：`IMP` 并入新项目、`SRC` 补进 source、
+    `FFS`/`FFT` 快进、`MRG` 生成合并快照、`DEL` 删除冲突、`FLD` 字段冲突、
+    `UNR` 历史不相干（例：`DEL-01`、`FLD-02`）
+  - 计划 md 的"类型"列改成中文名（不再出现 `fast_forward_source`），顶部加一行
+    编号对照；GUI 表头"动作"改叫"编号"，类型列同样显示中文
+  - **向后兼容**：老计划文件里的 `A01` 照样能裁决/执行（只按 id 字符串匹配）
+  - 新增 3 个测试：编号带类型前缀且同类型内不重复、md 只出现中文类型名、
+    老式 `A0x` 仍可裁决
+
+
 - **v5.20.1**（2026-12-04，修跨库合并 GUI 看不到「执行合并」按钮）
   - 现象（用户截图）：合并窗口里只有表格，**底部红字规则与「执行合并」按钮被
     挤到窗口外**，等于没有合并按钮

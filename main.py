@@ -1609,7 +1609,7 @@ def _run_check_config(path: Any = None, out: Any = None) -> Any:
         return 1
     # v5.18.0：与启动路径同一口径——语法错与语义错都带"第 N 行"+怎么改。
     # lint_core 对 config 是延迟导入，配置坏了也不会死在 import 上。
-    from config_human import lint_core
+    from quick_config import lint_core
     result = lint_core.check_text(text, path)
     if not result["ok"]:
         print(f"配置校验未通过：{len(result['issues'])} 处问题", file=out)

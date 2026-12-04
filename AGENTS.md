@@ -72,7 +72,7 @@
 
 | 层 | 文件 | 硬约束 |
 |---|---|---|
-| 配置 | `config.py`（规则 + 视图）、`config_human/`（只读诊断） | 不 import tkinter；`config_human` 只读，绝不写配置 |
+| 配置 | `config.py`（规则 + 视图）、`quick_config/`（只读诊断） | 不 import tkinter；`quick_config` 只读，绝不写配置 |
 | 数据 | `db.py` / `db_migrate/`（迁移工具） | 不认识 GUI；空串 / 0 / NULL 三语义永不相混 |
 | 业务与界面 | GUI 与各工具子包 | GUI 不写数据逻辑；校验函数在数据层、GUI 与 CLI 共用 |
 
@@ -98,7 +98,7 @@
 `exporter.py` / `calendar_gui.py` …）；工具是自成一体的子包
 `<name>/{__init__.py, *_core.py, *_gui.py, __main__.py, README.md}`，现有
 `workbench_ui` / `db_analysis` / `db_copy` / `db_append` / `db_split` /
-`db_assign` / `db_recycled` / `db_merge` / `weekreport_clean` / `config_human` /
+`db_assign` / `db_recycled` / `db_merge` / `weekreport_clean` / `quick_config` /
 `db_migrate`
 （这张清单有守门测试 `tests/test_code_style.py` 对账，加子包要一起改）。
 运行期目录锚定 `BASE_DIR`（源码运行 = 代码目录，冻结后 = exe 目录）：

@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""config_human 命令行入口（v5.16.0）。
+"""quick_config 命令行入口（v5.16.0）。
 
 用法：
-    python -m config_human check [--path 文件] [--db 库]
-    python -m config_human explain <键或字段名>
-    python -m config_human edit  [--path 文件]      图形编辑器（只改值）
-    python -m config_human init  [--out 文件] [--force]
+    python -m quick_config check [--path 文件] [--db 库]
+    python -m quick_config explain <键或字段名>
+    python -m quick_config gui   [--path 文件]      图形界面（只改值）
+    python -m quick_config init  [--out 文件] [--force]
 
 `check`：校验 fields.json；报错一律"中文 + 第几行 + 出错片段 + 怎么改"。
 `check --db`：顺带做库列兼容性预检——把 fields.json 的字段与库里已有的列对一遍，
@@ -20,7 +20,7 @@ import os
 import sqlite3
 import sys
 
-from config_human import edit_core, init_core, lint_core
+from quick_config import edit_core, init_core, lint_core
 import console_io
 
 # 库里的快照表除了业务字段还有这些自有列，不参与"字段 vs 列"的比对
@@ -167,13 +167,13 @@ def cmd_explain(args: argparse.Namespace) -> int:
     return 1
 
 
-def cmd_edit(args: argparse.Namespace) -> int:
+def cmd_gui(args: argparse.Namespace) -> int:
     path = args.path or _default_config()
     if not os.path.exists(path):
         print(f"读不到配置文件：{path}", file=sys.stderr)
         return 1
     try:
-        from config_human import edit_gui
+        from quick_config import edit_gui
     except ImportError as e:              # 无 tkinter 的精简环境
         print(f"打不开图形界面（缺 tkinter）：{e}", file=sys.stderr)
         return 1
@@ -197,13 +197,13 @@ def cmd_init(args: argparse.Namespace) -> int:
         return 1
     print(f"已生成配置模板：{path}（{lines} 行）")
     print("下一步：改成你的产品名与字段，然后跑 "
-          "`python -m config_human check --path %s` 自检。" % path)
+          "`python -m quick_config check --path %s` 自检。" % path)
     return 0
 
 
 def _build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
-        prog="config_human",
+        prog="quick_config",
         description="把 fields.json 读给人听：校验报错带行号、字段能查说明")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -217,9 +217,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--path", help="配置文件（默认程序目录下的 fields.json）")
     p.set_defaults(func=cmd_explain)
 
-    p = sub.add_parser("edit", help="图形编辑器：只改值，保存前校验并备份")
+    p = sub.add_parser("gui", help="图形界面：只改值，保存前校验并备份")
     p.add_argument("--path", help="配置文件（默认程序目录下的 fields.json）")
-    p.set_defaults(func=cmd_edit)
+    p.set_defaults(func=cmd_gui)
 
     p = sub.add_parser("init", help="生成一份新的配置模板（template_fields.json）")
     p.add_argument("--out", help="输出路径（默认程序目录下 template_fields.json）")

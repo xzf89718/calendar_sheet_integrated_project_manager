@@ -11,7 +11,7 @@ import os
 
 import pytest
 
-from config_human import edit_core, init_core, lint_core
+from quick_config import edit_core, init_core, lint_core
 
 BASE = {
     "product_name": "旧产品",

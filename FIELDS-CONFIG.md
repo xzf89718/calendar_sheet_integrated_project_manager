@@ -12,12 +12,12 @@
 **改完先自检，不用启动软件**（报错带行号与改法）：
 
 ```bash
-python -m config_human check                     # 校验程序目录下的 fields.json
-python -m config_human check --path 我改的.json    # 校验手上这一份
-python -m config_human check --db sales_pm.db    # 顺带看库里的列对不对得上
-python -m config_human explain city              # 某个字段/键是干什么的
-python -m config_human edit                      # 图形编辑器（只改值）
-python -m config_human init                      # 生成一份新的配置模板
+python -m quick_config check                     # 校验程序目录下的 fields.json
+python -m quick_config check --path 我改的.json    # 校验手上这一份
+python -m quick_config check --db sales_pm.db    # 顺带看库里的列对不对得上
+python -m quick_config explain city              # 某个字段/键是干什么的
+python -m quick_config gui                       # 图形界面（只改值）
+python -m quick_config init                      # 生成一份新的配置模板
 ```
 
 > 期望：通过时末行「配置校验通过：fields.json 无错误」、退出码 0；

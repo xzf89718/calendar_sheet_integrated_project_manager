@@ -3,7 +3,7 @@
 # After running this script you can type, from any directory:
 #   db_split <args>        (instead of: uv run python -m db_split <args>)
 #   db_copy / db_append / db_assign / db_recycled / db_analysis / db_merge /
-#   config_human work the same.
+#   quick_config work the same.
 #
 # What it does:
 #   1. Creates a "bin" folder next to this script.
@@ -36,7 +36,7 @@ $Modules = @(
     "db_analysis",
     "weekreport_clean",
     "db_merge",
-    "config_human",
+    "quick_config",
     "db_migrate"
 )
 

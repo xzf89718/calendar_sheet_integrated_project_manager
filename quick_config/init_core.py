@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
-# 职责：`config_human init`——生成一份新的配置模板（template_fields.json），
+# 职责：`quick_config init`——生成一份新的配置模板（template_fields.json），
 #   带 `_` 说明键，能直接通过校验，作为"换一个产品"的起点。
 # 对外入口：build_template()、write_template()。
-# 依赖：config_human.lint_core（写完前先自检）。
+# 依赖：quick_config.lint_core（写完前先自检）。
 # 约束：默认不覆盖已有文件（要 --force 才覆盖）；生成的模板必须能过校验，
 #   过不了就报错并且不落盘。
 
 import json
 import os
 
-from config_human import lint_core
+from quick_config import lint_core
 
 TEMPLATE_NAME = "template_fields.json"
 
