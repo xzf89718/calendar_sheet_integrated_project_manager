@@ -108,10 +108,15 @@ def _patch_cfg(monkeypatch, cfg_obj):
     monkeypatch.setattr(importer, "INT_FIELDS", set(cfg_obj.int_fields))
     monkeypatch.setattr(importer, "FLOAT_FIELDS", set(cfg_obj.float_fields))
     monkeypatch.setattr(importer, "ALIASES", cfg_obj.header_map)
-    # main 模块同样绑死了 CFG（from config import CFG）
+    # main / workbench_ui.app 同样在 import 时绑死了 CFG（from config import CFG）
     try:
         import main
         monkeypatch.setattr(main, "CFG", cfg_obj)
+    except ImportError:
+        pass
+    try:
+        from workbench_ui import app as _gui_mod
+        monkeypatch.setattr(_gui_mod, "CFG", cfg_obj)
     except ImportError:
         pass
 

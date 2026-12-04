@@ -62,7 +62,8 @@
 **数据怎么流**：`fields.json` → `config.CFG`（import 时冻结的只读视图）→
 `db.Database`（单文件 SQLite，按配置自动补列、按版本阶梯迁移）→ 四类消费方：
 
-- 主程序 GUI：`main.py` / `editor.py` / `reader.py` / `calendar_gui.py`
+- 主程序 GUI：`workbench_ui/app.py`（`WorkbenchWindow`，v5.22.0 起从
+  `main.py` 搬出）/ `editor.py` / `reader.py` / `calendar_gui.py`
 - 主程序 CLI：`workbench_ui`
 - 跨库工具：`db_copy` / `db_append` / `db_split` / `db_assign` /
   `db_recycled` / `db_merge`
@@ -74,7 +75,7 @@
 |---|---|---|
 | 配置 | `config.py`（规则 + 视图）、`quick_config/`（只读诊断） | 不 import tkinter；`quick_config` 只读，绝不写配置 |
 | 数据 | `db.py` / `db_migrate/`（迁移工具） | 不认识 GUI；空串 / 0 / NULL 三语义永不相混 |
-| 业务与界面 | GUI 与各工具子包 | GUI 不写数据逻辑；校验函数在数据层、GUI 与 CLI 共用 |
+| 业务与界面 | GUI（主窗口在 `workbench_ui/app.py`）与各工具子包 | GUI 不写数据逻辑；校验函数在数据层、GUI 与 CLI 共用；`main.py` 只做入口，不实现界面 |
 
 **数据模型（表 → 用途 → 谁维护）**：
 
@@ -93,9 +94,10 @@
 真正迁移只发生在 `db_migrate` 这个工具里。跨库合并（`db_merge`）在"快照父指针"上做三方合并：能快进
 就快进，两边都改过才生成**两个父**的合并快照，随后两个库同步成一致。
 
-**目录约定**：根目录平铺核心模块（`main.py` / `config.py` / `config_rules.py` /
-`db.py` / `console_io.py` / `editor.py` / `reader.py` / `importer.py` /
-`exporter.py` / `calendar_gui.py` …）；工具是自成一体的子包
+**目录约定**：根目录平铺核心模块（`main.py` 只剩入口与参数解析，界面在
+`workbench_ui/app.py`；`config.py` / `config_rules.py` / `db.py` /
+`console_io.py` / `editor.py` / `reader.py` / `importer.py` / `exporter.py` /
+`calendar_gui.py` …）；工具是自成一体的子包
 `<name>/{__init__.py, *_core.py, *_gui.py, __main__.py, README.md}`，现有
 `workbench_ui` / `db_analysis` / `db_copy` / `db_append` / `db_split` /
 `db_assign` / `db_recycled` / `db_merge` / `weekreport_clean` / `quick_config` /

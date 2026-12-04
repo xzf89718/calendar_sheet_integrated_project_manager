@@ -40,7 +40,7 @@ def main():
         encoding="utf-8")
     cfg = config.Config(path=str(tmp / "fields.json"))
     import db
-    import main
+    from workbench_ui import app as _gui
     _patch_cfg(_NoMonkeyPatch(), cfg)
 
     db_path = str(tmp / "smoke.db")
@@ -53,7 +53,7 @@ def main():
     d.close()
     print(f"[1/6] 造数完成：100 个项目 -> {db_path}")
 
-    app = main.MainApp(db_path=db_path)
+    app = _gui.WorkbenchWindow(db_path=db_path)
     app.geometry("1280x720")
     # update()（不是 update_idletasks）才会处理窗口映射事件：
     # Linux/X11 下 toplevel 自动 map，Windows 下必须跑过事件循环，
