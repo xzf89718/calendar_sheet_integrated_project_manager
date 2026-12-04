@@ -45,9 +45,9 @@ cwd 恰好是仓库根；换个目录跑 `python -c "import db"` 就失败。
 
 ### 1.4 其它可清理的点
 
-- `db_merge/merge_core.py` **1180 行**：`FORMAT=1`（覆盖式）的 `build_plan` /
-  `apply_plan` / `render_review` 仍在，但 CLI 已全部走 `build_plan_3way`；
-  只剩 `db_merge/__main__.py` 的一个旧格式兼容分支和 `tests/test_db_merge.py` 在用。
+- ~~`db_merge/merge_core.py` **1180 行**：`FORMAT=1`（覆盖式）的 `build_plan` /
+  `apply_plan` / `render_review` 仍在~~ —— **S2 已清理**（v5.23.0，merge_core
+  913 行，旧格式计划文件改为明确拒绝）。
 - 弹窗类各写一份：`FilterPopup` / `RangePopup` / `SidePanel` 在 `main.py` 与
   `db_copy/copy_gui.py` 各有一套（`FilterPopup` 两处同名）。
 - `show_icon.py` 一个文件三个职责，且它的"生成 ps1/sh 脚本"属于发布工具。
@@ -117,6 +117,13 @@ fields.json  icon/  scripts/  tests/  docs/  setup.*  build_exe.ps1
   ② `workbench_ui/__main__.py` 的 `gui` 子命令仍转调 `main.main()`（用户定的
   "只跳转、不在这里实现"），所以并不存在 `workbench_ui → main → workbench_ui.app`
   的反向依赖问题——`main.main()` 内部才延迟 import `app`。
+
+- **S2 已完成**（v5.23.0）：`db_merge/merge_core.py` 1180 → 891 行。删掉
+  `FORMAT=1` 的 `build_plan` / `_summarize` / `approve_plan` / `apply_plan` /
+  `_check_preconditions` 与 `render_review` 的 v1 分支；`load_plan` /
+  `render_review` 遇到 `format=1` 明确拒绝并说明"请重新生成计划"。
+  顺带补了 v2 的一个漏：跨库搬快照后若父指针悬空（父只在更早的 fork 里），
+  现在复用 v1 的规矩——接在本库现有历史的尾巴上，链不许指空。
 
 ## 5. 需要你拍板的事（已定）
 

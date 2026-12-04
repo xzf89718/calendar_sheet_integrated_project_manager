@@ -2,6 +2,27 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v5.23.0**（2026-12-05，重构 S2：删掉跨库合并的旧覆盖式路径）
+  - `db_merge/merge_core.py` **1180 → 891 行**。v5.11.0 之前那套"target 权威 +
+    整段覆盖 source"的 `FORMAT=1` 实现全部删除：`build_plan` / `_summarize` /
+    `approve_plan` / `apply_plan` / `_check_preconditions`，以及
+    `render_review` 的 v1 分支；`db_merge/__init__.py` 的导出改成 `*_3way`
+    （CLI 早就只走三方合并，这次把并行的第二套语义一并清掉）
+  - **旧计划文件明确拒绝**：`format=1` 的计划文件在 `load_plan` /
+    `render_review` 里直接报"这是 v5.11.0 之前的老格式（覆盖式，会丢 source
+    历史），语义已废弃，请用 `python -m db_merge plan` 重新生成"——不再是
+    含糊的"格式不支持"
+  - 顺带补上 v2 的一个漏：跨库搬快照时，若某条快照的父只存在于更早的 fork 里
+    （两边都没有），`_copy_snapshots_only` 现在把它接到本库现有历史的尾巴上
+    （本库没有快照时落 NULL=根）。规矩还是"链不许指空"——原来只有 v1 的
+    `append_latest_snapshot` 做了这件事
+  - 测试：`tests/test_db_merge.py` 从 v1 的 10 个用例收成 4 个（plan 只读、
+    字段指纹稳定/敏感、旧格式被拒、未知格式被拒），v1 的覆盖面已由
+    `test_merge_plan_v2` / `test_merge_apply_v2` / `test_merge_approve_v2`
+    接管；`test_apply_overwrites_source_history`（断言覆盖会丢 source 历史）
+    连同语义一起删掉；`test_snapshot_parent` 里那条悬空父指针用例改走 v2
+  - mypy 全绿（62 个文件）；pytest 全绿
+
 - **v5.22.0**（2026-12-05，重构 S1：主界面 GUI 从 `main.py` 分出去）
   - `main.py` 从 1678 行砍到 143 行：只剩**入口 + 参数解析**（`--view` /
     `--check-config` / `--show-icon`）、`--check-config` 的自检内核、图标闪屏；
