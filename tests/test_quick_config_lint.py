@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""config_human.lint_core（v5.15.0）：规则照旧，只多给"第几行 + 怎么改"。
+"""quick_config.lint_core（v5.15.0）：规则照旧，只多给"第几行 + 怎么改"。
 
 规则一条没重写——问题全部来自 `config.validate_config_issues()`（启动路径用的
 是同一份），这里只负责补行号、渲染片段。所以断言分两层：
@@ -9,7 +9,7 @@
 import json
 
 import config as _config
-from config_human import lint_core
+from quick_config import lint_core
 
 VALID = """{
   "product_name": "测试",

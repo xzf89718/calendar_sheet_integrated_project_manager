@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""config_human CLI（v5.16.0）：check（含库列预检）与 explain。
+"""quick_config CLI（v5.16.0）：check（含库列预检）与 explain。
 
 用 `main(argv)` 直接调，不起子进程——这两个命令都是纯读，没有副作用。
 """
@@ -10,7 +10,7 @@ import pytest
 
 import db as db_mod
 from conftest import minimal_config_data
-from config_human import __main__ as cli
+from quick_config import __main__ as cli
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GOOD = (ROOT / "fields.json").read_text(encoding="utf-8")
@@ -140,7 +140,7 @@ def test_bad_arguments_exit_two(argv):
     assert ei.value.code == 2
 
 
-# ---------- v5.19.0：init 与 edit ----------
+# ---------- init 与 gui（v5.19.0 起；v5.21.0 把 edit 改名 gui） ----------
 
 def test_init_writes_valid_template(tmp_path, capsys):
     out = tmp_path / "template_fields.json"
@@ -159,16 +159,16 @@ def test_init_refuses_overwrite_without_force(tmp_path, capsys):
     assert cli.main(["init", "--out", str(out), "--force"]) == 0
 
 
-def test_edit_requires_existing_file(tmp_path, capsys):
-    assert cli.main(["edit", "--path", str(tmp_path / "没有.json")]) == 1
+def test_gui_requires_existing_file(tmp_path, capsys):
+    assert cli.main(["gui", "--path", str(tmp_path / "没有.json")]) == 1
     assert "读不到配置文件" in capsys.readouterr().err
 
 
-def test_edit_delegates_to_gui(tmp_path, monkeypatch):
-    """edit 只负责"找文件 + 交给界面"，界面本身由 test_config_human_gui 覆盖。"""
+def test_gui_delegates_to_editor(tmp_path, monkeypatch):
+    """gui 只负责"找文件 + 交给界面"，界面本身由 test_quick_config_gui 覆盖。"""
     path = tmp_path / "fields.json"
     path.write_text(GOOD, encoding="utf-8")
-    from config_human import edit_gui
+    from quick_config import edit_gui
     called = {}
 
     def fake_run(p):
@@ -176,5 +176,5 @@ def test_edit_delegates_to_gui(tmp_path, monkeypatch):
         return 0
 
     monkeypatch.setattr(edit_gui, "run_editor", fake_run)
-    assert cli.main(["edit", "--path", str(path)]) == 0
+    assert cli.main(["gui", "--path", str(path)]) == 0
     assert called["path"] == str(path)

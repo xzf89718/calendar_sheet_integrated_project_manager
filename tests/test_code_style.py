@@ -85,7 +85,7 @@ def test_agents_framework_lists_all_subpackages():
         and p.name not in SKIP_TOP)
     assert real, "应该至少有一个子包"
     missing = [n for n in real if f"`{n}`" not in section]
-    stale = [n for n in ("workbench_ui", "db_merge", "config_human")
+    stale = [n for n in ("workbench_ui", "db_merge", "quick_config")
              if f"`{n}`" in section and n not in real]
     assert missing == [], "AGENTS ③ 的子包清单漏了：" + "、".join(missing)
     assert stale == [], "AGENTS ③ 列了不存在的子包：" + "、".join(stale)

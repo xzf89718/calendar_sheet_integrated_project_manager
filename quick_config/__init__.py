@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""config_human：把 fields.json 读给"人"看（v5.14.0 起）。
+"""quick_config：把 fields.json 读给"人"看（v5.14.0 起）。
 
 纯 JSON 不动、`_` 键注释照旧——这个子包只解决一件事：**改错了知道错在第几行、
 该怎么改**。

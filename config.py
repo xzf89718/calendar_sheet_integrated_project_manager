@@ -16,7 +16,7 @@ from config_rules import (CORE_APPEND_KEY, CORE_CALENDAR_KEYS, CORE_DATE_KEYS,
                           KNOWN_TYPES, validate_config_data,
                           validate_config_issues)
 
-from config_human import parse_core as _parse_core
+from quick_config import parse_core as _parse_core
 
 # 基础目录：开发时 = 代码所在目录；PyInstaller 打包后 = exe 所在目录。
 # fields.json / 数据库 / 备份等一切数据文件都锚到这里，
@@ -46,7 +46,7 @@ if getattr(sys, "frozen", False) and not os.path.exists(_CFG_PATH):
 # 用法：模块级只实例化一次（config.CFG），其余模块 import 时取用；运行期不变。
 class Config:
     def __init__(self, path: str | None = None) -> None:
-        # v5.18.0：读配置走 config_human.parse_core——先用 json.loads 解（语法错
+        # v5.18.0：读配置走 quick_config.parse_core——先用 json.loads 解（语法错
         # 翻成中文 + 行号 + 片段），再顺手扫出每个键的行号，校验报错就能指到行。
         # 它只依赖 json、不 import 本模块，所以不存在循环依赖。
         text = open(path or _CFG_PATH, encoding="utf-8").read()
@@ -55,7 +55,7 @@ class Config:
         except _parse_core.ConfigSyntaxError as err:
             raise ValueError(f"fields.json 配置错误：\n- {err}") from None
         # 配置校验器（v2.6.0）：启动即全量核对 fields.json，错误逐条列出；
-        # v5.18.0 起每条后面补"（第 N 行）"，与 `python -m config_human check`
+        # v5.18.0 起每条后面补"（第 N 行）"，与 `python -m quick_config check`
         # 看到的完全一致
         issues = validate_config_issues(data)
         if issues:

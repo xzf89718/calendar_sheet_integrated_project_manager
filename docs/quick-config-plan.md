@@ -59,7 +59,7 @@ Expecting property name enclosed in double quotes: line 2 column 12 (char 13)
 | 1 | 配置格式 | **维持纯 JSON + `_` 键注释**（方案 A）。用户原话："JSONC 完全是画蛇添足"。自写解析器不做、尾逗号不容忍、注释不新增语法——**本阶段唯一的格式相关收益是"行号级友好报错"** |
 | 2 | 与 `fields.json` 的关系 | **单向只读**：软件读配置、校验、给建议；写回仍由人编辑文件 |
 | 3 | 校验报错怎么带位置 | **位置扫描器**：不重写解析器，在 `json.loads` 之后跑一遍轻量扫描，记下每个键的行号（`fields[3].type` → 行号），校验器报错带上 `第 N 行` + 片段 + 期望值 |
-| 4 | 模块边界 | **新子包 `config_human/`**，与 `db_copy` / `db_merge` 同构；`config.py` 只在最后一步换成新内核 |
+| 4 | 模块边界 | **新子包 `quick_config/`**，与 `db_copy` / `db_merge` 同构；`config.py` 只在最后一步换成新内核 |
 | 5 | `check` 命令与库列预检 | **都做**：`check` 是客户自检入口；`check` 顺带做"库列兼容性预检"（`fields.json` 的字段 vs 库里已有的列，提示"新增 N 个字段，首次启动会自动补列"） |
 | 6 | `--annotate` | **砍掉**：它原本是把 `_xxx说明` 转成 `//` 注释的 JSONC 版本；格式不动，它就没有存在意义 |
 
@@ -67,12 +67,12 @@ Expecting property name enclosed in double quotes: line 2 column 12 (char 13)
 
 ## 4. 落成什么样
 
-### 4.1 客户侧看到的三条命令（`python -m config_human ...`，exe 里做成 shim）
+### 4.1 客户侧看到的三条命令（`python -m quick_config ...`，exe 里做成 shim）
 
 ```bash
-python -m config_human check                 # 校验锚定目录的 fields.json
-python -m config_human check --path 我的配置.json   # 校验手上这一份
-python -m config_human explain city          # 某个键/字段是干什么的、能填什么
+python -m quick_config check                 # 校验锚定目录的 fields.json
+python -m quick_config check --path 我的配置.json   # 校验手上这一份
+python -m quick_config explain city          # 某个键/字段是干什么的、能填什么
 ```
 
 `check` 通过时退出码 0，失败 1；错误**一律中文 + 行号 + 片段 + 怎么改**：
@@ -122,10 +122,10 @@ python -m config_human explain city          # 某个键/字段是干什么的�
 
 | 步 | 内容 | 验收 |
 |---|---|---|
-| S1 ✅ | `config_human/parse_core.py`：位置扫描 + 语法错中文翻译（v5.14.0 已完成） | `fields.json` / `example/*.json` 的键路径行号全部指对（取该行看是否含该键）；6 类语法错 + 中文标点都有中文提示；17 个用例 |
-| S2 ✅ | `config.py` 拆出 `validate_config_issues()`（带键路径）＋ `config_human/lint_core.py`（行号 + 片段 + 建议）（v5.15.0 已完成） | 四类典型错误（重复字段 / type 非法 / 日期类别绑错 / 缺段）都指对行；lint 消息与启动路径逐字一致 |
-| S3 ✅ | `check [--path]` + `check --db`（库列预检，只读）+ `explain` + `config_human/README.md`；`FIELDS-CONFIG.md` 顶部加命令与期望（v5.16.0 已完成） | 14 个用例；库预检用 `mode=ro` 打开并断言库文件 mtime 不变 |
-| S4 ✅ | 启动路径改走 `parse_core`（语法错带行号、语义错补"（第 N 行）"）；`--check-config` 同口径；校验规则抽到 `config_rules.py` 断掉"配置坏了就 import 不了规则"的循环（v5.18.0 已完成） | 全量测试 + `--check-config` 与 `config_human check` 输出一致；mypy 全绿 |
+| S1 ✅ | `quick_config/parse_core.py`：位置扫描 + 语法错中文翻译（v5.14.0 已完成） | `fields.json` / `example/*.json` 的键路径行号全部指对（取该行看是否含该键）；6 类语法错 + 中文标点都有中文提示；17 个用例 |
+| S2 ✅ | `config.py` 拆出 `validate_config_issues()`（带键路径）＋ `quick_config/lint_core.py`（行号 + 片段 + 建议）（v5.15.0 已完成） | 四类典型错误（重复字段 / type 非法 / 日期类别绑错 / 缺段）都指对行；lint 消息与启动路径逐字一致 |
+| S3 ✅ | `check [--path]` + `check --db`（库列预检，只读）+ `explain` + `quick_config/README.md`；`FIELDS-CONFIG.md` 顶部加命令与期望（v5.16.0 已完成） | 14 个用例；库预检用 `mode=ro` 打开并断言库文件 mtime 不变 |
+| S4 ✅ | 启动路径改走 `parse_core`（语法错带行号、语义错补"（第 N 行）"）；`--check-config` 同口径；校验规则抽到 `config_rules.py` 断掉"配置坏了就 import 不了规则"的循环（v5.18.0 已完成） | 全量测试 + `--check-config` 与 `quick_config check` 输出一致；mypy 全绿 |
 
 （原 S5 `--annotate` 已砍。）
 
@@ -161,7 +161,7 @@ python -m config_human explain city          # 某个键/字段是干什么的�
 
 ## 8. 已定与未定
 
-**已定**（见 §3）：格式维持纯 JSON、单向只读、`config_human/` 子包、
+**已定**（见 §3）：格式维持纯 JSON、单向只读、`quick_config/` 子包、
 `check` 与库列预检都做、`--annotate` 砍掉。
 
 **还没定的一件事**：`check` 通过时的输出要多详细？

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # 职责：fields.json 的校验规则（纯函数，无副作用）——返回带键路径的问题清单，
-#   供启动路径与 config_human 共用同一份口径。
+#   供启动路径与 quick_config 共用同一份口径。
 # 对外入口：KNOWN_TYPES、CORE_DATE_KEYS、CORE_APPEND_KEY、CORE_CALENDAR_KEYS、
 #   validate_config_issues、validate_config_data。
 # 依赖：仅标准库。
@@ -20,7 +20,7 @@ CORE_CALENDAR_KEYS = CORE_DATE_KEYS + (CORE_APPEND_KEY,)
 
 # 校验一条配置：返回结构化的问题清单（键路径 + 消息 + 修复建议）。
 #
-# 键路径用于"错在第几行"——config_human.lint_core 拿它去 parse_core 的位置表
+# 键路径用于"错在第几行"——quick_config.lint_core 拿它去 parse_core 的位置表
 # 里查行号；命令行/启动路径只用 message，行为与 v5.14.0 之前完全一致。
 def validate_config_issues(data: object) -> list[dict]:
     issues: list[dict] = []

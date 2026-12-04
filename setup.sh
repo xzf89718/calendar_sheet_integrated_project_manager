@@ -4,7 +4,7 @@
 # After running this script you can type, from any directory:
 #   db_split <args>        (instead of: uv run python -m db_split <args>)
 #   db_copy / db_append / db_assign / db_recycled / db_analysis / db_merge /
-#   config_human work the same.
+#   quick_config work the same.
 #
 # What it does:
 #   1. Creates a "bin" folder next to this script.
@@ -23,7 +23,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN="$ROOT/bin"
 mkdir -p "$BIN"
 
-MODULES="workbench_ui db_recycled db_split db_copy db_append db_assign db_analysis weekreport_clean db_merge config_human db_migrate"
+MODULES="workbench_ui db_recycled db_split db_copy db_append db_assign db_analysis weekreport_clean db_merge quick_config db_migrate"
 
 for m in $MODULES; do
     shim="$BIN/$m"

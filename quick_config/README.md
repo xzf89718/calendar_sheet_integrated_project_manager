@@ -1,4 +1,4 @@
-# config_human —— 把 `fields.json` 读给人听
+# quick_config —— 把 `fields.json` 读给人听
 
 改配置不用改代码，但改错了要能看懂错在哪。这个子包做四件事：**校验报错带行号**、
 **字段/键能查说明**、**图形编辑器（只改值）**、**生成配置模板**。配置格式没动——
@@ -8,22 +8,22 @@
 
 ```bash
 # ① 校验（默认校验程序目录下的 fields.json）
-python -m config_human check
-python -m config_human check --path 我的配置.json
-python -m config_human check --db 我的库.db          # 顺带做库列预检
+python -m quick_config check
+python -m quick_config check --path 我的配置.json
+python -m quick_config check --db 我的库.db          # 顺带做库列预检
 
 # ② 查某个字段 / 顶层键是干什么的
-python -m config_human explain city
-python -m config_human explain recycle_bin
-python -m config_human explain ui.io
+python -m quick_config explain city
+python -m quick_config explain recycle_bin
+python -m quick_config explain ui.io
 
-# ③ 图形编辑器（只改值，保存前校验、写前备份）
-python -m config_human edit
-python -m config_human edit --path 我的配置.json
+# ③ 图形界面（只改值，保存前校验、写前备份）
+python -m quick_config gui
+python -m quick_config gui --path 我的配置.json
 
 # ④ 生成一份新的配置模板（换产品时的起点）
-python -m config_human init
-python -m config_human init --out template_fields.json --force
+python -m quick_config init
+python -m quick_config init --out template_fields.json --force
 ```
 
 退出码：`0` 通过 / `1` 业务错误（校验没过、找不到键；原因进 stdout 或 stderr）/
@@ -80,7 +80,7 @@ python -m config_human init --out template_fields.json --force
 
 ## 模板（`init`）
 
-`python -m config_human init` 生成 `template_fields.json`：一份能直接过校验、
+`python -m quick_config init` 生成 `template_fields.json`：一份能直接过校验、
 带 `_` 说明键的最小配置（一个文本列、金额、日期、状态列 + 四个法定日历类别）。
 换产品时复制它、改成自己的字段，再 `check` 一遍即可。默认不覆盖已有文件。
 
@@ -99,4 +99,4 @@ python -m config_human init --out template_fields.json --force
 
 配置格式维持纯 JSON + `_` 键注释（用户 2026-12-03 定的口径）。JSONC 要自写解析器、
 要容忍尾逗号，收益只是"注释能写成 `//`"；而客户真正踩的坑是**改错了不知道错在哪**，
-所以只做行号级报错。方案见 [docs/human-config-plan.md](../docs/human-config-plan.md)。
+所以只做行号级报错。方案见 [docs/quick-config-plan.md](../docs/quick-config-plan.md)。
