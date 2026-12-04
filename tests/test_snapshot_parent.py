@@ -153,10 +153,10 @@ def test_recycled_restore_drops_dangling_parent(cfg_rec, tmp_path):
 
 
 def test_merge_remaps_dangling_parent(cfg, tmp_path):
-    """合并时 source 最新快照的父在 target 里不存在 -> 挂到 target 当前状态上。
+    """合并时 source 最新快照的父在两边都不存在 -> 挂到 target 现有历史的尾巴上。
 
-    这条守的是"链不许指空"：合并规则是 target 权威，source 独有历史会被丢弃，
-    所以复制过去的那条只能接在 target 现有历史后面。
+    这条守的是"链不许指空"：悬空父指针会让时间线/回溯读到不存在的快照，
+    所以搬过去的那条只能接在 target 现有历史后面。
     """
     import db_merge.merge_core as merge_core
 
@@ -184,12 +184,14 @@ def test_merge_remaps_dangling_parent(cfg, tmp_path):
                 "UPDATE snapshots SET parent_id='不存在的快照' WHERE id=?",
                 (latest,))
 
-        plan = merge_core.build_plan(t, s, target_path=str(tmp_path / "A.db"),
-                                     source_path=str(tmp_path / "B.db"))
-        merge_core.approve_plan(plan, all_ok=True)
-        merge_core.apply_plan(plan, t, s)
+        plan = merge_core.build_plan_3way(t, s,
+                                          target_path=str(tmp_path / "A.db"),
+                                          source_path=str(tmp_path / "B.db"))
+        merge_core.approve_plan_3way(plan, all_ok=True)
+        merge_core.apply_plan_3way(plan, t, s)
 
         assert t.get_snapshot(latest)["parent_id"] == base
+        assert t.parents_of(latest) == [base]
     finally:
         t.close()
         s.close()
