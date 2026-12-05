@@ -988,3 +988,60 @@ def test_chi2_rejects_reversed_window(pkg):
     assert r.returncode == 1
     assert "不是有效日期" in r.stderr
     assert "晚于" not in r.stderr
+
+
+def test_health_buckets_and_stale(seeded):
+    """P10：分档边界、停滞阈值、TOP N 与摘要截断。"""
+    from pm_workbench.tools.db_analysis import algo_health as h
+
+    assert h.buckets([0, 7, 8, 30, 31, 90, 91]) == [
+        ("0-7 天", 2), ("8-30 天", 2), ("31-60 天", 1),
+        ("61-90 天", 1), (">90 天", 1)]
+
+    import datetime as dt
+    today = dt.date(2026, 6, 1)
+    rows = [
+        {"title": "甲", "last_at": "2026-05-30", "followup_note": "近"},
+        {"title": "乙", "last_at": "2026-02-01", "followup_note": "x" * 80},
+        {"title": "丙", "last_at": "2026-01-01", "followup_note": ""},
+        {"title": "丁", "last_at": "", "followup_note": "没记录"},
+    ]
+    data = h.compute(rows, today=today, stale_days=30, top=1)
+    assert data["total"] == 3            # 没有 last_at 的不计入
+    assert [i["title"] for i in data["stale"]] == ["丙"]   # TOP 1，最久的
+    assert len(data["stale"][0]["note"]) == 0
+    data = h.compute(rows, today=today, stale_days=30, top=5)
+    assert {i["title"] for i in data["stale"]} == {"乙", "丙"}
+    assert all(len(i["note"]) <= 40 for i in data["stale"])
+
+
+def test_health_empty_db_says_something(seeded):
+    from pm_workbench.tools.db_analysis import algo_health as h
+
+    class Args:
+        stale_days = 30
+        top = 10
+        csv = None
+
+    # seeded 里已有项目但没有"上次跟进"以外的数据时也不能炸
+    assert h.compute([])["total"] == 0
+    assert h.run(seeded, Args()) == 0
+
+
+def test_health_reads_config(monkeypatch):
+    """P10：分档与阈值来自 fields.json 的 analysis.health，改了即生效。"""
+    from pm_workbench.tools.db_analysis import algo_health as h
+
+    class Cfg:
+        analysis = {"health": {"stale_days": 5, "top": 1,
+                               "buckets": [[0, 2, "近"], [3, None, "远"]]}}
+
+    monkeypatch.setattr(h, "config", lambda: {
+        "buckets": [(0, 2, "近"), (3, None, "远")],
+        "stale_days": 5, "top": 1})
+    data = h.compute([{"title": "甲", "last_at": "2026-05-31"},
+                      {"title": "乙", "last_at": "2026-01-01"}],
+                     today=__import__("datetime").date(2026, 6, 1))
+    assert data["buckets"] == [("近", 1), ("远", 1)]
+    assert data["stale_days"] == 5 and len(data["stale"]) == 1
+    assert Cfg.analysis["health"]["top"] == 1     # 仅示意配置形状

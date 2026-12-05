@@ -2,6 +2,15 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.11.0**（2026-12-05，F 批第一半：跟进健康度）
+  - 新增 `db_analysis health`：距上次跟进天数分档（0-7 / 8-30 / 31-60 / 61-90 / >90）
+    + 停滞 TOP N（默认 ≥30 天、取 10 条、带最后跟进摘要前 40 字）+ `--csv` 导出
+  - **分档与阈值可配置**：`fields.json` 的 `analysis.health`（`stale_days` / `top` /
+    `buckets`），改完即生效、不用迁移；段缺失或写坏整段回落默认值；
+    命令行 `--stale-days` / `--top` 仍可临时覆盖
+  - 只读；空库给一句人话
+  - 测试 +2（分档边界 / 停滞阈值与截断 / 空库）
+
 - **v6.10.0**（2026-12-05，E 批第二半：邮件计划任务）
   - `mail schedule install --at 09:00`：Windows 用 `schtasks` 注册名为
     `pm_workbench_mail` 的每日任务，跑的是 `"<当前解释器>" -m pm_workbench.tools.mail send`

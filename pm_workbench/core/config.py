@@ -272,6 +272,8 @@ class Config:
             "columns", ["snapshot_at", "project", "change_summary"])
         # 备份配置：目录 + 文件名识别符
         self.backup = data.get("backup", {})
+        # 分析参数（v6.11.0）：analysis.<算法> 段，缺省用代码里的默认值
+        self.analysis = data.get("analysis", {})
         self.date_fields = [f["name"] for f in self.fields
                             if f["type"] == "date"]
         self.int_fields = [f["name"] for f in self.fields

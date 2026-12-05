@@ -57,6 +57,7 @@ ALGOS = {
                  "v3.8.13 起只出 HTML）"),
     "chi2": (algo_chi2.cmd_chi2, "两分类变量卡方列联表独立性检验"
              "（HTML 整页；v3.17.0）"),
+    "health": (None, "跟进健康度：距上次跟进天数分布 + 停滞 TOP N（v6.11.0）"),
 }
 
 _LASTS = {"1m": 30, "6m": 183, "1y": 365}
@@ -80,6 +81,15 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="algo", required=True)
     for name, (_fn, desc) in ALGOS.items():
         sp = sub.add_parser(name, help=desc)
+        if name == "health":
+            sp.add_argument("--stale-days", dest="stale_days", type=int,
+                            default=None,
+                            help="超过多少天算停滞（缺省读 fields.json 的 "
+                                 "analysis.health.stale_days）")
+            sp.add_argument("--top", type=int, default=None,
+                            help="停滞清单条数（缺省读 analysis.health.top）")
+            sp.add_argument("--csv", default=None,
+                            help="导出 csv（utf-8-sig，Excel 双击不乱码）")
         if name == "pie":
             sp.add_argument("--field", action="append", required=True,
                             metavar="字段",
@@ -271,6 +281,13 @@ def main(argv: list[str] | None = None) -> int:
     a = _build_parser().parse_args(argv)
     from pm_workbench.ui.show_icon import tty_if_wanted
     tty_if_wanted(a.show_icon, a.no_show_icon)
+    if a.algo == "health":
+        from pm_workbench.tools.db_analysis import algo_health
+        hdb = Database(os.path.join(BASE_DIR, CFG.db_name))
+        try:
+            return algo_health.run(hdb, a)
+        finally:
+            hdb.close()
     fn = ALGOS[a.algo][0]
     db = Database(os.path.join(BASE_DIR, CFG.db_name))
     try:
