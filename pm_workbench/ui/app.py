@@ -35,6 +35,25 @@ CFG: Any = _CFG
 VIEWS = ("aggregate", "calendar", "table")
 
 
+# 收藏夹快捷键的目标解析（v6.5.1，纯函数便于单测）：
+#   Ctrl+N        -> 第 N 个**静态**收藏夹（跳过动态规则夹，保持老手感）
+#   Ctrl+Alt+N    -> 第 N 个**动态规则夹**（顺序同收藏夹列表：逾期/今日/本周）
+#   Ctrl+0        -> 退出收藏夹模式
+# 返回 ("exit" | "rule" | "static" | "none", cid)
+def fav_hotkey_target(n: int, alt: bool, rows: list, rules: dict) -> tuple:
+    dynamic = [cid for cid, _name, _n in rows if rules.get(cid)]
+    static = [cid for cid, _name, _n in rows if not rules.get(cid)]
+    if alt:
+        if 1 <= n <= len(dynamic):
+            return ("rule", dynamic[n - 1])
+        return ("none", None)
+    if n == 0:
+        return ("exit", None)
+    if 1 <= n <= len(static):
+        return ("static", static[n - 1])
+    return ("none", None)
+
+
 class WorkbenchWindow(tk.Tk):
     def __init__(self, db_path: str | None = None, view: str | None = None)-> None:
         super().__init__()
@@ -167,6 +186,7 @@ class WorkbenchWindow(tk.Tk):
             # "共 N 条"同一行（v2.7.2）：小窗口下不会像独立一行那样
             # 被挤出可视区。默认不打包，进入模式时显示
             self.bind("<Control-KeyPress>", self._fav_hotkey)
+        self.bind("<Control-Alt-KeyPress>", self._fav_rule_hotkey)
         tk.Button(btns, text="今日推送",
                   command=self._notify_now).pack(side="left", padx=4)
         tk.Button(btns, text="刷新",
@@ -838,7 +858,7 @@ class WorkbenchWindow(tk.Tk):
         self._fav_chrome()
         self.reload()
 
-    def _fav_hotkey(self, ev: tk.Event)-> None:
+    def _fav_hotkey(self, ev: tk.Event, alt: bool = False) -> None:
         keysym = getattr(ev, "keysym", "")
         if not keysym.isdigit():
             return
@@ -847,15 +867,21 @@ class WorkbenchWindow(tk.Tk):
         if w is not None and w.winfo_class() in (
                 "Entry", "TEntry", "Text", "Spinbox", "TSpinbox"):
             return
-        n = int(keysym)
-        if n == 0:
+        # 没显式给 alt 时读事件修饰位（Windows：Mod1 = 0x8）
+        if not alt:
+            alt = bool(int(getattr(ev, "state", 0)) & 0x0008)
+        rows = self.db.list_collections()
+        rules = self.db.collection_rules()
+        kind, cid = fav_hotkey_target(int(keysym), alt, rows, rules)
+        if kind == "exit":
             if self.fav_ids is not None:
                 self._exit_favorites()
-            return
-        rows = self.db.list_collections()
-        if n <= len(rows):
-            cid, name, _cnt = rows[n - 1]
-            self._enter_favorites(cid, name)
+        elif kind in ("rule", "static") and cid is not None:
+            self._enter_favorites(cid, self.db.collection_name(cid))
+
+    # Ctrl+Alt+数字 是另一条绑定（Tk 的事件模式要分开写）
+    def _fav_rule_hotkey(self, ev: tk.Event) -> None:
+        self._fav_hotkey(ev, alt=True)
 
     # ---------- 数据 ----------
     def _filtered_rows(self)-> Any:
@@ -1347,6 +1373,7 @@ class FavoritesDialog(tk.Toplevel):
         self.resizable(False, False)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.bind("<Control-KeyPress>", self._hotkey)
+        self.bind("<Control-Alt-KeyPress>", self._rule_hotkey)
 
         # 定位：收藏夹按钮正下方（挡住表格没关系，表格此刻正是
         # 取数/多选的对象；不挡日历）
@@ -1401,11 +1428,19 @@ class FavoritesDialog(tk.Toplevel):
         self._rows: list = self.db.list_collections()
         self._rules = self.db.collection_rules()      # v6.5.0：动态夹标注
         self.listbox.delete(0, "end")
+        static_no = 0
+        rule_no = 0
         for cid, name, n in self._rows:
             if self._rules.get(cid):
-                self.listbox.insert("end", f"{name}（动态，实时计算）")
+                rule_no += 1
+                hint = (f"Ctrl+Alt+{rule_no}" if rule_no <= 9 else "")
+                self.listbox.insert(
+                    "end", f"{name}（动态，实时计算）{hint}".rstrip())
             else:
-                self.listbox.insert("end", f"{name}（{n} 个项目）")
+                static_no += 1
+                hint = f"Ctrl+{static_no % 10}" if static_no <= 9 else ""
+                self.listbox.insert(
+                    "end", f"{name}（{n} 个项目）{hint}".rstrip())
         if keep_cid is not None:
             for i, r in enumerate(self._rows):
                 if r[0] == keep_cid:
@@ -1498,12 +1533,15 @@ class FavoritesDialog(tk.Toplevel):
         if self.winfo_exists():
             self.lift()
 
-    def _hotkey(self, ev: tk.Event)-> None:
+    def _hotkey(self, ev: tk.Event, alt: bool = False) -> None:
         w = self.focus_get()
         if w is not None and w.winfo_class() in (
                 "Entry", "TEntry", "Text", "Spinbox", "TSpinbox"):
             return
-        self.app._fav_hotkey(ev)
+        self.app._fav_hotkey(ev, alt)
+
+    def _rule_hotkey(self, ev: tk.Event) -> None:
+        self._hotkey(ev, alt=True)
 
     def _on_close(self) -> None:
         # 恢复主表格单选（多选只是本面板打开期间的服务）

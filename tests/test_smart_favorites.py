@@ -119,3 +119,33 @@ def test_migration_v5_adds_rule_column_and_seeds(cfg_fav, tmp_path):
             db_migrate.CURRENT_VERSION
     finally:
         d.close()
+
+
+# ---------------- 快捷键（v6.5.1） ----------------
+
+def test_hotkey_static_numbers_skip_dynamic():
+    """Ctrl+1..9 只编号静态夹；动态规则夹不占号（保持老手感）。"""
+    from pm_workbench.ui.app import fav_hotkey_target
+
+    rows = [(1, "逾期未跟进", 0), (2, "今日待跟进", 0), (3, "本周待跟进", 0),
+            (4, "我的重点", 2), (5, "二期", 1)]
+    rules = {1: "due:overdue", 2: "due:today", 3: "due:week", 4: "", 5: ""}
+    assert fav_hotkey_target(1, False, rows, rules) == ("static", 4)
+    assert fav_hotkey_target(2, False, rows, rules) == ("static", 5)
+    assert fav_hotkey_target(3, False, rows, rules) == ("none", None)
+    assert fav_hotkey_target(0, False, rows, rules) == ("exit", None)
+
+
+def test_hotkey_ctrl_alt_numbers_target_rules():
+    """Ctrl+Alt+1/2/3 进入三条动态规则夹（顺序同列表：逾期/今日/本周）。"""
+    from pm_workbench.ui.app import fav_hotkey_target
+
+    rows = [(1, "逾期未跟进", 0), (2, "今日待跟进", 0), (3, "本周待跟进", 0),
+            (4, "我的重点", 2)]
+    rules = {1: "due:overdue", 2: "due:today", 3: "due:week", 4: ""}
+    assert fav_hotkey_target(1, True, rows, rules) == ("rule", 1)
+    assert fav_hotkey_target(2, True, rows, rules) == ("rule", 2)
+    assert fav_hotkey_target(3, True, rows, rules) == ("rule", 3)
+    assert fav_hotkey_target(4, True, rows, rules) == ("none", None)
+    # Ctrl+Alt+0 不接管"退出"（退出只留给 Ctrl+0）
+    assert fav_hotkey_target(0, True, rows, rules) == ("none", None)
