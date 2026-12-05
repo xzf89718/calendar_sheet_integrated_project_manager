@@ -272,8 +272,6 @@ class Config:
             "columns", ["snapshot_at", "project", "change_summary"])
         # 备份配置：目录 + 文件名识别符
         self.backup = data.get("backup", {})
-        # 邮件推送（v6.9.0）：notify.email 段，缺省空——mailer 报"还没配置"
-        self.notify = data.get("notify", {})
         self.date_fields = [f["name"] for f in self.fields
                             if f["type"] == "date"]
         self.int_fields = [f["name"] for f in self.fields

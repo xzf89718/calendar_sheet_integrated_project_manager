@@ -100,7 +100,7 @@
 
 ### P7 邮件提醒（1 天，PR1）
 
-- **做什么**：`notify.json`（收件人、SMTP、时间、是否附件）+ `core/secret.py`（Windows DPAPI 加密授权码）+ `core/mailer.py` + `core/digest.py`（复用 P1 的查询，正文=逾期/今天/本周+最后跟进摘要，可选附本周周报 xlsx）+ `notify config|test` + `entry --digest [--dry-run]`。
+- **做什么**（v6.9.0 已落一部分）：配置独立成 `mail.json`（`tools/mail/mail_core.py`，支持 imap/pop3/smtp 预设与第三方授权码）+ `mail init|config|test|dry-run|send|serve`；正文是逾期/今天/本周三档。**未做**：附件（本周周报 xlsx）、DPAPI 加密授权码、任务计划注册。
 - **验收**：`--dry-run` 打出完整邮件；`notify test` 真发一封；`notify.json` 里授权码是密文；缺配置时报一句人话。
 - **要你拍**：§13 里那几条（发送时间、附件、收件人）。
 

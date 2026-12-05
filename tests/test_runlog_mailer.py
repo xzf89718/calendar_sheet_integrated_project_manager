@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""运行日志（core/runlog.py）与邮件推送（core/mailer.py）的守门测试。
+"""运行日志（core/runlog.py）与邮件模块（tools/mail/mail_core.py）的守门测试。
 
 这两块都不许"因为日志/邮件出问题就把主流程搞坏"：
   · 运行日志：一行一条、按天分文件、14 天轮转、写失败静默；
