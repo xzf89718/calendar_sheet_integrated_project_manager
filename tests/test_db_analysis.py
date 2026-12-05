@@ -1045,3 +1045,23 @@ def test_health_reads_config(monkeypatch):
     assert data["buckets"] == [("近", 1), ("远", 1)]
     assert data["stale_days"] == 5 and len(data["stale"]) == 1
     assert Cfg.analysis["health"]["top"] == 1     # 仅示意配置形状
+
+
+def test_stats_week_bounds_and_compute(seeded):
+    """P12：周界按周一~周日切，两周一对比；金额字段自动取 float 列。"""
+    import datetime as dt
+
+    from pm_workbench.tools.db_analysis import algo_stats as s
+
+    mon, sun = s._week_bounds(dt.date(2026, 6, 3))     # 周三
+    assert (mon.isoformat(), sun.isoformat()) == ("2026-06-01", "2026-06-07")
+    data = s.compute(seeded, today=dt.date(2026, 6, 3))
+    assert data["week"] == ("2026-06-01", "2026-06-07")
+    assert data["prev"] == ("2026-05-25", "2026-05-31")
+    assert set(data["this"]) == {"new", "snaps", "closed"}
+    assert data["money"] in (None, "amount", "probability")
+
+    class Args:
+        pass
+
+    assert s.run(seeded, Args()) == 0
