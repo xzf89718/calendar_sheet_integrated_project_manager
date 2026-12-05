@@ -51,12 +51,19 @@ def main(argv: list[str] | None = None) -> int:
         _on, _off = gui_icon_flags(argv[1:])
         _db_args = [a for a in argv[1:] if not a.startswith("-")]
         if not _db_args:
-            # v6.15.0：不给路径就用默认库（与其它工具一致）——双击启动器时
-            # 没人会手写 xxx.db，原来这里直接报错退出，看着像"打不开"
-            import os
+            # v6.15.0：**打包版**（双击启动器）没带路径时用默认库——那里没人会
+            # 手写 xxx.db，原来直接报错退出，看着像"打不开"。
+            # 源码/命令行仍要求显式给路径：避免脚本里误操作到"当前目录那个库"。
+            if getattr(sys, "frozen", False):
+                import os
 
-            from pm_workbench.core.config import BASE_DIR, CFG
-            _db_args = [os.path.join(BASE_DIR, CFG.db_name)]
+                from pm_workbench.core.config import BASE_DIR, CFG
+                _db_args = [os.path.join(BASE_DIR, CFG.db_name)]
+            else:
+                print("错误：gui 需要数据库路径"
+                      "（python -m pm_workbench.tools.db_recycled gui xxx.db）",
+                      file=sys.stderr)
+                return 2
         splash_if_wanted(_on, _off)
         db = Database(_db_args[0])
         try:
