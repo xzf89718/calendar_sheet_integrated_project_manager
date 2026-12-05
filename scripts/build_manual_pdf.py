@@ -201,6 +201,8 @@ def inline(text: str) -> str:
 
     out = re.sub(r"`([^`]+)`", stash, text)
     out = out.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    # 表格里用 <br> 换行（人写的 Markdown 习惯）：reportlab 认 <br/>，其它写法会原样印出来
+    out = re.sub(r"&lt;br\s*/?&gt;", "<br/>", out)
     out = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", out)
     out = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<i>\1</i>", out)
     out = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)",

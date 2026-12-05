@@ -41,5 +41,5 @@ uv run python -m pm_workbench.tools.db_recycled sales.db --restore 12
 uv run python -m pm_workbench.tools.db_recycled sales.db --purge 12
 ```
 
-⚠️ `--purge` / `--empty` = 物理销毁、不可恢复；命令行不给确认，
+**注意**：`--purge` / `--empty` = 物理销毁、不可恢复；命令行不给确认，
 执行即销毁。GUI 中对应红色按钮 + 二次确认弹窗。
