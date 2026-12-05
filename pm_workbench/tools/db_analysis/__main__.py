@@ -58,6 +58,7 @@ ALGOS = {
     "chi2": (algo_chi2.cmd_chi2, "两分类变量卡方列联表独立性检验"
              "（HTML 整页；v3.17.0）"),
     "health": (None, "跟进健康度：距上次跟进天数分布 + 停滞 TOP N（v6.11.0）"),
+    "stats": (None, "周期统计：本周 vs 上周 + 客户 TOP + 月度趋势（v6.12.0）"),
 }
 
 _LASTS = {"1m": 30, "6m": 183, "1y": 365}
@@ -281,6 +282,14 @@ def main(argv: list[str] | None = None) -> int:
     a = _build_parser().parse_args(argv)
     from pm_workbench.ui.show_icon import tty_if_wanted
     tty_if_wanted(a.show_icon, a.no_show_icon)
+    if a.algo in ("health", "stats"):
+        from pm_workbench.tools.db_analysis import algo_health, algo_stats
+        hdb = Database(os.path.join(BASE_DIR, CFG.db_name))
+        try:
+            mod = algo_health if a.algo == "health" else algo_stats
+            return mod.run(hdb, a)
+        finally:
+            hdb.close()
     if a.algo == "health":
         from pm_workbench.tools.db_analysis import algo_health
         hdb = Database(os.path.join(BASE_DIR, CFG.db_name))
