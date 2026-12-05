@@ -8,9 +8,10 @@
   - **不用触发器**：快照表会做 DROP/ADD COLUMN（迁移与配置演进），触发器一改列就报错；
     改成写入侧同步（`_insert_snapshot` 里补索引），删除留下的孤儿行由查询 JOIN 过滤，
     下次 rebuild 压实——结果永远正确
-  - **并集搜索** `core/search_fts.deep_search`：FTS 命中 ∪ 未索引列的 `LIKE` 命中；
+  - **并集搜索** `core/search_fts.deep_search`：FTS 命中 ∪ 未索引列的 `LIKE` 命中，
+    **只搜当前快照**（v6.14.1 按用户口径改回，不含历史）；
     索引列 2~5 ms（30 万条），未索引列几百毫秒；没编 FTS5 的 SQLite 自动整体回落 LIKE
-  - `workbench_ui list --deep`：搜索含历史快照
+  - `workbench_ui list --fts`（旧名 `--deep` 保留为别名）：走索引搜当前快照正文
   - **索引开关 `search.fts`**（fields.json，默认 `true`）：关掉就不建索引、
     `--deep` 退回 `LIKE`（库不增大、搜索变慢）；`quick_config gui` 的字段页可改，
     FIELDS-CONFIG 补 10.13；改完要重跑一次 `db_migrate upgrade` 才生效
