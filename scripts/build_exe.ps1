@@ -79,6 +79,9 @@ try {
 
     $ver = Get-Version
 
+    # Double-click launchers: one .cmd per tool (see scripts/make_launchers.py)
+    uv run python scripts/make_launchers.py (Join-Path $Root 'dist')
+
     $zip = Join-Path $Root "dist/pm_workbench-v$ver.zip"
     if (Test-Path $zip) { Remove-Item $zip -Force }
     # Only ship what a fresh machine needs: the exe, fields.json and the note.
@@ -86,7 +89,9 @@ try {
     $ship = @(
         (Join-Path $Root 'dist/pm_workbench.exe'),
         (Join-Path $Root 'dist/fields.json'),
-        (Join-Path $Root 'dist/README.txt')
+        (Join-Path $Root 'dist/README.txt'),
+        (Join-Path $Root 'dist/*.cmd'),
+        (Join-Path $Root ('dist/' + [char]0x542F + [char]0x52A8 + [char]0x8BF4 + [char]0x660E + '.txt'))
     ) | Where-Object { Test-Path $_ }
     Compress-Archive -Path $ship -DestinationPath $zip -Force
 
