@@ -238,7 +238,7 @@ def test_schedule_command_and_cron_line():
     cmd = sched.command()
     assert "-m pm_workbench.tools.mail send" in cmd
     line = sched.cron_line("18:30")
-    assert line.startswith("30 18 * * *")
+    assert line.startswith("30 18 * * 1-5")
     assert "pm_workbench.tools.mail send" in line
 
 
@@ -416,3 +416,50 @@ def test_check_connection_auth_error(monkeypatch):
     with pytest.raises(m.UserError) as ei:
         m.check_connection(_conf())
     assert "授权码不对" in ei.value.message
+
+
+def test_weekdays_only_default_and_override(monkeypatch):
+    """工作日开关：默认只在周一到周五发；配置关掉就每天都发。"""
+    import datetime as dt
+
+    from pm_workbench.tools.mail import mail_core as m
+
+    mon, sat = dt.date(2026, 6, 1), dt.date(2026, 6, 6)
+    assert m.is_weekday(mon, {"weekdays_only": True}) is True
+    assert m.is_weekday(sat, {"weekdays_only": True}) is False
+    assert m.is_weekday(sat, {"weekdays_only": False}) is True
+    # 模板默认开
+    assert m.TEMPLATE["weekdays_only"] is True
+
+
+def test_schedule_uses_weekly_for_weekdays(monkeypatch):
+    from pm_workbench.tools.mail import schedule_core as sched
+
+    seen = {}
+
+    class R:
+        returncode = 0
+        stdout = stderr = ""
+
+    monkeypatch.setattr(sched.os, "name", "nt")
+    monkeypatch.setattr(sched, "_weekdays_only", lambda: True)
+    monkeypatch.setattr(sched, "_run", lambda a: (seen.setdefault("args", a), R())[1])
+    msg = sched.install("09:00")
+    assert "工作日" in msg
+    assert "/SC" in seen["args"] and "WEEKLY" in seen["args"]
+    assert "MON,TUE,WED,THU,FRI" in seen["args"]
+
+    monkeypatch.setattr(sched, "_weekdays_only", lambda: False)
+    seen.clear()
+    msg = sched.install("09:00")
+    assert "每天" in msg and "DAILY" in seen["args"]
+    assert sched.cron_line("09:00", weekdays_only=True).split()[4] == "1-5"
+    assert sched.cron_line("09:00", weekdays_only=False).split()[4] == "*"
+
+
+def test_schedule_status_mentions_weekday_cron(monkeypatch):
+    from pm_workbench.tools.mail import schedule_core as sched
+
+    monkeypatch.setattr(sched.os, "name", "posix")
+    monkeypatch.setattr(sched, "_weekdays_only", lambda: True)
+    assert "1-5" in sched.status()

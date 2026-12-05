@@ -16,6 +16,7 @@ import smtplib
 import ssl
 from email.message import EmailMessage
 from email.utils import formatdate
+from datetime import date
 from typing import Any
 
 from pm_workbench.core.config import CFG
@@ -48,6 +49,7 @@ TEMPLATE = {
     "to": ["me@qq.com"],
     "from": "",
     "subject_prefix": "[项目跟进]",
+    "weekdays_only": True,
 }
 
 
@@ -171,7 +173,19 @@ def load_config(path: "str | None" = None) -> dict:
         "to": [str(x).strip() for x in to],
         "sender": str(data.get("from") or data["user"]).strip(),
         "prefix": str(data.get("subject_prefix") or "[项目跟进]"),
+        "weekdays_only": bool(data.get("weekdays_only", True)),
     }
+
+
+# 今天是工作日吗（周一到周五）；配置 weekdays_only=false 时永远算工作日
+def is_weekday(day: "date | None" = None, conf: "dict | None" = None) -> bool:
+    from datetime import date as _date
+    c = conf
+    if c is None:
+        c = load_config()
+    if not c.get("weekdays_only", True):
+        return True
+    return (day or _date.today()).weekday() < 5
 
 
 # 只连不发：验证网络、TLS 与授权码，用来在装计划任务前排障

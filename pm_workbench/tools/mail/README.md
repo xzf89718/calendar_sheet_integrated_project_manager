@@ -14,6 +14,7 @@ mail send                  # 发一次
 mail serve --at 09:00      # 常驻：每天 09:00 发一次（Ctrl+C 退出）
 mail schedule install --at 09:00   # 挂进系统计划任务（Windows schtasks）
 mail schedule status                # 看状态（未注册会告诉你怎么装）
+mail config --any-day              # 周末也发（默认为只在工作日）
 mail schedule pause / resume        # 暂停 / 恢复（只想跳过今天：今天 pause、明天 resume）
 mail schedule uninstall             # 卸掉
 ```
@@ -31,6 +32,14 @@ mail config --subject-prefix "[周跟进]"   # 只改某一项，其余保持
 mail init --force                        # 推倒重来（会覆盖凭据）
 mail check --connect                     # 改完先体检，再等下一次定时发送
 ```
+
+## 只在工作日推送（默认）
+
+`mail.json` 里 `"weekdays_only": true`（模板默认开）：周六周日 `mail send` / `mail serve`
+直接跳过并记一笔 `run-*.log`；`mail schedule install` 注册的是
+**每周一~周五**的任务（schtasks `WEEKLY /D MON..FRI`，cron `* * 1-5`），周末根本不会启动。
+
+想周末也发：`mail config --any-day`（会改成 DAILY / `* * *`）。手工 `mail send` 不受限制。
 
 ## 计划任务
 

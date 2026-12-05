@@ -40,7 +40,7 @@ def _open_db() -> "Database":
 
 def _updates(a: argparse.Namespace) -> dict:
     out = {}
-    for key in CONFIG_KEYS:
+    for key in CONFIG_KEYS + ("weekdays_only",):
         value = getattr(a, "cfg_" + key, None)
         if value is None:
             continue
@@ -98,6 +98,10 @@ def _serve(at: str) -> int:
             wait += 24 * 3600
         time.sleep(wait)
         try:
+            if not core.is_weekday():
+                runlog.log("跳过（周末）")
+                print("今天不是工作日，跳过（配置 weekdays_only）")
+                continue
             _send_once()
         except errors.UserError as e:
             runlog.log("发邮件失败", level="ERROR", reason=e.message)
@@ -146,6 +150,10 @@ def main(argv: "list | None" = None) -> int:
             ("--subject-prefix", "prefix", "标题前缀")):
         cf.add_argument(opt, dest="cfg_" + key, default=None, help=hint)
 
+    cf.add_argument("--weekdays-only", dest="cfg_weekdays_only",
+                    action="store_true", default=None, help="只在工作日发（默认）")
+    cf.add_argument("--any-day", dest="cfg_weekdays_only",
+                    action="store_false", help="周末也发")
     a = ap.parse_args(list(sys.argv[1:] if argv is None else argv))
     cmd = a.cmd or "send"
     if cmd == "init":
