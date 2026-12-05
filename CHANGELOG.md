@@ -2,6 +2,17 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.3.3**（2026-12-05，命令行认 uuid 前缀：`show b5d0d29a` 这种写法能用了）
+  - 现象：GUI 里一直显示 id 前 8 位，但命令行拿这 8 位去查常常"找不到项目"——
+    `show` / `follow` 虽然调了 `resolve_project_id`，**只 resolve 了局部变量**，
+    后面仍用原样前缀去 `get_project` / `get_snapshots`；`db_copy` 的 pids 压根没 resolve
+  - 改法：`bench_core` 拆出 `_resolve_pid()`，`_require_project()` 改成
+    **返回 (完整 id, 当前快照)**，`show` / `follow` / 收藏夹加删都用返回值；
+    `db_copy` 的 `pids` 逐个 `resolve_project_id()`（前缀歧义/太短照旧报错）
+  - 覆盖：`workbench_ui show|follow|fav-add|fav-remove`、`db_copy <src> <dst> <前8位>`；
+    `db_recycled` 的 `--restore/--purge` 本来就有自己的前缀解析（回收站表）
+  - 测试：show/follow 用前 8 位走通、少于 4 位报"至少 4 位"、db_copy 用前 8 位复制成功
+
 - **v6.3.2**（2026-12-05，修 setup 生成的单字命令"时灵时不灵"）
   - 现象：明明修好了路径（v6.3.1），`workbench_ui list` 还是**有时候**读错目录
   - 根因两个，都在 shim 层：
