@@ -2,6 +2,14 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.13.1**（2026-12-05，mail：只在工作日推送）
+  - `mail.json` 新增 `weekdays_only`（默认 `true`）：周六周日不推送
+  - `mail serve` 到点先判工作日，非工作日跳过并记 `run-*.log`
+  - `mail schedule install` 改为 `schtasks /SC WEEKLY /D MON..FRI`（cron `* * 1-5`）——
+    周末根本不启动，比"每天跑再跳过"干净
+  - `mail config --weekdays-only` / `--any-day` 一键切换
+  - 手工 `mail send` 不受限制（想周末手动发一次照样发）
+
 - **v6.13.0**（2026-12-05，G 批：阶段漏斗）
   - 新增 `db_analysis funnel`：按 fields.json 的 status 顺序统计各阶段项目数、
     转化率、平均停留天数（进入下一阶段为止；还没走的算到今天）

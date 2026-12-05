@@ -21,10 +21,19 @@ def command() -> str:
     return f'"{exe}" -m pm_workbench.tools.mail send'
 
 
-def cron_line(at: str = "09:00") -> str:
+def _weekdays_only() -> bool:
+    from pm_workbench.tools.mail import mail_core
+    try:
+        return bool(mail_core.load_config().get("weekdays_only", True))
+    except Exception:
+        return True
+
+
+def cron_line(at: str = "09:00", weekdays_only: bool = True) -> str:
     hour, _, minute = at.partition(":")
     exe = sys.executable or "python"
-    return (f"{int(minute or 0)} {int(hour)} * * * {exe} "
+    dow = "1-5" if weekdays_only else "*"
+    return (f"{int(minute or 0)} {int(hour)} * * {dow} {exe} "
             f"-m pm_workbench.tools.mail send  # pm_workbench 待跟进摘要")
 
 
@@ -42,15 +51,21 @@ def install(at: str = "09:00") -> str:
     except ValueError:
         raise UserError(f"时间写成 HH:MM 才认：{at}",
                         "例如 --at 09:00 或 --at 18:30") from None
-    args = ["schtasks", "/Create", "/SC", "DAILY", "/ST", f"{h:02d}:{m:02d}",
-            "/TN", TASK_NAME, "/TR", command(), "/F"]
+    if _weekdays_only():
+        args = ["schtasks", "/Create", "/SC", "WEEKLY", "/D",
+                "MON,TUE,WED,THU,FRI", "/ST", f"{h:02d}:{m:02d}",
+                "/TN", TASK_NAME, "/TR", command(), "/F"]
+    else:
+        args = ["schtasks", "/Create", "/SC", "DAILY", "/ST",
+                f"{h:02d}:{m:02d}", "/TN", TASK_NAME, "/TR", command(), "/F"]
     r = _run(args)
     if r.returncode != 0:
         raise UserError(
             f"注册计划任务失败（schtasks 退出码 {r.returncode}）",
             "用管理员身份重开终端再试；或看 schtasks /Query 里是否已有同名任务",
             detail=(r.stdout or "") + (r.stderr or ""))
-    return f"已注册：每天 {h:02d}:{m:02d} 执行 mail send（任务名 {TASK_NAME}）"
+    when = "工作日" if _weekdays_only() else "每天"
+    return f"已注册：{when} {h:02d}:{m:02d} 执行 mail send（任务名 {TASK_NAME}）"
 
 
 def uninstall() -> str:
