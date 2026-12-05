@@ -301,8 +301,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("list", help="项目列表")
     _add_filter_args(sp)
     _add_format_args(sp)
-    sp.add_argument("--deep", action="store_true",
-                    help="搜索含历史快照（FTS5 索引列 + 其余列 LIKE 并集）")
+    sp.add_argument("--fts", "--deep", dest="deep", action="store_true",
+                    help="走全文索引搜当前快照的正文与简述（trigram；"
+                         "1~2 字自动回落 LIKE）。--deep 是旧名，等价")
     sp.add_argument("--fav", default=None, metavar="收藏夹名",
                     help="只看该收藏夹内项目，输出追加「收藏夹」归属列"
                          "（纯索引视图过滤，不影响导入导出的全库语义）")

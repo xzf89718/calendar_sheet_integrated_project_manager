@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 全文检索（v6.14.0）：FTS5 trigram 索引 + 未索引列的 LIKE 并集。
+# 全文检索（v6.14.1）：FTS5 trigram 索引 + 未索引列的 LIKE 并集，**只看当前快照**。
 # 对外入口：has_fts(db)、deep_search(db, keywords, like_fields=None, limit=None)。
 # 依赖：core.db（SNAPSHOT_FIELDS）、标准库 sqlite3。
 # 约束：只读；没有 FTS5 时整体回落 LIKE（结果一样，只是慢）。
@@ -25,9 +25,9 @@ def _like_ids(db: Any, keywords: list, fields: list) -> set:
         ors = [f"LOWER(CAST(cur.{f} AS TEXT)) LIKE ?" for f in fields]
         args += ["%" + kw.casefold() + "%"] * len(fields)
         where.append("(" + " OR ".join(ors) + ")")
-    sql = ("SELECT cur.project_id FROM projects p "
-           "JOIN snapshots cur ON cur.id = p.current_id WHERE "
-           + " AND ".join(where))
+    # 只看**当前快照**（v6.14.1 改回去：搜索不含历史，与列表其它筛选同一口径）
+    sql = ("SELECT p.id FROM projects p JOIN snapshots cur "
+           "ON cur.id = p.current_id WHERE " + " AND ".join(where))
     return {r[0] for r in db.conn.execute(sql, args)}
 
 
@@ -37,8 +37,9 @@ def _fts_ids(db: Any, keywords: list) -> set:
     query = " AND ".join('"' + k.replace('"', '""') + '"' for k in keywords)
     try:
         rows = db.conn.execute(
-            "SELECT s.project_id FROM snapshots_fts f "
+            "SELECT p.id FROM snapshots_fts f "
             "JOIN snapshots s ON s.rowid = f.rowid "
+            "JOIN projects p ON p.current_id = s.id "
             "WHERE snapshots_fts MATCH ?", (query,)).fetchall()
     except sqlite3.OperationalError:
         return set()

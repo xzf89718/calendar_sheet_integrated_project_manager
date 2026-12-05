@@ -1111,8 +1111,9 @@ def test_fts_migration_and_deep_search(seeded):
     db.add_snapshot(pid, changed_by="t", followup_note="改用分期付款方式")
     db.add_snapshot(pid, changed_by="t", followup_note="已回款，项目收尾")
 
-    hit = search_fts.deep_search(db, ["分期付款"])
-    assert pid in hit["ids"]            # 中间那条历史命中
+    hit = search_fts.deep_search(db, ["已回款"])
+    assert pid in hit["ids"]            # 最新快照里的正文命中
+    assert pid not in search_fts.deep_search(db, ["分期付款"])["ids"]  # 中间那条历史不搜
     assert hit["used_fts"] is True
     # 未索引列走 LIKE 并集：显式点名一个真实存在的列来验
     from pm_workbench.core.db import SNAPSHOT_FIELDS
