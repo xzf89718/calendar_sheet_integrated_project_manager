@@ -124,3 +124,36 @@ def test_default_config_points_at_real_files(pdfmod):
     cfg = pdfmod.load_config(pdfmod.resolve(pdfmod.DEFAULT_CONFIG))
     assert pdfmod.missing_files(cfg) == []
     assert len(cfg["documents"]) >= 10
+
+def test_image_flowable_keeps_aspect_ratio(pdfmod, tmp_path):
+    """带 width 的 <img> 也要保持原图比例（曾经被横向压扁过）。"""
+    pytest.importorskip("PIL", reason="Pillow 未装（reportlab 的依赖）")
+    from PIL import Image as PILImage
+
+    png = tmp_path / "wide.png"
+    PILImage.new("RGB", (200, 100), "white").save(png)
+    cfg = {"include_images": True}
+    flow = pdfmod._image_flowable({"src": str(png)}, str(tmp_path),
+                                  cfg, 487.0)
+    img = flow[0]
+    assert round(img.drawWidth / img.drawHeight, 2) == 2.0
+
+    flow = pdfmod._image_flowable({"src": str(png), "width": "300"},
+                                  str(tmp_path), cfg, 487.0)
+    img = flow[0]
+    assert round(img.drawWidth, 1) == 300.0
+    assert round(img.drawWidth / img.drawHeight, 2) == 2.0
+
+
+def test_image_flowable_scales_down_to_page(pdfmod, tmp_path):
+    """超版心 / 超高都按比例缩，不许单向拉伸。"""
+    pytest.importorskip("PIL")
+    from PIL import Image as PILImage
+
+    tall = tmp_path / "tall.png"
+    PILImage.new("RGB", (400, 4000), "white").save(tall)
+    img = pdfmod._image_flowable({"src": str(tall)}, str(tmp_path),
+                                 {"include_images": True}, 487.0,
+                                 )[0]
+    assert img.drawHeight <= 110 * 2.8347 + 0.5      # max_image_height_mm
+    assert round(img.drawWidth / img.drawHeight, 2) == 0.1

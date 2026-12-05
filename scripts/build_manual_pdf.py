@@ -384,25 +384,25 @@ def _image_flowable(attrs: dict, doc_path: str, cfg: dict,
     path = resolve(os.path.join(os.path.dirname(doc_path), src))
     if not os.path.exists(path):
         return []
-    width = None
     try:
-        if attrs.get("width"):
-            width = min(float(str(attrs["width"]).replace("px", "")),
-                        avail_width)
-    except ValueError:
-        width = None
-    try:
-        img = Image(path, width=width) if width else Image(path)
+        img = Image(path)                 # 不带宽高 = 原始像素尺寸（等比）
     except Exception:
         return []
-    if img.drawWidth > avail_width:
-        ratio = avail_width / img.drawWidth
+    ratio = img.drawHeight / img.drawWidth if img.drawWidth else 1.0
+    # 只给 width 会让 reportlab 保留原始高度、横向压扁——自己按原图比例算高
+    if attrs.get("width"):
+        try:
+            img.drawWidth = float(str(attrs["width"]).replace("px", ""))
+        except ValueError:
+            pass
+        img.drawHeight = img.drawWidth * ratio
+    if img.drawWidth > avail_width:       # 超版心：按宽缩，等比
+        img.drawHeight *= avail_width / img.drawWidth
         img.drawWidth = avail_width
-        img.drawHeight *= ratio
-    if img.drawHeight > 120 * mm:
-        ratio = (120 * mm) / img.drawHeight
-        img.drawHeight = 120 * mm
-        img.drawWidth *= ratio
+    max_h = float(cfg.get("max_image_height_mm", 110)) * mm
+    if img.drawHeight > max_h:            # 太高：按高缩，等比
+        img.drawWidth *= max_h / img.drawHeight
+        img.drawHeight = max_h
     img.hAlign = "CENTER"        # 图与说明都居中，别一个居左一个居中
     out: list = [img]
     caption = attrs.get("alt")
