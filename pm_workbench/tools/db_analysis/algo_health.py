@@ -1,0 +1,94 @@
+# -*- coding: utf-8 -*-
+# 跟进健康度（v6.11.0）：距上次跟进的天数分布 + 停滞 TOP N（只读）。
+# 对外入口：run(db, args)；纯计算部分 buckets()、compute() 可单测。
+
+import sys
+from datetime import date, datetime
+from typing import Any
+
+BUCKETS = [(0, 7, "0-7 天"), (8, 30, "8-30 天"), (31, 60, "31-60 天"),
+           (61, 90, "61-90 天"), (91, None, ">90 天")]
+STALE_DAYS = 30
+
+
+def _days(text: Any, today: date) -> "int | None":
+    raw = str(text or "").strip()[:10]
+    try:
+        return (today - datetime.strptime(raw, "%Y-%m-%d").date()).days
+    except ValueError:
+        return None
+
+
+def buckets(days: list) -> list:
+    nums: list = [int(d) for d in days if isinstance(d, int)]
+    out = []
+    for low, high, label in BUCKETS:
+        n = 0
+        for d in nums:
+            if d >= low and (high is None or d <= high):
+                n += 1
+        out.append((label, n))
+    return out
+
+
+def compute(rows: list, today: "date | None" = None,
+            stale_days: int = STALE_DAYS, top: int = 10) -> dict:
+    today = today or date.today()
+    items = []
+    for r in rows:
+        r = dict(r) if not isinstance(r, dict) else r
+        d = _days(r.get("last_at"), today)
+        if d is None:
+            continue
+        items.append({"title": r.get("title") or "(无标题)", "days": d,
+                      "note": (r.get("followup_note") or "")[:40]})
+    days = [int(i["days"]) for i in items]
+    stale = sorted((i for i in items if int(i["days"]) >= stale_days),
+                   key=lambda i: -int(i["days"]))[:top]
+    return {"total": len(items), "buckets": buckets(days),
+            "stale_days": stale_days, "stale": stale,
+            "avg": round(sum(days) / len(days), 1) if days else 0.0}
+
+
+def run(db: Any, args: Any) -> int:
+    sql = """
+    SELECT p.title AS title,
+           (SELECT MAX(s.snapshot_at) FROM snapshots s
+             WHERE s.project_id = p.id) AS last_at,
+           (SELECT s2.followup_note FROM snapshots s2
+             WHERE s2.project_id = p.id
+             ORDER BY s2.snapshot_at DESC LIMIT 1) AS followup_note
+    FROM projects p WHERE p.status = 'open'
+    """
+    data = compute(db.conn.execute(sql).fetchall(),
+                   stale_days=getattr(args, "stale_days", STALE_DAYS),
+                   top=getattr(args, "top", 10))
+    if data["total"] == 0:
+        print("还没有可统计的项目（库里没有带跟进记录的项目）")
+        return 0
+    if getattr(args, "csv", None):
+        import csv
+        with open(args.csv, "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["分档", "项目数"])
+            w.writerows(data["buckets"])
+            w.writerow([])
+            w.writerow(["项目", "静止天数", "最后跟进摘要"])
+            for i in data["stale"]:
+                w.writerow([i["title"], i["days"], i["note"]])
+        print(f"已导出：{args.csv}")
+        return 0
+    print(f"跟进健康度：{data['total']} 个进行中项目，"
+          f"平均 {data['avg']} 天没跟进")
+    for label, n in data["buckets"]:
+        bar = "█" * min(40, n)
+        print(f"  {label:9s} {n:4d}  {bar}")
+    if not data["stale"]:
+        print(f"没有超过 {data['stale_days']} 天没跟进的项目")
+        return 0
+    print(f"\n停滞 TOP {len(data['stale'])}"
+          f"（≥{data['stale_days']} 天没跟进）：")
+    for i in data["stale"]:
+        note = f"  —— {i['note']}" if i["note"] else ""
+        print(f"  {i['days']:4d} 天  {i['title']}{note}")
+    return 0
