@@ -11,7 +11,7 @@
 # What it does:
 #   1. Creates a "bin" folder in the repo root.
 #   2. Writes one small .cmd shim per command into that folder.
-#   3. Adds the folder to your user PATH (persistent) and to the
+#   3. Updates PATH for THIS session only (-Persist appends to user PATH) and
 #      current session, so the commands work right away.
 #
 # Usage (run once):
@@ -68,6 +68,8 @@ function Show-StalePathHits([string[]]$names) {
             Write-Host ("  an old copy of this project looks like a flaky command.")
             Write-Host ("  fix: keep ONE copy - run scripts\setup.ps1 there, and")
             Write-Host ("       remove the other folders from PATH (or just delete them).")
+            Write-Host ("       after cleaning PATH, RESTART this terminal: an open shell")
+            Write-Host ("       keeps the env it was started with, so it still sees them.")
         }
     }
 }
@@ -136,17 +138,23 @@ $lines = @(
 Remove-LegacyShim "build_exe"
 Write-Host ("created " + $shim)
 
-# Persistent user PATH update
-$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
-if (-not $UserPath) { $UserPath = "" }
-$entries = $UserPath -split ";" | Where-Object { $_ -ne "" }
-if ($entries -notcontains $Bin) {
-    $newPath = $Bin
-    if ($UserPath) { $newPath = $Bin + ";" + $UserPath }
-    [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
-    Write-Host ("added to user PATH: " + $Bin)
-} else {
-    Write-Host ("already on user PATH: " + $Bin)
+# v6.15.0: by default we do NOT touch the user's persistent PATH (it used to
+# accumulate one entry per copy of this project - eleven of them in one real
+# report). Shims live in this repo's bin/; we only update the CURRENT session
+# and print the one line to add if you really want it permanent.
+#   -Persist : opt into the old behavior (appends bin/ to the user PATH).
+if ($Persist) {
+    $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if (-not $UserPath) { $UserPath = "" }
+    $entries = $UserPath -split ";" | Where-Object { $_ -ne "" }
+    if ($entries -notcontains $Bin) {
+        $newPath = $Bin
+        if ($UserPath) { $newPath = $Bin + ";" + $UserPath }
+        [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+        Write-Host ("added to user PATH (because -Persist): " + $Bin)
+    } else {
+        Write-Host ("already on user PATH: " + $Bin)
+    }
 }
 
 # Current session PATH update
@@ -155,6 +163,39 @@ if (($env:Path -split ";") -notcontains $Bin) {
 }
 
 Show-StalePathHits @($Modules.Keys) + @($Scripts.Keys) + @("build_exe")
+
+# v6.15.0: GUI shortcuts for the single packaged exe.
+# Each shortcut = "pm_workbench.exe <tool> gui", so users never type arguments.
+$Exe = Join-Path $Root 'dist\pm_workbench.exe'
+$ShortcutDir = Join-Path $Root 'shortcuts'
+$GuiTargets = [ordered]@{
+    "Workbench"    = "gui"
+    "CopyDB"       = "db_copy gui"
+    "AppendDB"     = "db_append gui"
+    "SplitDB"      = "db_split gui"
+    "AssignDB"     = "db_assign gui"
+    "Recycled"     = "db_recycled gui"
+    "MergeDB"      = "db_merge gui"
+    "WeekReport"   = "weekreport_clean gui"
+    "QuickConfig"  = "quick_config gui"
+}
+if (Test-Path $Exe) {
+    New-Item -ItemType Directory -Force -Path $ShortcutDir | Out-Null
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($k in $GuiTargets.Keys) {
+        $lnk = Join-Path $ShortcutDir ($k + '.lnk')
+        $s = $shell.CreateShortcut($lnk)
+        $s.TargetPath = $Exe
+        $s.Arguments = $GuiTargets[$k]
+        $s.WorkingDirectory = (Join-Path $Root 'dist')
+        $s.IconLocation = $Exe
+        $s.Save()
+        Write-Host ("created " + $lnk)
+    }
+    Write-Host ("shortcuts are in " + $ShortcutDir + " - copy them next to dist, or pin to Start")
+} else {
+    Write-Host "note: dist\pm_workbench.exe not found - run build_exe first, then setup again"
+}
 
 Write-Host ""
 Write-Host "Done. New terminals will have the commands automatically."
@@ -165,3 +206,8 @@ foreach ($m in $Modules.Keys) {
 Write-Host ("    runmyanalysis    (edits scripts\runmyanalysis.py to configure)")
 Write-Host ("    build_manual     (compile README/manuals into docs/manual.pdf)")
 Write-Host ("    build_exe        (needs: uv sync --group exe)")
+
+Write-Host ""
+Write-Host "This affects the CURRENT session only. To make it permanent yourself, run:"
+Write-Host ('    [Environment]::SetEnvironmentVariable("Path", "' + $Bin + ';" + [Environment]::GetEnvironmentVariable("Path","User"), "User")')
+Write-Host "or re-run this script with -Persist."

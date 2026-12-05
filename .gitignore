@@ -24,3 +24,6 @@ docs/manual.pdf
 
 # 邮件凭据（workbench_ui mail init 生成；含第三方授权码，绝不入库）
 mail.json
+
+# 打包后 setup 生成的 GUI 快捷方式（.lnk 是本机产物，不入库）
+shortcuts/

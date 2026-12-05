@@ -1,4 +1,4 @@
-# 日历表格聚合项目跟进工作台 v6.13.0
+# 日历表格聚合项目跟进工作台 v6.15.0
 
 <img src="icon/pm_workbench_icon.png" width="300" alt="日历、表格、分析">
 
@@ -85,8 +85,8 @@ bash scripts/setup.sh
 配置摘要 + 库结构，只含计数与结构、不含业务内容）：
 
 ```bash
-uv run python main.py --selfcheck     # 打包版：sales_pm.exe --selfcheck
-uv run python main.py --doctor        # 打包版：sales_pm.exe --doctor
+uv run python main.py --selfcheck     # 打包版：pm_workbench.exe --selfcheck
+uv run python main.py --doctor        # 打包版：pm_workbench.exe --doctor
 ```
 
 看当天/本周该跟进谁（跑过 setup 就直接 `workbench_ui due`）：

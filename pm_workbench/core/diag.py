@@ -115,6 +115,30 @@ def _column_problems(path: str) -> list:
 
 # 自检：把"装完能不能正常用"要看的都过一遍，返回 (问题清单, 提示清单)。
 # 只读，不动任何文件（日志目录会尝试创建，建不出来也算一条问题）
+# 全文索引状态（v6.15.0）：有/无、是否被配置关掉、占多大
+def fts_status(db_name: str = "") -> str:
+    import sqlite3
+    path = os.path.join(config.BASE_DIR, db_name or config.CFG.db_name)
+    if not os.path.exists(path):
+        return "库还没建"
+    if not getattr(config.CFG, "fts_enabled", True):
+        return "配置已关闭（search.fts=false），搜索走 LIKE"
+    try:
+        conn = sqlite3.connect(path)
+        try:
+            has = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='snapshots_fts'").fetchone()
+            if not has:
+                return "未建（跑一次 db_migrate upgrade）"
+            n = conn.execute("SELECT count(*) FROM snapshots_fts").fetchone()[0]
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        return f"读不出来：{e}"
+    return f"已建，索引 {n} 条"
+
+
 def selfcheck(db_name: str = "") -> tuple:
     problems: list = []
     notes: list = []

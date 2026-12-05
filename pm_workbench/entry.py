@@ -41,6 +41,8 @@ def _resolve_view(cli_view: Any) -> Any:
 
 
 def _print_cfg_summary(out: Any)-> None:
+    from pm_workbench.core import diag as _diag
+    from pm_workbench.core import diag as _diag
     print("生效配置摘要：", file=out)
     print(f"  产品名: {CFG.product_name}", file=out)
     print(f"  数据库: {CFG.db_name}（fields.json 同目录）", file=out)
@@ -52,6 +54,7 @@ def _print_cfg_summary(out: Any)-> None:
     print(f"  收藏夹: {'开' if CFG.favorites_enabled else '关'}；"
           f"回收站: {'开' if CFG.recycle_bin_enabled else '关'}", file=out)
     print(f"  缺省视图: {CFG.default_view}", file=out)
+    print(f"  全文索引: {_diag.fts_status()}", file=out)
 
 
 def _run_check_config(path: Any = None, out: Any = None) -> Any:
@@ -134,8 +137,49 @@ def _run_doctor(out: Any = None) -> Any:
     return 0
 
 
+# 单 exe 分发（v6.15.0）：打包后只有一个可执行文件，靠第一个参数选工具。
+#   pm_workbench.exe            → 主窗口（等同 gui）
+#   pm_workbench.exe gui        → 主窗口
+#   pm_workbench.exe db_copy …  → 该工具的命令行（“gui” 作为它自己的子参数照旧可用）
+# 打包时快捷方式就指向 "pm_workbench.exe <工具> gui"。
+TOOLS = {
+    "db_copy": "pm_workbench.tools.db_copy.__main__",
+    "db_append": "pm_workbench.tools.db_append.__main__",
+    "db_split": "pm_workbench.tools.db_split.__main__",
+    "db_assign": "pm_workbench.tools.db_assign.__main__",
+    "db_recycled": "pm_workbench.tools.db_recycled.__main__",
+    "db_merge": "pm_workbench.tools.db_merge.__main__",
+    "db_analysis": "pm_workbench.tools.db_analysis.__main__",
+    "weekreport_clean": "pm_workbench.tools.weekreport_clean.__main__",
+    "quick_config": "pm_workbench.cli.quick_config.__main__",
+    "db_migrate": "pm_workbench.core.db_migrate.__main__",
+    "mail": "pm_workbench.tools.mail.__main__",
+    "ui": "pm_workbench.ui.__main__",
+}
+
+
+def _dispatch(argv: list) -> "int | None":
+    if not argv or argv[0] in ("gui", "--gui"):
+        return None                      # 交给下面的主窗口流程
+    name, rest = argv[0], argv[1:]
+    mod = TOOLS.get(name)
+    if mod is None:
+        return None                      # 不认识的参数交给主程序自己解析
+    import importlib
+    from pm_workbench.core import errors
+    fn = importlib.import_module(mod).main
+    return errors.run_main(fn, rest)
+
+
 def main(argv: Any = None)-> None:
     console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
+    raw = list(sys.argv[1:] if argv is None else argv)
+    rc = _dispatch(raw)
+    if rc is not None:
+        raise SystemExit(rc)
+    if raw and raw[0] in ("gui", "--gui"):
+        raw = raw[1:]                    # 去掉 gui 再按主程序参数解析
+    argv = raw
     import argparse
     parser = argparse.ArgumentParser(
         prog="main.py",

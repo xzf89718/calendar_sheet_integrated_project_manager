@@ -1128,3 +1128,39 @@ def test_fts_migration_and_deep_search(seeded):
     n_snap = db.conn.execute("SELECT count(*) FROM snapshots").fetchone()[0]
     n_fts = db.conn.execute("SELECT count(*) FROM snapshots_fts").fetchone()[0]
     assert n_snap == n_fts
+
+
+def test_trend_months_and_delta(seeded):
+    """③趋势：月份序列、环比文案、CSV 两条路径。"""
+    import datetime as dt
+
+    from pm_workbench.tools.db_analysis import algo_trend as t
+
+    assert t.months(dt.date(2026, 1, 15), 3) == ["2025-11", "2025-12", "2026-01"]
+    assert t.delta(5, 5) == "持平"
+    assert t.delta(6, 5).startswith("+1")
+    assert t.delta(4, 8).startswith("-4")
+    data = t.compute(seeded, 3, today=dt.date(2026, 6, 1))
+    assert len(data["rows"]) == 3 and "d_new" in data["rows"][-1]
+
+    class Args:
+        months = 3
+        csv = None
+
+    assert t.run(seeded, Args()) == 0
+
+
+def test_version_file_renders(tmp_path):
+    """④打包：版本资源从 pyproject 读，四段式补齐。"""
+    import importlib.util
+    import pathlib
+
+    spec = importlib.util.spec_from_file_location(
+        "version_file", pathlib.Path(__file__).resolve().parent.parent
+        / "scripts" / "version_file.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    text = mod.render("6.15.0")
+    assert "filevers=(6, 15, 0, 0)" in text        # PyInstaller 要 4 元组
+    assert "StringStruct('FileVersion', '6.15.0')" in text
+    assert "(7, 0, 0, 0)" in mod.render("7.0")

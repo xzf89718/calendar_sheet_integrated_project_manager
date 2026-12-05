@@ -56,7 +56,7 @@ uv sync --group exe
 pwsh ./scripts/build_exe.ps1
 ```
 
-> 期望：打印 `=== Done ===`，`dist/` 下有 `sales_pm.exe`、`db_copy.exe`、
+> 期望：打印 `=== Done ===`，`dist/` 下有 `pm_workbench.exe`（GUI 用 `pm_workbench.exe <工具> gui`）、`README.txt`、
 > `db_append.exe`、`weekreport_clean.exe`、`db_assign.exe`、`db_split.exe`
 > 与 `fields.json` 共 7 个文件。
 

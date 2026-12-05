@@ -41,6 +41,13 @@ esac
 
 MODULES="workbench_ui db_recycled db_split db_copy db_append db_assign db_analysis weekreport_clean db_merge quick_config db_migrate mail"
 # script name -> path relative to repo root (run with `python <script>`)
+LINK=0
+for a in "$@"; do
+    case "$a" in
+        --link) LINK=1 ;;
+    esac
+done
+
 SCRIPTS="runmyanalysis:scripts/runmyanalysis.py build_manual:scripts/build_manual_pdf.py"
 SCRIPTS_NAMES="runmyanalysis build_manual"
 
@@ -117,24 +124,46 @@ EOF
     echo "created $shim"
 done
 
-LINK_DIR="$HOME/.local/bin"
-mkdir -p "$LINK_DIR"
-shim_name() { if [ "$WINDOWS" = "1" ]; then echo "$1.cmd"; else echo "$1"; fi; }
-linked=0
-for m in $MODULES $SCRIPTS_NAMES; do
-    f="$(shim_name "$m")"
-    [ -f "$BIN/$f" ] || continue
-    # Windows 上 Git Bash 不一定允许建符号链接：失败只提示，不算错误
-    if ln -sf "$BIN/$f" "$LINK_DIR/$f" 2>/dev/null; then
-        linked=$((linked + 1))
-    fi
-done
-if [ "$linked" -gt 0 ]; then
-    echo "linked $linked shim(s) into $LINK_DIR"
-else
-    echo "note: could not create symlinks in $LINK_DIR (Windows needs developer mode);"
-    echo "      the shims in $BIN still work if that folder is on PATH."
+# v6.15.0: by default we do NOT symlink into ~/.local/bin and do NOT touch any
+# global PATH: shims are created in this repo's bin/ and the script prints one
+# "export PATH=..." line for the CURRENT shell. Pass --link to opt into the old
+# behavior (persistent symlinks); the project no longer pollutes your env.
+if [ "$LINK" = "1" ]; then
+    LINK_DIR="$HOME/.local/bin"
+    mkdir -p "$LINK_DIR"
+    shim_name() { if [ "$WINDOWS" = "1" ]; then echo "$1.cmd"; else echo "$1"; fi; }
+    linked=0
+    for m in $MODULES $SCRIPTS_NAMES; do
+        f="$(shim_name "$m")"
+        [ -f "$BIN/$f" ] || continue
+        if ln -sf "$BIN/$f" "$LINK_DIR/$f" 2>/dev/null; then
+            linked=$((linked + 1))
+        fi
+    done
+    echo "linked $linked shim(s) into $LINK_DIR (because --link was given)"
 fi
+
+# v6.15.0: GUI launchers for POSIX (the Windows side creates .lnk shortcuts).
+# Same idea: "pm_workbench <tool> gui", packaged or not.
+for m in $MODULES; do
+    case "$m" in
+        workbench_ui) tool=ui ;;
+        *) tool=$m ;;
+    esac
+    gui="$BIN/gui_$m"
+    {
+        echo "#!/bin/sh"
+        echo "# GUI launcher for pm_workbench: $tool gui"
+        echo "ROOT=\"\$(cd \"\$(dirname \"\$0\")/..\" && pwd)\""
+        echo "cd \"\$ROOT\""
+        echo "for exe in \"\$ROOT/dist/pm_workbench\" \"\$ROOT/dist/pm_workbench.exe\"; do"
+        echo "    [ -x \"\$exe\" ] && exec \"\$exe\" $tool gui \"\$@\""
+        echo "done"
+        echo "exec uv run --project \"\$ROOT\" python -m pm_workbench.entry $tool gui \"\$@\""
+    } > "$gui"
+    chmod +x "$gui"
+done
+echo "created gui_* launchers in $BIN"
 
 # Warn when another folder on PATH still provides the same command names
 # (an old copy of this project): PATH order makes it silently win.
@@ -174,3 +203,8 @@ for m in $MODULES; do
 done
 echo "    runmyanalysis    (edits scripts/runmyanalysis.py to configure)"
 echo "    build_manual     (compile README/manuals into docs/manual.pdf)"
+
+echo ""
+echo "This affects the CURRENT shell only. Run the line below (do not add it to"
+echo ".bashrc unless you really want it permanent):"
+echo "    export PATH=\"$BIN:\$PATH\""

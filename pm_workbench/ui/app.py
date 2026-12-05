@@ -254,6 +254,13 @@ class WorkbenchWindow(tk.Tk):
         self.search_btn = tk.Button(btns, text="搜索",
                                     command=self._open_search)
         self.search_btn.pack(side="right", padx=4)
+        # 走全文索引搜正文/简述（v6.15.0）。默认关：保持原有"搜当前快照的列"语义。
+        self.fts_var = tk.BooleanVar(value=False)
+        self.fts_chk = tk.Checkbutton(
+            btns, text="索引搜正文", variable=self.fts_var,
+            command=self._on_fts_toggle,
+            state="normal" if getattr(CFG, "fts_enabled", True) else "disabled")
+        self.fts_chk.pack(side="right", padx=2)
         self.search_var = tk.StringVar()
         # 防抖：停手 300ms 后才过滤。输入法合成期间界面不动，
         # 避免 Tk+中文IME 的合成串被重绘打断（按"-"吐出旧文字的病根）
@@ -1147,12 +1154,25 @@ class WorkbenchWindow(tk.Tk):
         if self.cal is not None:
             self.cal.refresh()
 
+    # 勾选「索引搜正文」后立刻重查（不用手动点搜索）
+    def _on_fts_toggle(self)-> None:
+        self.render_offset = 0
+        self.reload()
+
     def _query_kwargs(self, favorites: Any = True)-> Any:
         filters: dict[str, Any] = {c: s for c, s in self.col_filters.items()
                                   if s is not None}
         if favorites and self.fav_ids is not None:
             filters["id"] = {str(x) for x in (self.fav_ids or ())}
         kws = self.search_var.get().split()
+        if kws and getattr(self, "fts_var", None) is not None                 and self.fts_var.get():
+            # v6.15.0：走 FTS5（正文/简述）+ 其余列 LIKE 的并集，仍只看当前快照
+            from pm_workbench.core import search_fts
+            hit = set(search_fts.deep_search(self.db, kws)["ids"])
+            if filters.get("id") is not None:
+                hit &= {str(x) for x in filters["id"]}
+            filters["id"] = hit
+            kws = []
         sf = []
         if kws:
             sf = [f for f in CFG.search_fields if f in self.cols] \
