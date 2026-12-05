@@ -37,7 +37,7 @@ def read_version() -> str:
 
 
 def render(version: str) -> str:
-    parts = (version.split(".") + ["0", "0", "0"])[:3]
+    parts = (version.split(".") + ["0", "0", "0", "0"])[:4]
     v = ", ".join(parts)
     return TEMPLATE.replace("{v}", v).replace("{version}", version)
 

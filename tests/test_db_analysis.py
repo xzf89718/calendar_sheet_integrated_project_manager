@@ -1161,6 +1161,6 @@ def test_version_file_renders(tmp_path):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     text = mod.render("6.15.0")
-    assert "filevers=(6, 15, 0)" in text
+    assert "filevers=(6, 15, 0, 0)" in text        # PyInstaller 要 4 元组
     assert "StringStruct('FileVersion', '6.15.0')" in text
-    assert mod.render("7.0") .count("(7, 0, 0)") >= 1
+    assert "(7, 0, 0, 0)" in mod.render("7.0")
