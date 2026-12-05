@@ -245,10 +245,11 @@ def _code_box_class() -> type:
 def build_styles(base_pt: float) -> dict:
     from reportlab.lib import colors
     from reportlab.lib.styles import ParagraphStyle
-    from reportlab.lib.enums import TA_LEFT
+    from reportlab.lib.enums import TA_CENTER, TA_LEFT
 
     def mk(name: str, **kw: object) -> object:
-        return ParagraphStyle(name=name, fontName=FONT, alignment=TA_LEFT, **kw)
+        kw.setdefault("alignment", TA_LEFT)
+        return ParagraphStyle(name=name, fontName=FONT, **kw)
 
     return {
         "body": mk("BodyCJK", fontSize=base_pt, leading=base_pt * 1.65,
@@ -264,6 +265,9 @@ def build_styles(base_pt: float) -> dict:
                   textColor=colors.HexColor("#1a4f7a")),
         "bullet": mk("BulletCJK", fontSize=base_pt, leading=base_pt * 1.6,
                      leftIndent=16, bulletIndent=4, spaceAfter=2),
+        "figlabel": mk("FigLabelCJK", fontSize=base_pt + 1,
+                       leading=(base_pt + 1) * 1.8, alignment=TA_CENTER,
+                       spaceBefore=8, spaceAfter=2),
         "quote": mk("QuoteCJK", fontSize=base_pt, leading=base_pt * 1.6,
                     leftIndent=14, textColor=colors.HexColor("#555555"),
                     borderPadding=4),
@@ -299,8 +303,9 @@ def _wrap_code(lines: list, width_chars: int) -> str:
 def chapter_story(item: dict, cfg: dict, styles: dict,
                   avail_width: float) -> list:
     from reportlab.lib.units import mm
-    from reportlab.platypus import (Image, PageBreak, Paragraph,
-                                    Preformatted, Spacer, Table, TableStyle)
+    from reportlab.platypus import (Image, Paragraph, Preformatted, Spacer,
+                                    Table, TableStyle)
+    from reportlab.platypus.flowables import PageBreakIfNotEmpty
     from reportlab.lib import colors
 
     src = resolve(item["path"])
@@ -309,17 +314,17 @@ def chapter_story(item: dict, cfg: dict, styles: dict,
     blocks = split_blocks(text)
     title = item.get("title")
     if not title:
-        for kind, payload in blocks:
+        for idx, (kind, payload) in enumerate(blocks):
             if kind == "h" and payload[0] == 1:
                 title = plain(payload[1])
                 break
-    story: list = [PageBreak(), Paragraph(
+    story: list = [PageBreakIfNotEmpty(), Paragraph(
         f'<a name="ch-{abs(hash(item["path"])) & 0xffffff}"/>'
         + inline(title or item["path"]), styles["chapter"])]
 
     body_pt = float(cfg.get("body_font_pt", 10.5))
     wrap_chars = max(40, int(avail_width / (body_pt * 0.52)))
-    for kind, payload in blocks:
+    for idx, (kind, payload) in enumerate(blocks):
         if kind == "h":
             level, txt = payload
             if level == 1 and plain(txt) == (title or ""):
@@ -328,7 +333,11 @@ def chapter_story(item: dict, cfg: dict, styles: dict,
                 (styles["sub"] if level <= 4 else styles["body"])
             story.append(Paragraph(inline(txt), style))
         elif kind == "p":
-            story.append(Paragraph(inline(payload), styles["body"]))
+            nxt = blocks[idx + 1] if idx + 1 < len(blocks) else ("", None)
+            is_fig_label = (nxt[0] == "img"
+                            and re.fullmatch(r"\*\*[^*]+\*\*", payload))
+            style = styles["figlabel"] if is_fig_label else styles["body"]
+            story.append(Paragraph(inline(payload), style))
         elif kind == "bullet":
             depth, txt = payload
             story.append(Paragraph(
@@ -363,6 +372,7 @@ def _strip_quote(line: str) -> str:
 def _image_flowable(attrs: dict, doc_path: str, cfg: dict,
                     avail_width: float) -> list:
     from reportlab.lib.units import mm
+    from reportlab.lib.enums import TA_CENTER
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.platypus import Image, Paragraph
 
@@ -393,12 +403,14 @@ def _image_flowable(attrs: dict, doc_path: str, cfg: dict,
         ratio = (120 * mm) / img.drawHeight
         img.drawHeight = 120 * mm
         img.drawWidth *= ratio
+    img.hAlign = "CENTER"        # 图与说明都居中，别一个居左一个居中
     out: list = [img]
     caption = attrs.get("alt")
     if caption:
         style = ParagraphStyle(name="Cap", fontName=FONT, fontSize=8.5,
                                leading=12, textColor="#666666",
-                               spaceBefore=2, spaceAfter=6)
+                               alignment=TA_CENTER, spaceBefore=2,
+                               spaceAfter=6)
         out.append(Paragraph(inline(caption), style))
     return out
 
@@ -471,7 +483,6 @@ def build_pdf(cfg: dict, out_path: str) -> dict:
             toc.levelStyles = toc.levelStyles[:1]
         story.append(Paragraph("目 录", styles["chapter"]))
         story.append(toc)
-        story.append(PageBreak())
 
     for item in cfg["documents"]:
         story.extend(chapter_story(item, cfg, styles, avail))
