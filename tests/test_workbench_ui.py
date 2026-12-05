@@ -324,9 +324,23 @@ def test_cli_list_fav_filter_and_column(pkg):
 
 
 def test_cli_notify_prints_to_terminal(pkg):
+    """v6.4.0：notify 的文案改成"逾期 / 今天 / 本周"三档计数。"""
     r = run_ui(pkg, "notify")
     assert r.returncode == 0
-    assert "今日项目事项" in r.stdout
+    assert "逾期" in r.stdout and "今天" in r.stdout
+
+
+def test_cli_due_prints_groups_and_json(pkg):
+    """`due` 默认打表格，`--json` 给脚本用；--today 可复现某一天。"""
+    r = run_ui(pkg, "new", "--set", "customer=甲",
+               "--set", "next_followup=2026-01-05")
+    assert r.returncode == 0
+    r = run_ui(pkg, "due", "--today", "2026-01-05")
+    assert r.returncode == 0, r.stderr
+    assert "[今天] 1 个" in r.stdout
+    r = run_ui(pkg, "due", "--today", "2026-01-05", "--json")
+    assert r.returncode == 0
+    assert "\"field\"" in r.stdout and "today_items" in r.stdout
 
 
 def test_cli_no_subcommand_exit_2(pkg):

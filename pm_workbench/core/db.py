@@ -11,7 +11,7 @@ import os
 import sys
 import hashlib
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta as _timedelta
 import sqlite3
 import uuid
 from pathlib import Path
@@ -30,6 +30,29 @@ STATUS_OPTIONS = CFG.status_options
 # 迁移工具判断"库里多出来的列"时要排除它们；与 _copy_snapshot 的列清单保持一致。
 BASE_SNAPSHOT_COLUMNS = ["id", "project_id", "snapshot_at", "parent_id",
                          "changed_by", "change_summary"]
+
+# "下一个跟进日期"是哪个字段：取 calendar_dates 里 key=followup 的绑定；
+# 没绑就退回约定名 next_followup（老配置兼容）。空串 = 这个产品没有跟进日期概念。
+def followup_field_name() -> str:
+    for key, field, _label, _color in CFG.calendar_dates:
+        if key == "followup" and field:
+            return field
+    return "next_followup" if "next_followup" in SNAPSHOT_FIELDS else ""
+
+
+# 轻量日期解析：非法值返回 None（待跟进查询对脏数据要宽容，不能炸）
+def _parse_iso(text: str) -> "date | None":
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return None
+
+
+# "今天"：允许注入，便于测试与将来的 --today 参数
+def ROOT_DATE(today: "str | None" = None) -> date:
+    parsed = _parse_iso(today) if today else None
+    return parsed or datetime.now().date()
+
 
 # 字段类型 → SQLite 列类型：合并前的"库结构校对"也用它，所以是公开名
 SQL_TYPES = {"date": "TEXT", "int": "INTEGER", "float": "REAL",
@@ -767,6 +790,56 @@ class Database:
                FROM snapshots s JOIN projects p ON p.id = s.project_id
                WHERE date(s.snapshot_at) BETWEEN ? AND ?
                ORDER BY s.snapshot_at, s.id""", (d1, d2)).fetchall()
+
+    # ---------- 待跟进（v6.4.0）：逾期 / 今天 / 本周 / 未排期 ----------
+    # 按"下一个跟进日期"分组，供通知、CLI 与后续收藏夹规则复用。
+    # 分组口径（互不重叠，避免同一条被数两次）：
+    #   overdue    日期 < 今天（按逾期天数降序）
+    #   today      日期 = 今天
+    #   week       日期在 [明天, 本周日]（周一为一周之始）
+    #   unscheduled 该字段为空（没排下次跟进）
+    # 返回 {field, today, week_end, overdue, today_items, week_items,
+    #       unscheduled}；每项含 id / title / due / days_overdue / last_note。
+    def due_projects(self, today: "str | None" = None) -> dict:
+        field_name = followup_field_name()
+        base = {"field": field_name, "today": "", "week_end": "",
+                "overdue": [], "today_items": [], "week_items": [],
+                "unscheduled": 0}
+        if not field_name:
+            return base
+        cur = ROOT_DATE(today)
+        monday = cur - _timedelta(days=cur.weekday())
+        sunday = monday + _timedelta(days=6)
+        note_col = "followup_note" if "followup_note" in SNAPSHOT_FIELDS else ""
+        note_sel = f", cur.{note_col} AS note" if note_col else ""
+        rows = self.conn.execute(
+            f"""SELECT p.id AS pid, p.title, cur.{field_name} AS due{note_sel}
+                FROM projects p JOIN snapshots cur ON cur.id = p.current_id
+                WHERE p.status='open'""").fetchall()
+        out: dict = dict(base)
+        out["today"] = cur.isoformat()
+        out["week_end"] = sunday.isoformat()
+        for r in rows:
+            raw = (r["due"] or "").strip()
+            if not raw:
+                out["unscheduled"] += 1
+                continue
+            due = _parse_iso(raw[:10])
+            if due is None:               # 脏数据：当"未排期"算，不炸
+                out["unscheduled"] += 1
+                continue
+            item = {"id": r["pid"], "title": r["title"], "due": due.isoformat(),
+                    "days_overdue": (cur - due).days,
+                    "last_note": (r["note"] or "") if note_col else ""}
+            if due < cur:
+                out["overdue"].append(item)
+            elif due == cur:
+                out["today_items"].append(item)
+            elif due <= sunday:
+                out["week_items"].append(item)
+        out["overdue"].sort(key=lambda x: x["days_overdue"], reverse=True)
+        out["week_items"].sort(key=lambda x: x["due"])
+        return out
 
     def calendar_entries_for(self, project_ids: list[str], year: int,
                              month: int) -> list[dict]:

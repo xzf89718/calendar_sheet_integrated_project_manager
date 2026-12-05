@@ -60,6 +60,25 @@ def notify(title: str, lines: list[str]) -> bool:
     return False
 
 
+# 待跟进摘要（v6.4.0）：逾期 / 今天 / 本周三档，最多列 3 条明细。
+# 空数据也返回一句人话（通知不能什么都不显示）。
+def build_due_message(due: dict) -> tuple[str, list[str]]:
+    n_over = len(due.get("overdue") or [])
+    n_today = len(due.get("today_items") or [])
+    n_week = len(due.get("week_items") or [])
+    title = f"逾期 {n_over} / 今天 {n_today} / 本周 {n_week}"
+    lines: list[str] = []
+    for item in (due.get("overdue") or [])[:2]:
+        lines.append(f"{item['title']}（逾期 {item['days_overdue']} 天）")
+    for item in (due.get("today_items") or [])[:2]:
+        lines.append(f"{item['title']}（今天）")
+    if n_week:
+        lines.append(f"本周还有 {n_week} 个待跟进")
+    if not lines:
+        lines.append("今天没有待跟进，逾期也是 0")
+    return title, lines
+
+
 def build_today_message(entries: list[dict]) -> tuple[str, list[str]]:
     by: dict[str, list[str]] = {}
     for e in entries:

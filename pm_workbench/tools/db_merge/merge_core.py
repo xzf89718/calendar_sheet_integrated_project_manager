@@ -132,6 +132,16 @@ def state_fingerprint(db: "_db.Database") -> str:
     return hashlib.sha256("\n".join(items).encode("utf-8")).hexdigest()[:16]
 
 
+# 快照表结构指纹：列名 + 声明类型，排序后 sha256 前 16 位。
+# plan 里记一份、apply 前重算——有人跑过 db_migrate 或换过 fields.json
+# 就会对不上，apply 必须拒绝（否则按错结构搬数据）。
+def schema_fingerprint(db: "_db.Database") -> str:
+    cols = sorted((r[1], (r[2] or "").upper())
+                  for r in db.conn.execute("PRAGMA table_info(snapshots)"))
+    payload = repr(cols)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
 def _snapshots_of(db: "_db.Database", project_id: str) -> list:
     return db.conn.execute(
         "SELECT * FROM snapshots WHERE project_id=? ORDER BY snapshot_at",
@@ -556,6 +566,10 @@ def build_plan_3way(target_db: "_db.Database", source_db: "_db.Database",
             "target_state_fp": state_fingerprint(target_db),
             "source_state_fp": state_fingerprint(source_db),
         },
+        "schema": {
+            "target": schema_fingerprint(target_db),
+            "source": schema_fingerprint(source_db),
+        },
         "actions": actions,
         "actions_fp": "",
     }
@@ -727,6 +741,16 @@ def _check_plan_3way(plan: dict, target_db: "_db.Database",
         raise MergeError("生成计划后 target 库已变动，请重新生成计划")
     if state_fingerprint(source_db) != plan["preconditions"]["source_state_fp"]:
         raise MergeError("生成计划后 source 库已变动，请重新生成计划")
+    # 结构指纹（v6.4.0）：plan 之后跑过 db_migrate / 换过 fields.json 时，
+    # 按旧结构搬数据会错位。旧计划没有这一段 → 直接要求重生成（用户 2026-12-05 定）
+    want = plan.get("schema")
+    if not isinstance(want, dict) or "target" not in want:
+        raise MergeError("这个计划文件是旧格式（没有记录库结构指纹），"
+                         "请重新生成计划：" + "python -m pm_workbench.tools.db_merge plan")
+    if schema_fingerprint(target_db) != want["target"]:
+        raise MergeError("生成计划后 target 库结构变了（列有增删改），请重新生成计划")
+    if schema_fingerprint(source_db) != want["source"]:
+        raise MergeError("生成计划后 source 库结构变了（列有增删改），请重新生成计划")
     pending = [a["id"] for a in plan["actions"]
                if not a["auto"] and not _decided(a)]
     if pending:
