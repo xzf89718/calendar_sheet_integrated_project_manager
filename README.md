@@ -85,8 +85,8 @@ bash scripts/setup.sh
 配置摘要 + 库结构，只含计数与结构、不含业务内容）：
 
 ```bash
-uv run python main.py --selfcheck     # 打包版：sales_pm.exe --selfcheck
-uv run python main.py --doctor        # 打包版：sales_pm.exe --doctor
+uv run python main.py --selfcheck     # 打包版：pm_workbench.exe --selfcheck
+uv run python main.py --doctor        # 打包版：pm_workbench.exe --doctor
 ```
 
 看当天/本周该跟进谁（跑过 setup 就直接 `workbench_ui due`）：

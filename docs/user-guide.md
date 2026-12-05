@@ -6,10 +6,10 @@
 ## 1. 装与启动
 
 **绿色包方式（推荐给客户）**：把 `dist/` 整个文件夹拷到任意位置，双击
-`sales_pm.exe` 即可。同目录必须有 `fields.json`（产品形态配置），换一份
+`pm_workbench.exe` 即可。同目录必须有 `fields.json`（产品形态配置），换一份
 就是另一个软件。
 
-- `dist/` 里另外几个 exe 是配套工具：`db_copy`（复制/导出子集）、
+- 配套工具都在这一个 exe 里，靠第一个参数选：`pm_workbench.exe db_copy` —— 复制/导出子集、
   `db_append`（追加）、`db_split`（分拆）、`db_assign`（批量赋值）、
   `weekreport_clean`（周报清洗）、`quick_config`（改配置）、
   `db_migrate`（升级库结构）。双击都会开图形界面；`quick_config` 与
@@ -59,7 +59,7 @@
 
 ```powershell
 # ① 自检：目录可写 / 日志目录 / 库版本 / 依赖，一条命令看全
-sales_pm.exe --selfcheck
+pm_workbench.exe --selfcheck
 
 # ② 配置体检：fields.json 改坏了会指出第几行、哪个键
 quick_config check
@@ -71,7 +71,7 @@ quick_config check
 - 打不开、没反应：先 `--selfcheck`；`数据库是旧结构` 就按第 4 节升级；
   `基础目录不可写` 通常是放到了 `C:\Program Files` 这类需要管理员权限的目录
   ——挪到桌面或 `D:\` 下就行。
-- 中文乱码：用 `sales_pm.exe` 启动（不是 `python main.py`）；命令行场景下
+- 中文乱码：用 `pm_workbench.exe` 启动（不是 `python main.py`）；命令行场景下
   我们的程序自己会切 UTF-8。
 
 ## 6. 常见问题

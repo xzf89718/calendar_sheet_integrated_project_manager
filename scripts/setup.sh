@@ -143,6 +143,28 @@ if [ "$LINK" = "1" ]; then
     echo "linked $linked shim(s) into $LINK_DIR (because --link was given)"
 fi
 
+# v6.15.0: GUI launchers for POSIX (the Windows side creates .lnk shortcuts).
+# Same idea: "pm_workbench <tool> gui", packaged or not.
+for m in $MODULES; do
+    case "$m" in
+        workbench_ui) tool=ui ;;
+        *) tool=$m ;;
+    esac
+    gui="$BIN/gui_$m"
+    {
+        echo "#!/bin/sh"
+        echo "# GUI launcher for pm_workbench: $tool gui"
+        echo "ROOT=\"\$(cd \"\$(dirname \"\$0\")/..\" && pwd)\""
+        echo "cd \"\$ROOT\""
+        echo "for exe in \"\$ROOT/dist/pm_workbench\" \"\$ROOT/dist/pm_workbench.exe\"; do"
+        echo "    [ -x \"\$exe\" ] && exec \"\$exe\" $tool gui \"\$@\""
+        echo "done"
+        echo "exec uv run --project \"\$ROOT\" python -m pm_workbench.entry $tool gui \"\$@\""
+    } > "$gui"
+    chmod +x "$gui"
+done
+echo "created gui_* launchers in $BIN"
+
 # Warn when another folder on PATH still provides the same command names
 # (an old copy of this project): PATH order makes it silently win.
 stale=0

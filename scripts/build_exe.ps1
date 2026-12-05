@@ -37,6 +37,7 @@ function Build-One($name, $entry) {
     uv run --group exe pyinstaller --onefile --console --name $name `
         --paths . `
         --collect-all windows_toasts `
+        --collect-submodules pm_workbench `
         --distpath "dist" `
         --workpath "build/$name" `
         --specpath "build/$name" `
