@@ -56,15 +56,19 @@ function Get-Version() {
 
 try {
     # v6.15.0: ONE exe. GUI is selected by the first argument (see pm_workbench/entry.py).
+    # Old multi-exe builds may still sit in dist/: clear them so the zip
+    # does not carry stale binaries.
+    Get-ChildItem (Join-Path $Root 'dist') -Filter '*.exe' -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
     Build-One 'pm_workbench' 'pm_workbench/entry.py'
 
     Copy-Item 'fields.json' 'dist/fields.json' -Force
 
     # Self-check right after packaging: fail loudly here, not at the customer.
-    Write-Host "`n=== Self-check dist/sales_pm.exe ===" -ForegroundColor Cyan
+    Write-Host "`n=== Self-check dist/pm_workbench.exe ===" -ForegroundColor Cyan
     $checkLog = Join-Path $Root 'build/selfcheck.txt'
     try {
-        & 'dist/sales_pm.exe' --selfcheck 2>&1 | Out-File -Encoding utf8 $checkLog
+        & 'dist/pm_workbench.exe' --selfcheck 2>&1 | Out-File -Encoding utf8 $checkLog
         Get-Content $checkLog | Write-Host
     } catch {
         "selfcheck failed: $_" | Out-File -Encoding utf8 $checkLog
