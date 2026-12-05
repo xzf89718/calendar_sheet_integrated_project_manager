@@ -60,8 +60,10 @@ def test_run_main_returns_zero(capsys):
     assert capsys.readouterr().err == ""
 
 
-def test_run_main_prints_user_error_only(capsys):
-    from pm_workbench.core import errors
+def test_run_main_prints_user_error_only(capsys, tmp_path, monkeypatch):
+    from pm_workbench.core import diag, errors
+
+    monkeypatch.setattr(diag, "log_dir", lambda: str(tmp_path))
 
     def boom(argv):
         raise errors.UserError("库文件读不了", "换个有权限的目录")
@@ -71,6 +73,12 @@ def test_run_main_prints_user_error_only(capsys):
     assert "问题：库文件读不了" in err
     assert "怎么办：换个有权限的目录" in err
     assert "Traceback" not in err           # 客户永远看不到 traceback
+    # 可预期错误也落日志，但文件名带 -expected，便于检索
+    logs = list(tmp_path.glob("error-*-expected.log"))
+    assert len(logs) == 1
+    text = logs[0].read_text(encoding="utf-8")
+    assert "类型：可预期" in text
+    assert "换个有权限的目录" in text        # 怎么办也记下来
 
 
 def test_run_main_logs_unexpected_exception(capsys, tmp_path, monkeypatch):
@@ -86,9 +94,11 @@ def test_run_main_logs_unexpected_exception(capsys, tmp_path, monkeypatch):
     assert "问题：程序内部出错了" in err
     assert "怎么办：" in err
     assert "Traceback" not in err
-    logs = list(tmp_path.glob("error-*.log"))
+    logs = list(tmp_path.glob("error-*-unexpected.log"))
     assert len(logs) == 1
-    assert "ZeroDivisionError" in logs[0].read_text(encoding="utf-8")
+    text = logs[0].read_text(encoding="utf-8")
+    assert "类型：未预期" in text
+    assert "ZeroDivisionError" in text
 
 
 def test_run_main_passes_system_exit_through():
@@ -131,3 +141,32 @@ def test_crash_marker_roundtrip(tmp_path, monkeypatch):
     time.sleep(0.01)
     os.utime(newer, None)
     assert diag.crash_since_last_exit() == str(newer)
+
+
+def test_write_exception_log_tags_filename_and_header(tmp_path, monkeypatch):
+    """两类错误共用日志目录：文件名后缀 + 首行"类型"都要能区分。"""
+    from pm_workbench.core import diag
+
+    monkeypatch.setattr(diag, "log_dir", lambda: str(tmp_path))
+    try:
+        raise ValueError("坏配置")
+    except ValueError as exc:
+        p1 = diag.write_exception_log(type(exc), exc, exc.__traceback__,
+                                      kind="expected")
+    try:
+        raise RuntimeError("程序缺陷")
+    except RuntimeError as exc:
+        p2 = diag.write_exception_log(type(exc), exc, exc.__traceback__,
+                                      kind="unexpected")
+    assert p1 and p2
+    assert p1.endswith("-expected.log")
+    assert p2.endswith("-unexpected.log")
+    assert "类型：可预期" in open(p1, encoding="utf-8").read()
+    assert "类型：未预期" in open(p2, encoding="utf-8").read()
+    # 传错 kind 一律按未预期算，不能丢日志
+    try:
+        raise RuntimeError("x")
+    except RuntimeError as exc:
+        p3 = diag.write_exception_log(type(exc), exc, exc.__traceback__,
+                                      kind="乱写")
+    assert p3.endswith("-unexpected.log")

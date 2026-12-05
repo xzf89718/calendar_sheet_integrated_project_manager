@@ -7,8 +7,12 @@
     `render()`、`translate()`（坏路径 / 没权限 / 磁盘满 / 旧库 / 缺列自动翻人话）、
     `run_main()` 统一兜底。11 个命令行入口（`workbench_ui`、`db_*`、`quick_config`、
     `db_migrate`）尾部那堆重复的 `try/except NeedMigration` 全换成
-    `sys.exit(errors.run_main(main))`——**用户再也看不到 traceback**，
-    未预期异常才写 `logs/error-*.log`，并给出日志路径
+    `sys.exit(errors.run_main(main))`——**用户再也看不到 traceback**
+  - **所有错误都落日志，带类型可检索**：文件名 `error-<时间>-expected.log` /
+    `error-<时间>-unexpected.log`，首行写"类型：可预期（配置/路径/环境问题）"
+    或"类型：未预期（程序缺陷，请报给作者）"；可预期错误把"怎么办"也记进去，
+    未预期才把 traceback 写全。日志目录里 `ls logs/*-unexpected.log` 一眼看出
+    是不是程序缺陷，`*-expected.log` 用来回看"他到底怎么点的" 
   - **新增 `ui/dialogs.py`**：`error()`（问题 / 怎么办 / **复制详情**一键拷走）、
     `info()`、`confirm_destructive()`（默认焦点在"取消"，红字标不可恢复）。
     主窗口 `report_callback_exception` 改用它；回收站的「永久删除 / 清空」改用

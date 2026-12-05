@@ -36,15 +36,27 @@ def log_dir() -> "str | None":
 
 # 把一次异常写成日志：文件头带环境信息（版本/系统/解释器/库路径），
 # 正文是完整 traceback。返回日志路径；写不出去返回 None
+# 两类错误共用一套日志，靠文件名后缀 + 首行"类型"区分，方便 grep：
+#   expected   = 可预期（路径写错、库待升级、没权限……），用户自己能解决
+#   unexpected = 未预期（程序缺陷），要报给作者
+KINDS = {
+    "expected": "可预期（配置 / 路径 / 环境问题，按「怎么办」处理即可）",
+    "unexpected": "未预期（程序缺陷，请连同这个文件一起发给作者）",
+}
+
+
 def write_exception_log(exc_type: Any, exc_value: Any, exc_tb: Any,
-                        context: "dict | None" = None) -> "str | None":
+                        context: "dict | None" = None,
+                        kind: str = "unexpected") -> "str | None":
     folder = log_dir()
     if folder is None:
         return None
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    path = os.path.join(folder, f"error-{stamp}.log")
+    kind = kind if kind in KINDS else "unexpected"
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
+    path = os.path.join(folder, f"error-{stamp}-{kind}.log")
     lines = [
         "# pm_workbench 错误日志（发给作者即可定位问题）",
+        f"类型：{KINDS[kind]}",
         f"时间：{datetime.now().isoformat(sep=' ', timespec='seconds')}",
         f"版本：{_app_version()}",
         f"系统：{platform.platform()}",

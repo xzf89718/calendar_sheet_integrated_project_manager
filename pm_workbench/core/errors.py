@@ -78,10 +78,18 @@ def run_main(fn: Callable[..., Any], argv: "list | None" = None) -> int:
     except Exception as exc:
         known = translate(exc)
         if known is not None:
+            # 可预期错误也进日志（带 -expected 后缀），用户不必看，
+            # 但排查"他到底怎么点的"时能翻到
+            diag.write_exception_log(
+                type(exc), exc, exc.__traceback__,
+                context={"说明": "可预期错误（用户可自行处理）",
+                         "怎么办": known.hint,
+                         "详情": known.detail}, kind="expected")
             print(render(known), file=sys.stderr)
             return 1
         path = diag.write_exception_log(type(exc), exc, exc.__traceback__,
-                                        context={"说明": "未预期的异常"})
+                                        context={"说明": "未预期的异常"},
+                                        kind="unexpected")
         where = (f"细节已写入：{os.path.relpath(path)}" if path
                  else "日志目录写不出去，请把这段报错整段发给作者")
         print("问题：程序内部出错了，数据没有改动\n"

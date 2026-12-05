@@ -178,17 +178,26 @@ class WorkbenchWindow(tk.Tk):
     # 详情可一键复制（客户报障直接粘贴，不用截图）。
     def report_callback_exception(self, exc: Any, val: Any,
                                   tb: Any) -> None:
-        from pm_workbench.core import diag
+        from pm_workbench.core import diag, errors
         from pm_workbench.ui import dialogs
-        path = diag.write_exception_log(exc, val, tb,
-                                        context={"数据库": self.db_path})
-        hint = "数据没有被改动。先重试一次；还不行就把「复制详情」的内容发给作者"
+        # 可预期（路径写错之类）也进日志，但文件名带 -expected，文案直接给"怎么办"
+        known = errors.translate(val)
+        kind = "expected" if known is not None else "unexpected"
+        path = diag.write_exception_log(
+            exc, val, tb,
+            context={"数据库": self.db_path,
+                     "怎么办": known.hint if known is not None else ""},
+            kind=kind)
+        if known is not None:
+            message, hint = known.message, known.hint
+        else:
+            message = f"{type(val).__name__}: {val}"
+            hint = "数据没有被改动。先重试一次；还不行就把「复制详情」的内容发给作者"
         if path:
-            hint += f"，日志在 {os.path.relpath(path)}"
+            hint += f"（日志：{os.path.relpath(path)}）"
         else:
             hint += "（日志目录写不出去）"
-        dialogs.error(self, "出错了", f"{type(exc).__name__}: {val}",
-                      hint=hint,
+        dialogs.error(self, "出错了", message, hint=hint,
                       detail=f"{exc.__name__}\n{val}\n\n{tb}")
 
     def _build_buttons(self) -> None:
