@@ -110,6 +110,8 @@ def main(argv: "list | None" = None) -> int:
     si.add_argument("--at", default="09:00", help="发送时间 HH:MM（默认 09:00）")
     ssc.add_parser("uninstall", help="删除任务")
     ssc.add_parser("status", help="查看任务状态 / cron 行")
+    ssc.add_parser("pause", help="暂停（不想跳过就 resume）")
+    ssc.add_parser("resume", help="恢复暂停的任务")
 
     cf = sub.add_parser("config", help="把参数写进 mail.json")
     cf.add_argument("--force", action="store_true", help="覆盖已有配置")
@@ -159,6 +161,10 @@ def main(argv: "list | None" = None) -> int:
             print(sched.install(a.at))
         elif action == "uninstall":
             print(sched.uninstall())
+        elif action == "pause":
+            print(sched.pause())
+        elif action == "resume":
+            print(sched.resume())
         else:
             print(sched.status())
         return 0

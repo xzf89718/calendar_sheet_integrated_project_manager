@@ -23,9 +23,8 @@ def command() -> str:
 def cron_line(at: str = "09:00") -> str:
     hour, _, minute = at.partition(":")
     exe = sys.executable or "python"
-    return (f"{int(minute or 0)} {int(hour)} * * * \"{exe}\" "
-            f"-m pm_workbench.tools.mail send  "
-            f"# pm_workbench 待跟进摘要")
+    return (f"{int(minute or 0)} {int(hour)} * * * {exe} "
+            f"-m pm_workbench.tools.mail send  # pm_workbench 待跟进摘要")
 
 
 def _run(args: list) -> subprocess.CompletedProcess:
@@ -73,3 +72,26 @@ def status() -> str:
     if r.returncode != 0:
         return f"还没注册（任务名 {TASK_NAME}）——用 mail schedule install 装上"
     return (r.stdout or "").strip()
+
+
+# 暂停 = 禁用任务（随时 resume）；"只想跳过今天"就今天 pause、明天 resume
+def pause() -> str:
+    if os.name != "nt":
+        return "非 Windows：把 crontab 那行前面加 # 注释掉即可（等于暂停）"
+    r = _run(["schtasks", "/Change", "/TN", TASK_NAME, "/DISABLE"])
+    if r.returncode != 0:
+        raise UserError("暂停失败（任务可能没装）",
+                        f"先 mail schedule status 看看，或 mail schedule install 装一次",
+                        detail=(r.stdout or "") + (r.stderr or ""))
+    return f"已暂停：{TASK_NAME}（要恢复用 mail schedule resume）"
+
+
+def resume() -> str:
+    if os.name != "nt":
+        return "非 Windows：把 crontab 那行的 # 去掉即可"
+    r = _run(["schtasks", "/Change", "/TN", TASK_NAME, "/ENABLE"])
+    if r.returncode != 0:
+        raise UserError("恢复失败（任务可能没装）",
+                        "先 mail schedule status 看看，必要时重装",
+                        detail=(r.stdout or "") + (r.stderr or ""))
+    return f"已恢复：{TASK_NAME}"

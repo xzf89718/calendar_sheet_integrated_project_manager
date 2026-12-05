@@ -292,3 +292,23 @@ def test_schedule_status_when_missing(monkeypatch):
     monkeypatch.setattr(sched.os, "name", "nt")
     monkeypatch.setattr(sched, "_run", lambda args: R())
     assert "还没注册" in sched.status()
+
+
+def test_schedule_pause_resume(monkeypatch):
+    from pm_workbench.tools.mail import schedule_core as sched
+
+    calls = []
+
+    class R:
+        returncode = 0
+        stdout = stderr = ""
+
+    def fake(args):
+        calls.append(args[1])
+        return R()
+
+    monkeypatch.setattr(sched.os, "name", "nt")
+    monkeypatch.setattr(sched, "_run", fake)
+    assert "已暂停" in sched.pause()
+    assert "已恢复" in sched.resume()
+    assert calls == ["/Change", "/Change"]
