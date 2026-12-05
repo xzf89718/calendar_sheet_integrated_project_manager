@@ -19,7 +19,7 @@
 | 9 | 面向用户的错误：中文、进 stderr、退出码 1、不打 traceback | 自动：`tests/test_submodule_cli.py` 等断言 stderr 与退出码 |
 | 10 | 不要写复述代码的注释；注释只记设计约束、历史 BUG、版本决策。**不写 `# noqa`**（v5.6.0 起，项目没有 flake8 / ruff，写了没人读）；`# type: ignore` 正常写，`warn_unused_ignores` 会核对 | 人工：code review 时逐条判定；自动：`uv run python -m pytest tests/test_code_style.py -q` |
 | 12 | **汇报/检查仓库状态前，先 `git fetch origin` 并 `git merge --ff-only origin/main`**，所有结论基于最新 main；推完最后一个提交时明确说出"可合的 SHA" | 人工：解释里的 SHA 与 `git rev-parse --short origin/main` 或 PR 头一致 |
-| 11 | **只读写仓库目录内的文件**：不碰仓库外的路径（`C:\Users\…`、桌面、下载、系统临时目录）。临时文件 / 日志 / 草稿一律放仓库根 `.tmp/`（已 gitignore，完工即删） | 人工：命令里出现的读写路径全部在仓库根之下；`git status` 无 `.tmp/` 内容 |
+| 11 | **只读写仓库目录内的文件**：不碰仓库外的路径（`C:\Users\…`、桌面、下载、系统临时目录）。临时文件 / 日志 /草稿一律放仓库根 `.tmp/`（已 gitignore，完工即删）。**即便用户口头授权（如"用真实库测"），也必须先列出确切路径并等确认；性能/压力测试一律用仓库内生成的合成库，禁止读取用户真实数据** | 人工：命令里出现的读写路径全部在仓库根之下；`git status` 无 `.tmp/` 内容 |
 
 ### ①.1 交付节奏与 PR 习惯（用户定，2026-12-03）
 
