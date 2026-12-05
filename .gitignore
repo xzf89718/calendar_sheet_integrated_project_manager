@@ -21,3 +21,6 @@ logs/
 
 # 手册 PDF 是生成物（scripts/build_manual_pdf.py 的产物，体积 1MB+）
 docs/manual.pdf
+
+# 邮件凭据（workbench_ui mail init 生成；含第三方授权码，绝不入库）
+mail.json

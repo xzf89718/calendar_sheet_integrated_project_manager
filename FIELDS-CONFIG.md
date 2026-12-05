@@ -380,43 +380,61 @@ fields.json 和需求发给 AI（如"加一列'竞争对手'，字符串，放�
 就是写给 AI 看的说明书。
 
 
-## 10.11 notify —— 邮件推送（v6.9.0，可缺省）
+## 10.11 邮件推送（v6.9.0，**不在 fields.json 里**）
+
+邮件配置单独一份 **`mail.json`**，与 `fields.json` 同目录，已 gitignore——
+凭据不跟着配置文件走，也不进版本库。发信一律走 SMTP；`protocol` 只决定
+"用哪种收信协议 + 第三方授权码"这套口径，默认 `imap`。
+
+生成模板（不会覆盖已有配置）：
+
+```bash
+workbench_ui mail init
+```
+
+直接写进去（也可以先 init 再手改）：
+
+```bash
+workbench_ui mail config --protocol imap --user me@qq.com     --password "第三方授权码" --to me@qq.com
+```
+
+`mail.json` 长这样：
 
 ```json
-"notify": {
-  "email": {
-    "enabled": false,
-    "host": "smtp.qq.com",
-    "port": 465,
-    "user": "me@qq.com",
-    "password_env": "PM_SMTP_PASSWORD",
-    "to": ["me@qq.com"],
-    "from": "",
-    "tls": "ssl",
-    "subject_prefix": "[项目跟进]"
-  }
+{
+  "protocol": "imap",
+  "host": "imap.qq.com",
+  "port": 993,
+  "user": "me@qq.com",
+  "password": "授权码",
+  "smtp_host": "smtp.qq.com",
+  "smtp_port": 465,
+  "tls": "ssl",
+  "to": ["me@qq.com"],
+  "from": "",
+  "subject_prefix": "[项目跟进]"
 }
 ```
 
-| 键 | 默认 | 效果 |
+| 键 | 缺省 | 说明 |
 |---|---|---|
-| `enabled` | `false` | 关着时 `workbench_ui mail` 只提示"没开"，不连服务器 |
-| `host` / `port` | — / `465` | SMTP 服务器与端口 |
-| `user` | — | 登录账号 |
-| `password_env` | — | **环境变量名**，密码/授权码放环境变量里，绝不写进这个文件 |
-| `to` | — | 收件人，数组或 `"a@x;b@x"` 都行 |
+| `protocol` | `imap` | `imap`(993) / `pop3`(995) / `smtp`——决定端口预设 |
+| `host` / `port` | — | 收信服务器与端口 |
+| `user` / `password` | — | 账号与**第三方授权码**（QQ/163 在网页端"设置-账户"生成，不是登录密码） |
+| `smtp_host` / `smtp_port` | 由 `host` 推 / `465` | 发信服务器 |
+| `tls` | `ssl` | `ssl`(465) / `starttls`(587) / `none` |
+| `to` | — | 收件人，数组或 `"a@x;b@x"` |
 | `from` | 同 `user` | 发件人显示地址 |
-| `tls` | `ssl` | `ssl`（465）/ `starttls`（587）/ `none` |
 | `subject_prefix` | `[项目跟进]` | 标题前缀 |
 
-用法：
+发什么：
 
 ```bash
-workbench_ui mail --dry-run   # 只打印要发的正文，不连服务器、不读密码
-workbench_ui mail             # 真发；失败会给出"怎么办"
+workbench_ui mail --dry-run   # 只打印要发的正文，不连服务器
+workbench_ui mail             # 真发
 ```
 
-发的是**待跟进三档**（逾期 / 今天 / 本周）摘要，内容与 `workbench_ui due` 同源。
+正文是**待跟进三档**（逾期 / 今天 / 本周）摘要，与 `workbench_ui due` 同源。
 
 ## 附录：SQL 速查（贴合本框架）
 

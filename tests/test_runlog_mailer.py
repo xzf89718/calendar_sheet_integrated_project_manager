@@ -81,54 +81,80 @@ def test_runlog_startup_logs_and_prunes(tmp_path, monkeypatch):
 
 
 def _conf(**kw):
-    base = {"host": "smtp.test", "port": 465, "user": "me@test",
-            "password_env": "PM_TEST_PW", "to": ["a@test", "b@test"],
-            "sender": "me@test", "tls": "ssl", "prefix": "[T]"}
+    base = {"protocol": "imap", "host": "imap.test", "port": 993,
+            "user": "me@test", "password": "授权码",
+            "smtp_host": "smtp.test", "smtp_port": 465, "tls": "ssl",
+            "to": ["a@test", "b@test"], "sender": "me@test", "prefix": "[T]"}
     base.update(kw)
     return base
 
 
-class _Cfg:
-    def __init__(self, notify):
-        self.notify = notify
+def test_mailer_template_and_write(tmp_path):
+    from pm_workbench.core import mailer
+
+    path = tmp_path / "mail.json"
+    assert not path.exists()
+    mailer.write_config(path=str(path))
+    text = path.read_text(encoding="utf-8")
+    assert "protocol" in text and "password" in text
+    # 已有配置时不允许静默覆盖
+    import pytest
+    with pytest.raises(mailer.UserError) as ei:
+        mailer.write_config(path=str(path))
+    assert "已经存在" in ei.value.message
 
 
-def test_mailer_config_errors_are_human():
+def test_mailer_write_updates_keys(tmp_path):
+    from pm_workbench.core import mailer
+
+    path = tmp_path / "mail.json"
+    mailer.write_config({"protocol": "pop3", "user": "u@x", "password": "k",
+                         "to": ["a@x"], "sender": "u@x"}, path=str(path))
+    conf = mailer.load_config(str(path))
+    assert conf["protocol"] == "pop3"
+    assert conf["port"] == 995          # pop3 预设
+    assert conf["smtp_port"] == 465
+    assert conf["to"] == ["a@x"]
+
+
+def test_mailer_config_errors_are_human(tmp_path):
+    import json
+
     import pytest
 
     from pm_workbench.core import mailer
 
+    missing = tmp_path / "mail.json"
     with pytest.raises(mailer.UserError) as ei:
-        mailer.load_config(_Cfg({}))
-    assert "还没有配置" in ei.value.message and ei.value.hint
+        mailer.load_config(str(missing))
+    assert "还没有邮件配置" in ei.value.message
 
+    missing.write_text("{坏 json", encoding="utf-8")
     with pytest.raises(mailer.UserError) as ei:
-        mailer.load_config(_Cfg({"email": {"enabled": False}}))
-    assert "没开" in ei.value.message
+        mailer.load_config(str(missing))
+    assert "读不了" in ei.value.message
 
+    partial = tmp_path / "p.json"
+    partial.write_text(json.dumps({"host": "imap.x", "user": "u"}),
+                       encoding="utf-8")
     with pytest.raises(mailer.UserError) as ei:
-        mailer.load_config(_Cfg({"email": {"host": "h", "user": "u"}}))
-    assert "缺这几项" in ei.value.message
+        mailer.load_config(str(partial))
+    assert "是空的" in ei.value.message and "password" in ei.value.message
 
 
-def test_mailer_config_normalizes_to_list():
-    from pm_workbench.core import mailer
+def test_mailer_requires_password(tmp_path):
+    import json
 
-    conf = mailer.load_config(_Cfg({"email": {
-        "host": "h", "user": "u", "password_env": "E", "to": "a@x; b@x"}}))
-    assert conf["to"] == ["a@x", "b@x"]
-    assert conf["tls"] == "ssl" and conf["port"] == 465
-
-
-def test_mailer_requires_password_env():
     import pytest
 
     from pm_workbench.core import mailer
 
-    os.environ.pop("PM_TEST_PW", None)
+    path = tmp_path / "mail.json"
+    path.write_text(json.dumps({"host": "imap.x", "user": "u", "to": ["a@x"],
+                                "password": ""}), encoding="utf-8")
     with pytest.raises(mailer.UserError) as ei:
-        mailer.send("主题", "正文", _conf())
-    assert "PM_TEST_PW" in ei.value.message
+        mailer.send("主题", "正文", mailer.load_config(str(path)))
+    assert "password" in ei.value.hint or "空的" in ei.value.message
 
 
 def test_mailer_send_uses_smtp(monkeypatch):
@@ -154,7 +180,6 @@ def test_mailer_send_uses_smtp(monkeypatch):
             sent["to"] = msg["To"]
             sent["body"] = msg.get_content()
 
-    monkeypatch.setenv("PM_TEST_PW", "授权码")
     monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", FakeSMTP)
     info = mailer.send("逾期 1 / 今天 0", "正文", _conf())
     assert sent["host"] == "smtp.test" and sent["port"] == 465
@@ -173,7 +198,6 @@ def test_mailer_smtp_error_becomes_user_error(monkeypatch):
         def __init__(self, *a, **k):
             raise OSError("连不上")
 
-    monkeypatch.setenv("PM_TEST_PW", "x")
     monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", BadSMTP)
     with pytest.raises(mailer.UserError) as ei:
         mailer.send("s", "b", _conf())

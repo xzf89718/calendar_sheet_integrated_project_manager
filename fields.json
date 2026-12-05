@@ -427,21 +427,5 @@
   "_recycle_bin_说明": "回收站（v3.1.0）：enabled=false（默认）删除=物理删除；true 删除=进回收站，可用 db_recycled.py（命令行/GUI）查看、恢复、彻底删除",
   "recycle_bin": {
     "enabled": true
-  },
-  "notify": {
-    "_说明": "邮件推送（v6.9.0）。密码只写环境变量名 password_env，绝不写进这个文件。enabled=false 时 workbench_ui mail 会提示'没开'。",
-    "email": {
-      "enabled": false,
-      "host": "smtp.example.com",
-      "port": 465,
-      "user": "me@example.com",
-      "password_env": "PM_SMTP_PASSWORD",
-      "to": [
-        "me@example.com"
-      ],
-      "from": "",
-      "tls": "ssl",
-      "subject_prefix": "[项目跟进]"
-    }
   }
 }

@@ -1,11 +1,15 @@
 # -*- coding: utf-8 -*-
-# 职责：每日待跟进摘要的邮件推送——从 fields.json 的 `notify.email` 读 SMTP 配置，
-#   正文复用"待跟进三档"（逾期 / 今天 / 本周）的数据。
-# 对外入口：load_config()、build_digest()、send()、send_due_digest()。
-# 依赖：标准库 smtplib/ssl/email；core.config、core.notifier、core.errors。
-# 约束：**密码只从环境变量取**（配置里写变量名，不写密码），配置文件外泄也不漏；
-#   发送失败抛 UserError（带"怎么办"），由调用方决定是终端打印还是写日志。
+# 职责：每日待跟进摘要的邮件推送。配置是**独立的一份 `mail.json`**（与 fields.json
+#   同目录，已 gitignore），不进版本库、也不塞进 fields.json——凭据单独一处好管。
+# 对外入口：CONFIG_NAME、config_path()、load_config()、write_config()、
+#   preset()、build_digest()、send()、send_due_digest()。
+# 依赖：标准库 json/smtplib/ssl/email；core.config（BASE_DIR）、core.notifier、
+#   core.errors。
+# 约束：发信一律走 SMTP；`protocol`（imap/pop3/smtp，默认 imap）只决定预设端口与
+#   "用邮箱第三方授权码"这套口径。密码就存在 mail.json 里——该文件已 gitignore，
+#   POSIX 下写盘时顺带 chmod 600。发送失败抛 UserError（带"怎么办"）。
 import os
+import re
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -17,42 +21,135 @@ from pm_workbench.core.errors import UserError
 from pm_workbench.core import notifier
 
 
-# 从 CFG 取 email 段并校验；cfg 可传一个假配置对象（测试用）
-def load_config(cfg: Any = None) -> dict:
-    conf = cfg if cfg is not None else CFG
-    ui = getattr(conf, "notify", None) or {}
-    sec = (ui.get("email") or {}) if isinstance(ui, dict) else {}
-    if sec and sec.get("enabled") is False:
+CONFIG_NAME = "mail.json"
+
+# 常见邮箱的预设：协议 → (收信端口, 发信端口)。smtp 没有收信，只给发信。
+PRESETS = {
+    "imap": {"port": 993, "smtp_port": 465, "tls": "ssl"},
+    "pop3": {"port": 995, "smtp_port": 465, "tls": "ssl"},
+    "smtp": {"port": 465, "smtp_port": 465, "tls": "ssl"},
+}
+
+TEMPLATE = {
+    "_说明": ("pm_workbench 邮件推送配置。这个文件放凭据，已 gitignore，别提交。"
+              "password 填邮箱的**第三方授权码**（QQ/163 在网页端『设置-账户』里生成），"
+              "不是登录密码。protocol 支持 imap / pop3 / smtp，默认 imap；"
+              "发信一律走 SMTP，smtp_host/smtp_port 不填就按 protocol 预设推。"),
+    "protocol": "imap",
+    "host": "imap.qq.com",
+    "port": 993,
+    "user": "me@qq.com",
+    "password": "",
+    "smtp_host": "smtp.qq.com",
+    "smtp_port": 465,
+    "tls": "ssl",
+    "to": ["me@qq.com"],
+    "from": "",
+    "subject_prefix": "[项目跟进]",
+}
+
+
+def config_path(base: "str | None" = None) -> str:
+    import os
+    from pm_workbench.core.config import BASE_DIR
+    return os.path.join(base or BASE_DIR, CONFIG_NAME)
+
+
+# 协议预设：给了 protocol 就拿它的端口/TLS，未知协议按 imap 兜底
+def preset(protocol: str) -> dict:
+    return PRESETS.get(str(protocol or "imap").lower(), PRESETS["imap"])
+
+
+# 读配置并校验。missing 里点名的键缺了就报"怎么补"
+def load_config(path: "str | None" = None) -> dict:
+    import json
+    import os
+
+    from pm_workbench.core.errors import UserError
+
+    target = path or config_path()
+    if not os.path.exists(target):
         raise UserError(
-            "邮件推送没开（notify.email.enabled = false）",
-            "把 enabled 改成 true，并填好 host / port / user / password_env / to")
-    if not sec:
-        raise UserError(
-            "还没有配置邮件推送",
-            "在 fields.json 里加一段 notify.email（host / port / user / "
-            "password_env / to），或者直接用 workbench_ui mail --dry-run 先看正文")
-    missing = [k for k in ("host", "user", "password_env", "to")
-               if not sec.get(k)]
+            "还没有邮件配置文件",
+            f"先跑 workbench_ui mail init 生成 {CONFIG_NAME} 模板并填好凭据"
+            "（或直接 workbench_ui mail config --user ... --password ... --to ...）")
+    try:
+        with open(target, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise UserError(f"邮件配置读不了：{e}",
+                        f"打开 {os.path.basename(target)} 改回合法 JSON，"
+                        "或删掉重跑 workbench_ui mail init") from e
+    if not isinstance(data, dict):
+        raise UserError("邮件配置的顶层必须是对象",
+                        "照 workbench_ui mail init 生成的模板重写")
+    protocol = str(data.get("protocol") or "imap").lower()
+    ps = preset(protocol)
+    missing = [k for k in ("host", "user", "password", "to")
+               if not data.get(k)]
     if missing:
         raise UserError(
-            f"邮件配置缺这几项：{'、'.join(missing)}",
-            "按 FIELDS-CONFIG.md 的 notify.email 一节补齐；密码写环境变量名，"
-            "别把密码写进 fields.json")
-    to = sec["to"]
+            f"邮件配置里这几项是空的：{'、'.join(missing)}",
+            f"编辑 {CONFIG_NAME} 补上；password 填第三方授权码，不是登录密码")
+    to = data["to"]
     if isinstance(to, str):
         to = [x.strip() for x in to.replace(";", ",").split(",") if x.strip()]
     if not to:
-        raise UserError("收件人为空", "在 notify.email.to 里写一个或多个邮箱")
+        raise UserError("收件人为空", f"在 {CONFIG_NAME} 的 to 里写一个或多个邮箱")
+    smtp_host = str(data.get("smtp_host") or "").strip()
+    if not smtp_host:
+        host = str(data["host"])
+        smtp_host = re.sub(r"^(imap|pop|pop3)\.", "smtp.", host, flags=re.I)
     return {
-        "host": str(sec["host"]),
-        "port": int(sec.get("port") or 465),
-        "user": str(sec["user"]),
-        "password_env": str(sec["password_env"]),
+        "protocol": protocol,
+        "host": str(data["host"]),
+        "port": int(data.get("port") or ps["port"]),
+        "user": str(data["user"]),
+        "password": str(data["password"]),
+        "smtp_host": smtp_host,
+        "smtp_port": int(data.get("smtp_port") or ps["smtp_port"]),
+        "tls": str(data.get("tls") or ps["tls"]).lower(),
         "to": list(to),
-        "sender": str(sec.get("from") or sec["user"]),
-        "tls": str(sec.get("tls") or "ssl").lower(),
-        "prefix": str(sec.get("subject_prefix") or "[项目跟进]"),
+        "sender": str(data.get("from") or data["user"]),
+        "prefix": str(data.get("subject_prefix") or "[项目跟进]"),
     }
+
+
+# 写/改配置文件：init 用模板，config 用给定键覆盖已有内容
+def write_config(updates: "dict | None" = None, path: "str | None" = None,
+                 force: bool = False) -> str:
+    import json
+    import os
+
+    from pm_workbench.core.errors import UserError
+
+    target = path or config_path()
+    data = dict(TEMPLATE)
+    if os.path.exists(target):
+        if not force and not updates:
+            raise UserError(
+                f"{os.path.basename(target)} 已经存在",
+                "要改就用 workbench_ui mail config --键 值，"
+                "要重建加 --force（会覆盖凭据）")
+        try:
+            with open(target, encoding="utf-8") as f:
+                data.update(json.load(f))
+        except (OSError, ValueError):
+            pass
+    data.update({k: v for k, v in (updates or {}).items() if v not in (None, "")})
+    # 只改 protocol 时把端口让给预设，否则会留着模板里 993 这类固定值
+    if updates and "protocol" in updates:
+        data.pop("port", None) if "port" not in updates else None
+        data.pop("smtp_port", None) if "smtp_port" not in updates else None
+    try:
+        with open(target, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        if os.name != "nt":
+            os.chmod(target, 0o600)       # 有凭据，别让同组用户读到
+    except OSError as e:
+        raise UserError(f"配置文件写不进去：{e}",
+                        "检查目录是否可写，或换一个目录") from e
+    return target
 
 
 # 正文：待跟进三档 + 一句"从哪儿改"。db 传 None 时只出说明（--dry-run 无库也能看）
@@ -78,12 +175,12 @@ def build_digest(db: Any) -> tuple:
 # 真正发信：SMTP + TLS；失败一律翻成 UserError（附怎么排查）
 def send(subject: str, body: str, conf: "dict | None" = None) -> str:
     c = conf or load_config()
-    password = os.environ.get(c["password_env"])
+    password = c["password"]
     if not password:
         raise UserError(
-            f"环境变量 {c['password_env']} 里没有密码",
-            f"先设好：Windows 用 setx {c['password_env']} \"授权码\"，"
-            "macOS/Linux 用 export；QQ/163 要用「授权码」而不是登录密码")
+            "邮件配置里的 password 是空的",
+            f"编辑 {CONFIG_NAME} 填邮箱的第三方授权码（QQ/163 在网页端生成），"
+            "不是登录密码")
     msg = EmailMessage()
     msg["Subject"] = f"{c['prefix']} {subject}" if c["prefix"] else subject
     msg["From"] = c["sender"]
@@ -93,11 +190,11 @@ def send(subject: str, body: str, conf: "dict | None" = None) -> str:
     server: Any
     try:
         if c["tls"] == "ssl":
-            server = smtplib.SMTP_SSL(c["host"], c["port"],
+            server = smtplib.SMTP_SSL(c["smtp_host"], c["smtp_port"],
                                       context=ssl.create_default_context(),
                                       timeout=20)
         else:
-            server = smtplib.SMTP(c["host"], c["port"], timeout=20)
+            server = smtplib.SMTP(c["smtp_host"], c["smtp_port"], timeout=20)
         with server:
             if c["tls"] == "starttls":
                 server.starttls(context=ssl.create_default_context())
@@ -107,13 +204,13 @@ def send(subject: str, body: str, conf: "dict | None" = None) -> str:
         raise UserError(
             "邮箱认证没通过",
             f"多半是授权码不对或已过期：重新生成后更新环境变量 "
-            f"{c['password_env']}", detail=str(e)) from e
+            "重新生成授权码后更新 mail.json 的 password", detail=str(e)) from e
     except (smtplib.SMTPException, OSError) as e:
         raise UserError(
             f"发信失败：{type(e).__name__}",
-            f"检查 {c['host']}:{c['port']} 是否可达、tls 设置是否为 "
+            f"检查 {c['smtp_host']}:{c['smtp_port']} 是否可达、tls 设置是否为 "
             f"ssl/starttls/none 之一、网络是否需要代理", detail=str(e)) from e
-    return f"{c['host']}:{c['port']} → {len(c['to'])} 人"
+    return f"{c['smtp_host']}:{c['smtp_port']} → {len(c['to'])} 人"
 
 
 # 一步到位：组装 + 发送；返回 (subject, 发送摘要)
