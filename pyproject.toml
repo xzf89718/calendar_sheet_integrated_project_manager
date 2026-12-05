@@ -1,6 +1,6 @@
 [project]
 name = "pm-workbench"
-version = "6.6.0"
+version = "6.7.0"
 description = "日历表格聚合项目跟进工作台：Tkinter 桌面端 + 单 SQLite 文件的数据跟进工具"
 readme = "README.md"
 license = "MIT"
@@ -40,7 +40,11 @@ build-backend = "hatchling.build"
 packages = ["pm_workbench"]
 
 [dependency-groups]
-dev = ["pytest>=8.0", "mypy>=1.11"]
+dev = [
+    "pytest>=8.0",
+    "mypy>=1.11",
+    "reportlab>=5.1.0",
+]
 exe = ["pyinstaller>=6.0"]
 
 [tool.uv]

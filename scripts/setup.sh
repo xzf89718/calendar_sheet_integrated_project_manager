@@ -7,6 +7,7 @@
 #   db_copy / db_append / db_assign / db_recycled / db_analysis / db_merge /
 #   weekreport_clean / quick_config / db_migrate / workbench_ui work the same.
 #   runmyanalysis       (instead of: uv run python scripts/runmyanalysis.py)
+#   build_manual        (instead of: uv run python scripts/build_manual_pdf.py)
 #
 # build_exe is Windows-only (PyInstaller + PowerShell), so it is not shimmed here;
 # on Windows run scripts/setup.ps1 instead, or call scripts/build_exe.ps1 directly.
@@ -40,8 +41,8 @@ esac
 
 MODULES="workbench_ui db_recycled db_split db_copy db_append db_assign db_analysis weekreport_clean db_merge quick_config db_migrate"
 # script name -> path relative to repo root (run with `python <script>`)
-SCRIPTS="runmyanalysis:scripts/runmyanalysis.py"
-SCRIPTS_NAMES="runmyanalysis"
+SCRIPTS="runmyanalysis:scripts/runmyanalysis.py build_manual:scripts/build_manual_pdf.py"
+SCRIPTS_NAMES="runmyanalysis build_manual"
 
 module_path() {
     case "$1" in
@@ -172,3 +173,4 @@ for m in $MODULES; do
     echo "    $m --help"
 done
 echo "    runmyanalysis    (edits scripts/runmyanalysis.py to configure)"
+echo "    build_manual     (compile README/manuals into docs/manual.pdf)"
