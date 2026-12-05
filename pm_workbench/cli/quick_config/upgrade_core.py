@@ -79,16 +79,79 @@ def _misc(data: dict) -> dict:
     return data
 
 
-STEPS = (_display, _calendar, _search, _status, _misc)
+# 版本演进中新增过配置的"功能段"：缺了就意味着少了某个新功能（v6.16.0）。
+# 键 -> 默认值；值为 None 表示"由字段推导"（交给上面的 STEP 处理）。
+KNOWN_FEATURES = {
+    "display_mainsheet": None,
+    "calendar_dates": None,
+    "search": None,
+    "status": None,
+    "templates": None,
+    "default_sort": None,
+    "backup": {"path": "backups", "identifier": "备份"},
+    "favorites": {"enabled": True},
+    "recycle_bin": {"enabled": True},
+    "analysis": {"health": {"stale_days": 30, "top": 10}},
+    "ui": {"default_view": "aggregate", "show_icon": False},
+    "calendar_mode": "all",
+    "import_default_status": "",
+    "date_check": True,
+}
+
+# 统一的键顺序（格式化时照这个排；不认识的键原样追加在后面）
+KEY_ORDER = [
+    "product_name", "db_name", "name_fields", "fields", "status",
+    "status_closed", "calendar_mode", "calendar_dates", "display_mainsheet",
+    "default_sort", "search", "templates", "weekly_sheet", "timeline",
+    "split", "backup", "import_default_status", "date_check", "ui",
+    "favorites", "recycle_bin", "analysis",
+]
+
+
+# "有没有新功能的配置没加"——只报缺的段名，不改数据
+def missing_features(data: dict) -> list:
+    return [k for k in KNOWN_FEATURES if k not in data]
+
+
+# 统一格式化：键按 KEY_ORDER 排（其余保持原序追加），缩进两格、行尾 LF
+def format_data(data: dict) -> dict:
+    out: dict = {}
+    for key in KEY_ORDER:
+        if key in data:
+            out[key] = data[key]
+    for key, value in data.items():
+        if key not in out:
+            out[key] = value
+    return out
+
+
+# 把"功能段"里由默认值兜底的补上（None 的交给 STEP 推导）
+def _features(data: dict) -> dict:
+    for key, default in KNOWN_FEATURES.items():
+        if key in data:
+            continue
+        if default is None:
+            continue                 # 由 STEPS 里的推导函数负责
+        data[key] = json.loads(json.dumps(default))
+    return data
+
+
+STEPS = (_display, _calendar, _search, _status, _misc, _features)
 
 
 def plan(data: dict) -> tuple:
     before = set(data)
     out = json.loads(json.dumps(data))       # 深拷贝，不改调用方
+    missing = missing_features(out)
     for step in STEPS:
         out = step(out)
+    out = format_data(out)
     added = sorted(set(out) - before)
-    return out, [f"补全：{k}" for k in added]
+    changes = [f"补全：{k}" for k in added]
+    if missing:
+        changes.append("这些新功能段原来没配，已补默认值："
+                       + "、".join(sorted(missing)))
+    return out, changes
 
 
 def upgrade_file(path: "str | None" = None,
@@ -101,7 +164,7 @@ def upgrade_file(path: "str | None" = None,
     new, changes = plan(data)
     if not changes:
         return target, ["配置已经完整，没有需要补的段落"]
-    text = json.dumps(new, ensure_ascii=False, indent=2)
+    text = json.dumps(format_data(new), ensure_ascii=False, indent=2)
     result = lint_core.check_text(text, target)
     if result.get("errors"):
         lines = [lint_core.format_issue(i) for i in result["errors"]]

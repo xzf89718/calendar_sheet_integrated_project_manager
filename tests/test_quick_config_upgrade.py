@@ -1,0 +1,75 @@
+# -*- coding: utf-8 -*-
+"""quick_config upgrade 的实测：拿几种真实形态的 fields.json 跑补全与格式化。
+
+覆盖三种典型存量配置：
+  ① 只有 fields（最早的手写形态）
+  ② 有 fields + display_mainsheet，缺 date 段与新功能段
+  ③ 当前完整配置（应当"不用补"，且格式化后仍稳定）
+"""
+import json
+
+import pytest
+
+from pm_workbench.cli.quick_config import upgrade_core as up
+
+MINIMAL = {"fields": [
+    {"name": "start_date", "label": "开始日期", "type": "date"},
+    {"name": "customer", "label": "客户", "type": "text"},
+    {"name": "stage", "label": "阶段", "type": "status",
+     "choices": ["跟进中", "成单"]}]}
+
+PARTIAL = {
+    "product_name": "我的跟进表",
+    "db_name": "mine.db",
+    "fields": MINIMAL["fields"],
+    "display_mainsheet": [{"name": "customer", "alias": "客户名", "on": True}],
+    "search": {"fields": ["customer"]},
+}
+
+
+@pytest.mark.parametrize("case", ["minimal", "partial"])
+def test_upgrade_completes_and_formats(case, tmp_path):
+    data = {"minimal": MINIMAL, "partial": PARTIAL}[case]
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    _, lines = up.upgrade_file(str(p))
+    out = json.loads(p.read_text(encoding="utf-8"))
+
+    # 新功能段都补上了
+    assert up.missing_features(out) == []
+    assert out["search"]["fts"] is True
+    assert out["analysis"]["health"]["stale_days"] == 30
+    assert out["calendar_dates"][0]["field"] == "start_date"
+
+    # 键顺序统一（product_name / db_name 在最前，analysis 在最后）
+    keys = list(out)
+    assert keys.index("product_name") < keys.index("fields")
+    assert keys.index("analysis") == len(keys) - 1
+
+    # 只加不改
+    if case == "partial":
+        assert out["product_name"] == "我的跟进表"
+        assert out["db_name"] == "mine.db"
+        assert out["display_mainsheet"][0]["alias"] == "客户名"
+    assert any("新功能段" in x for x in lines)
+
+
+def test_upgrade_is_idempotent_and_formats_cleanly(tmp_path):
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(MINIMAL, ensure_ascii=False), encoding="utf-8")
+    up.upgrade_file(str(p))
+    first = p.read_text(encoding="utf-8")
+    _, lines = up.upgrade_file(str(p))
+    assert p.read_text(encoding="utf-8") == first          # 一字不变
+    assert lines == ["配置已经完整，没有需要补的段落"]
+    assert "  " in first and first.endswith("\n")          # 两格缩进 + 行尾换行
+
+
+def test_dry_run_reports_without_writing(tmp_path):
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(MINIMAL, ensure_ascii=False), encoding="utf-8")
+    before = p.read_text(encoding="utf-8")
+    _, lines = up.upgrade_file(str(p), dry_run=True)
+    assert p.read_text(encoding="utf-8") == before
+    assert not list(tmp_path.glob("fields.json.bak_*"))
+    assert any("dry-run" in x for x in lines)
