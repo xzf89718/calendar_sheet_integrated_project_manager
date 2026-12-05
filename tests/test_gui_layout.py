@@ -359,3 +359,50 @@ def test_calendar_view_limit_configurable(tmp_path, monkeypatch):
         assert any("还有2条" in b.cget("text") for b in btns)
     finally:
         a.destroy()
+
+
+# ---------- v6.5.2：主窗口快捷键 ----------
+
+def test_main_hotkeys_are_bound(app):
+    """常规动作都有键，且不与收藏夹的 Ctrl+数字 / Ctrl+Alt+数字 冲突。"""
+    import tkinter as tk
+
+    def bound(seq):
+        # Tk 的 bind 返回脚本；空串 = 没绑
+        return bool(app.bind(seq))
+
+    for seq in ("<Control-n>", "<Control-f>", "<Control-l>", "<Control-b>",
+                "<Control-i>", "<Control-s>", "<Control-t>", "<F5>",
+                "<F1>", "<Escape>"):
+        assert bound(seq), f"没绑：{seq}"
+    # 收藏夹数字键是另一套（Ctrl+数字由 _fav_hotkey 统一处理），
+    # 这里确保我们没有把 Ctrl+1 之类单独绑死成别的动作
+    assert not bound("<Control-Key-1>")
+    assert isinstance(app, tk.Tk)
+
+
+def test_hotkey_help_lists_shortcuts(app):
+    """F1 速查窗：列出全部快捷键，Esc 关闭。"""
+    from pm_workbench.ui.app import ShortcutHelp, SHORTCUTS
+
+    dlg = ShortcutHelp(app)
+    try:
+        app.update()
+        assert dlg.winfo_exists()
+        texts = [w.cget("text") for w in dlg.winfo_children()
+                 if w.winfo_class() == "Label"]
+        for key, _what in SHORTCUTS:
+            assert key in texts, f"速查窗缺：{key}"
+    finally:
+        dlg.destroy()
+
+
+def test_escape_exits_favorites_mode(app_fav):
+    """Esc = 退出收藏夹模式（与 Ctrl+0 并存）。"""
+    a = app_fav
+    cid = a.db.create_collection("回归夹")
+    a.db.collection_add(cid, [r["id"] for r in a.db.list_projects()][:1])
+    a._enter_favorites(cid, "回归夹")
+    assert a.fav_ids is not None
+    a._hot_escape()
+    assert a.fav_ids is None

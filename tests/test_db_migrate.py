@@ -382,6 +382,13 @@ def test_upgrade_from_each_golden_fixture(fixture, tmp_path):
               "recycled_snapshots", "collections", "collection_items")
     before = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
               for t in tables}
+    rules_before = 0
+    try:
+        rules_before = conn.execute(
+            "SELECT COUNT(*) FROM collections WHERE rule IS NOT NULL"
+        ).fetchone()[0]
+    except sqlite3.OperationalError:
+        pass                      # 老库还没有 rule 列（v5 之前）
     ver_before = conn.execute("PRAGMA user_version").fetchone()[0]
     conn.close()
 
@@ -391,7 +398,15 @@ def test_upgrade_from_each_golden_fixture(fixture, tmp_path):
             db_migrate.CURRENT_VERSION, f"{fixture.stem} 版本不对"
         after = {t: d.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                  for t in tables}
-        assert after == before, f"{fixture.stem} 迁移后行数变了"
+        # 业务表一行都不能少；收藏夹是本机 UI 状态，v5 起会预置 3 条规则夹
+        business = ("projects", "snapshots", "recycled_projects",
+                    "recycled_snapshots", "collection_items")
+        assert {t: after[t] for t in business} ==             {t: before[t] for t in business},             f"{fixture.stem} 迁移后业务行数变了"
+        rules_after = d.conn.execute(
+            "SELECT COUNT(*) FROM collections WHERE rule IS NOT NULL"
+        ).fetchone()[0]
+        assert rules_after >= 3, f"{fixture.stem} 迁移后没有预置规则夹"
+        assert after["collections"] ==             before["collections"] + (rules_after - rules_before),             f"{fixture.stem} 收藏夹行数与预置规则数对不上"
 
         # 主表与回收表的父链：首条 NULL，其余逐条相扣
         for table, getter in (("snapshots", d.get_snapshots),

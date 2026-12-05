@@ -314,7 +314,9 @@ def test_fav_crud(db_fav):
     # collection_items 对 projects 有外键：必须先有真实项目
     p1 = db_fav.create_collection("重点")
     c2 = db_fav.create_collection("备选")
-    assert [c[1] for c in db_fav.list_collections()] == ["重点", "备选"]
+    # v6.5.0：收藏夹里预置了 3 条"动态规则夹"，这里只比静态夹
+    assert [c[1] for c in db_fav.list_collections()
+            if not db_fav.collection_rule(c[0])] == ["重点", "备选"]
     db_fav.collection_rename(c2, "二期")
     assert db_fav.collection_name(c2) == "二期"
     pid1 = db_fav.create_project(manufacturer="甲", status="进行中")
@@ -327,7 +329,9 @@ def test_fav_crud(db_fav):
     detail = dict(db_fav.collection_items_detail(c1))
     assert pid2 in detail
     db_fav.delete_collection(c2)
-    assert [c[0] for c in db_fav.list_collections()] == [c1]
+    # 预置动态夹还在，静态只剩 c1
+    assert [c[0] for c in db_fav.list_collections()
+            if not db_fav.collection_rule(c[0])] == [c1]
 
 
 def test_fav_prunes_deleted_projects(db_fav):

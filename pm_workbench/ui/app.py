@@ -35,6 +35,25 @@ CFG: Any = _CFG
 VIEWS = ("aggregate", "calendar", "table")
 
 
+# 收藏夹快捷键的目标解析（v6.5.1，纯函数便于单测）：
+#   Ctrl+N        -> 第 N 个**静态**收藏夹（跳过动态规则夹，保持老手感）
+#   Ctrl+Alt+N    -> 第 N 个**动态规则夹**（顺序同收藏夹列表：逾期/今日/本周）
+#   Ctrl+0        -> 退出收藏夹模式
+# 返回 ("exit" | "rule" | "static" | "none", cid)
+def fav_hotkey_target(n: int, alt: bool, rows: list, rules: dict) -> tuple:
+    dynamic = [cid for cid, _name, _n in rows if rules.get(cid)]
+    static = [cid for cid, _name, _n in rows if not rules.get(cid)]
+    if alt:
+        if 1 <= n <= len(dynamic):
+            return ("rule", dynamic[n - 1])
+        return ("none", None)
+    if n == 0:
+        return ("exit", None)
+    if 1 <= n <= len(static):
+        return ("static", static[n - 1])
+    return ("none", None)
+
+
 class WorkbenchWindow(tk.Tk):
     def __init__(self, db_path: str | None = None, view: str | None = None)-> None:
         super().__init__()
@@ -167,6 +186,7 @@ class WorkbenchWindow(tk.Tk):
             # "共 N 条"同一行（v2.7.2）：小窗口下不会像独立一行那样
             # 被挤出可视区。默认不打包，进入模式时显示
             self.bind("<Control-KeyPress>", self._fav_hotkey)
+        self.bind("<Control-Alt-KeyPress>", self._fav_rule_hotkey)
         tk.Button(btns, text="今日推送",
                   command=self._notify_now).pack(side="left", padx=4)
         tk.Button(btns, text="刷新",
@@ -282,6 +302,8 @@ class WorkbenchWindow(tk.Tk):
         ysb.pack(side="right", fill="y")
         self.tree.pack(side="left", fill="both", expand=True)
         self.tree.bind("<Double-1>", lambda e: self._open_selected())
+        # v6.5.2：回车 = 打开详情（键盘走查列表）
+        self.tree.bind("<Return>", lambda e: self._open_selected())
         self.tree.bind("<Button-3>", self._header_menu)  # 右键表头=筛选
         self.next_btn = tk.Button(lrow, text="下一页 ▼", state="disabled",
                                   command=self._load_more)
@@ -306,6 +328,85 @@ class WorkbenchWindow(tk.Tk):
         self.after(60 * 1000, self._date_watch_loop)
         self.after(1500, self._notify_today)
         self.after(30 * 60 * 1000, self._notify_loop)
+        self._bind_hotkeys()
+
+    # ---------- 主窗口快捷键（v6.5.2） ----------
+    # 设计口径：能用键盘做完"每天的常规动作"，且不和收藏夹的 Ctrl+数字 /
+    # Ctrl+Alt+数字 冲突。所有键在输入框里打字时自动让路。
+    def _bind_hotkeys(self) -> None:
+        binds = [
+            ("<Control-n>", lambda e: self._hot_new()),
+            ("<Control-f>", lambda e: self._hot_search()),
+            ("<Control-l>", lambda e: self._hot_clear()),
+            ("<Control-b>", lambda e: self._hot_backup()),
+            ("<Control-i>", lambda e: self._hot_import()),
+            ("<Control-s>", lambda e: self._hot_export()),
+            ("<Control-t>", lambda e: self._hot_today()),
+            ("<F5>", lambda e: self._hot_refresh()),
+            ("<F1>", lambda e: self._hot_help()),
+            ("<Escape>", lambda e: self._hot_escape()),
+        ]
+        for seq, fn in binds:
+            self.bind(seq, fn)
+
+    # 正在输入框里打字就不抢键（搜索框 / 编辑器 / 大文本框）
+    def _typing(self) -> bool:
+        w = self.focus_get()
+        return w is not None and w.winfo_class() in (
+            "Entry", "TEntry", "Text", "Spinbox", "TSpinbox")
+
+    def _hot_new(self) -> None:
+        if not self._typing():
+            self._new_project()
+
+    def _hot_search(self) -> None:
+        if self._typing():
+            return
+        self._open_search()
+        # 打开弹窗后把光标放进输入框，直接打字即可
+        popup = self._search_popup
+        if popup is not None and hasattr(popup, "_entry"):
+            popup._entry.focus_set()
+
+    def _hot_clear(self) -> None:
+        if self._typing():
+            return
+        self.search_var.set("")
+        self._clear_filters()
+        self._update_search_btn()
+
+    def _hot_backup(self) -> None:
+        if not self._typing():
+            self._backup()
+
+    def _hot_import(self) -> None:
+        if not self._typing():
+            self._import()
+
+    def _hot_export(self) -> None:
+        if not self._typing():
+            self._export()
+
+    # 日历回今天（只读模式下也能用）
+    def _hot_today(self) -> None:
+        if self._typing() or self.cal is None:
+            return
+        self.cal._today()
+
+    def _hot_refresh(self) -> None:
+        if not self._typing():
+            self.reload()
+
+    def _hot_escape(self) -> None:
+        if self._typing():
+            return
+        if self.fav_ids is not None:
+            self._exit_favorites()
+
+    def _hot_help(self) -> None:
+        if self._typing():
+            return
+        ShortcutHelp(self)
 
     # ---------- 通知 ----------
     # v6.4.0：通知内容从"今天的日历节点"改成"待跟进三档"（逾期/今天/本周），
@@ -765,12 +866,14 @@ class WorkbenchWindow(tk.Tk):
                    f"[{CFG.favorites_label}：{name}]")
 
     def _enter_favorites(self, coll_id: Any, name: Any)-> None:
-        ids = self.db.collection_projects(coll_id)
+        # v6.5.0：规则夹（今日/本周/逾期）成员实时算，静态夹读索引
+        rule = self.db.collection_rule(coll_id) or ""
+        ids = self.db.collection_members(coll_id)
         if not ids:
-            messagebox.showinfo(
-                CFG.favorites_label,
-                f"收藏夹「{name}」是空的。\n请先在弹窗里加入项目。",
-                parent=self)
+            hint = ("这个动态收藏夹现在没有匹配的项目"
+                    "（按「下一个跟进日期」实时算）。" if rule
+                    else f"收藏夹「{name}」是空的。\n请先在弹窗里加入项目。")
+            messagebox.showinfo(CFG.favorites_label, hint, parent=self)
             return
         # 进入模式时清掉已有列筛选：旧筛选可能把夹内项目全滤掉，
         # 造成"进了收藏夹却是空表"的困惑（与切换周报模式的行为一致）。
@@ -804,6 +907,13 @@ class WorkbenchWindow(tk.Tk):
                 parent=self)
             return
         cid, _name = self.fav_coll
+        rule = self.db.collection_rule(cid) or ""
+        if rule:
+            messagebox.showinfo(
+                CFG.favorites_label,
+                "这是动态收藏夹（按规则实时计算），不能手工移出；\n"
+                "改项目的「下一个跟进日期」即可。", parent=self)
+            return
         for pid in ids:
             self.db.collection_remove(cid, pid)
         self._fav_changed()
@@ -829,7 +939,7 @@ class WorkbenchWindow(tk.Tk):
         self._fav_chrome()
         self.reload()
 
-    def _fav_hotkey(self, ev: tk.Event)-> None:
+    def _fav_hotkey(self, ev: tk.Event, alt: bool = False) -> None:
         keysym = getattr(ev, "keysym", "")
         if not keysym.isdigit():
             return
@@ -838,15 +948,21 @@ class WorkbenchWindow(tk.Tk):
         if w is not None and w.winfo_class() in (
                 "Entry", "TEntry", "Text", "Spinbox", "TSpinbox"):
             return
-        n = int(keysym)
-        if n == 0:
+        # 没显式给 alt 时读事件修饰位（Windows：Mod1 = 0x8）
+        if not alt:
+            alt = bool(int(getattr(ev, "state", 0)) & 0x0008)
+        rows = self.db.list_collections()
+        rules = self.db.collection_rules()
+        kind, cid = fav_hotkey_target(int(keysym), alt, rows, rules)
+        if kind == "exit":
             if self.fav_ids is not None:
                 self._exit_favorites()
-            return
-        rows = self.db.list_collections()
-        if n <= len(rows):
-            cid, name, _cnt = rows[n - 1]
-            self._enter_favorites(cid, name)
+        elif kind in ("rule", "static") and cid is not None:
+            self._enter_favorites(cid, self.db.collection_name(cid))
+
+    # Ctrl+Alt+数字 是另一条绑定（Tk 的事件模式要分开写）
+    def _fav_rule_hotkey(self, ev: tk.Event) -> None:
+        self._fav_hotkey(ev, alt=True)
 
     # ---------- 数据 ----------
     def _filtered_rows(self)-> Any:
@@ -1057,6 +1173,47 @@ class WorkbenchWindow(tk.Tk):
 #
 # 关掉弹框搜索条件保留（按钮上会显示当前关键词）；
 # 点"清空"恢复全部并关闭。
+# 快捷键速查（F1）：只读列表，不阻塞主窗口；数据就是下面这张表
+SHORTCUTS = (
+    ("Ctrl+N", "新建项目"),
+    ("Ctrl+E", "编辑 / 添加跟进（在项目详情里）"),
+    ("Enter / 双击", "打开选中的项目详情"),
+    ("Ctrl+F", "搜索（打开搜索框并聚焦）"),
+    ("Ctrl+L", "清除所有列筛选与搜索词"),
+    ("Ctrl+B", "备份数据库"),
+    ("Ctrl+I", "导入表格"),
+    ("Ctrl+S", "导出（格式按 fields.json 配置）"),
+    ("Ctrl+T", "日历回到今天"),
+    ("F5", "刷新列表"),
+    ("Ctrl+0", "退出收藏夹模式"),
+    ("Ctrl+1~9", "进入第 N 个静态收藏夹"),
+    ("Ctrl+Alt+1/2/3", "动态收藏夹：逾期 / 今日 / 本周"),
+    ("Esc", "退出收藏夹模式"),
+    ("F1", "这个窗口"),
+)
+
+
+class ShortcutHelp(tk.Toplevel):
+    def __init__(self, app: Any)-> None:
+        super().__init__(app)
+        self.title("快捷键")
+        self.resizable(False, False)
+        self.transient(app)
+        tk.Label(self, text="快捷键速查", font=("", 12, "bold")).grid(
+            row=0, column=0, columnspan=2, padx=12, pady=(10, 6), sticky="w")
+        for i, (key, what) in enumerate(SHORTCUTS, start=1):
+            tk.Label(self, text=key, anchor="w", fg="#0b5c9c").grid(
+                row=i, column=0, padx=(12, 18), sticky="w")
+            tk.Label(self, text=what, anchor="w").grid(
+                row=i, column=1, padx=(0, 12), sticky="w")
+        tk.Button(self, text="关闭", command=self.destroy).grid(
+            row=len(SHORTCUTS) + 1, column=0, columnspan=2, pady=8)
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.bind("<F1>", lambda e: self.destroy())
+        self.update_idletasks()
+        self.geometry(f"+{app.winfo_rootx() + 80}+{app.winfo_rooty() + 80}")
+
+
 class SearchPopup(tk.Toplevel):
     def __init__(self, master: Any, anchor_btn: Any, var: Any)-> None:
         super().__init__(master)
@@ -1338,6 +1495,7 @@ class FavoritesDialog(tk.Toplevel):
         self.resizable(False, False)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.bind("<Control-KeyPress>", self._hotkey)
+        self.bind("<Control-Alt-KeyPress>", self._rule_hotkey)
 
         # 定位：收藏夹按钮正下方（挡住表格没关系，表格此刻正是
         # 取数/多选的对象；不挡日历）
@@ -1390,9 +1548,21 @@ class FavoritesDialog(tk.Toplevel):
             if sel:
                 keep_cid = self._rows[sel[0]][0]
         self._rows: list = self.db.list_collections()
+        self._rules = self.db.collection_rules()      # v6.5.0：动态夹标注
         self.listbox.delete(0, "end")
-        for _cid, name, n in self._rows:
-            self.listbox.insert("end", f"{name}（{n} 个项目）")
+        static_no = 0
+        rule_no = 0
+        for cid, name, n in self._rows:
+            if self._rules.get(cid):
+                rule_no += 1
+                hint = (f"Ctrl+Alt+{rule_no}" if rule_no <= 9 else "")
+                self.listbox.insert(
+                    "end", f"{name}（动态，实时计算）{hint}".rstrip())
+            else:
+                static_no += 1
+                hint = f"Ctrl+{static_no % 10}" if static_no <= 9 else ""
+                self.listbox.insert(
+                    "end", f"{name}（{n} 个项目）{hint}".rstrip())
         if keep_cid is not None:
             for i, r in enumerate(self._rows):
                 if r[0] == keep_cid:
@@ -1470,6 +1640,13 @@ class FavoritesDialog(tk.Toplevel):
                 "先在主表格里选中项目（Ctrl/Shift 可多选）再点这个按钮。",
                 parent=self)
             return
+        rule = self.db.collection_rule(cid) or ""
+        if rule:
+            messagebox.showinfo(
+                CFG.favorites_label,
+                "这是动态收藏夹（按规则实时计算），不能手工加入；\n"
+                "改项目的「下一个跟进日期」即可。", parent=self)
+            return
         self.db.collection_add(cid, ids)
         self._reload(keep_cid=cid)
         self.on_changed()
@@ -1478,12 +1655,15 @@ class FavoritesDialog(tk.Toplevel):
         if self.winfo_exists():
             self.lift()
 
-    def _hotkey(self, ev: tk.Event)-> None:
+    def _hotkey(self, ev: tk.Event, alt: bool = False) -> None:
         w = self.focus_get()
         if w is not None and w.winfo_class() in (
                 "Entry", "TEntry", "Text", "Spinbox", "TSpinbox"):
             return
-        self.app._fav_hotkey(ev)
+        self.app._fav_hotkey(ev, alt)
+
+    def _rule_hotkey(self, ev: tk.Event) -> None:
+        self._hotkey(ev, alt=True)
 
     def _on_close(self) -> None:
         # 恢复主表格单选（多选只是本面板打开期间的服务）
