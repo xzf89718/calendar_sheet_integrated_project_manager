@@ -1,11 +1,10 @@
 # ============================================
 # Date-Table Aggregated PM Framework - PyInstaller build script (PowerShell)
 # Output (all flat in dist/):
-#   sales_pm.exe  db_copy.exe  db_append.exe
-#   weekreport_clean.exe  db_assign.exe  db_split.exe  db_analysis.exe
-#   db_merge.exe (cross-database 3-way merge GUI)  db_recycled.exe (recycle bin GUI)
-#   quick_config.exe (double-click = config editor GUI; check/explain via CLI args)
-#   db_migrate.exe   (the ONLY entry that upgrades a database schema)
+#   pm_workbench.exe   (ONE exe, v6.15.0)
+#     double-click / "gui"        -> main window
+#     pm_workbench.exe db_copy gui -> that tool's GUI
+#     pm_workbench.exe mail send   -> that tool's CLI
 #   fields.json (next to the exes, edit to take effect after restart)
 #   README.txt  (build time + selfcheck result)
 #   pm_workbench-v<version>.zip (the thing you hand over)
@@ -55,16 +54,8 @@ function Get-Version() {
 }
 
 try {
-    Build-One 'sales_pm'             'pm_workbench/entry.py'
-    Build-One 'db_copy'              'pm_workbench/tools/db_copy/copy_gui.py'
-    Build-One 'db_append'            'pm_workbench/tools/db_append/append_gui.py'
-    Build-One 'weekreport_clean'     'pm_workbench/tools/weekreport_clean/clean_gui.py'
-    Build-One 'db_assign'            'pm_workbench/tools/db_assign/assign_gui.py'
-    Build-One 'db_split'             'pm_workbench/tools/db_split/split_gui.py'
-    Build-One 'db_merge'             'pm_workbench/tools/db_merge/merge_gui.py'
-    Build-One 'db_recycled'          'pm_workbench/tools/db_recycled/recycled_gui.py'
-    Build-One 'quick_config'         'pm_workbench/cli/quick_config/__main__.py'
-    Build-One 'db_migrate'           'pm_workbench/core/db_migrate/__main__.py'
+    # v6.15.0: ONE exe. GUI is selected by the first argument (see pm_workbench/entry.py).
+    Build-One 'pm_workbench' 'pm_workbench/entry.py'
 
     Copy-Item 'fields.json' 'dist/fields.json' -Force
 

@@ -156,6 +156,39 @@ if (($env:Path -split ";") -notcontains $Bin) {
 
 Show-StalePathHits @($Modules.Keys) + @($Scripts.Keys) + @("build_exe")
 
+# v6.15.0: GUI shortcuts for the single packaged exe.
+# Each shortcut = "pm_workbench.exe <tool> gui", so users never type arguments.
+$Exe = Join-Path $Root 'dist\pm_workbench.exe'
+$ShortcutDir = Join-Path $Root 'shortcuts'
+$GuiTargets = [ordered]@{
+    "Workbench"    = "gui"
+    "CopyDB"       = "db_copy gui"
+    "AppendDB"     = "db_append gui"
+    "SplitDB"      = "db_split gui"
+    "AssignDB"     = "db_assign gui"
+    "Recycled"     = "db_recycled gui"
+    "MergeDB"      = "db_merge gui"
+    "WeekReport"   = "weekreport_clean gui"
+    "QuickConfig"  = "quick_config gui"
+}
+if (Test-Path $Exe) {
+    New-Item -ItemType Directory -Force -Path $ShortcutDir | Out-Null
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($k in $GuiTargets.Keys) {
+        $lnk = Join-Path $ShortcutDir ($k + '.lnk')
+        $s = $shell.CreateShortcut($lnk)
+        $s.TargetPath = $Exe
+        $s.Arguments = $GuiTargets[$k]
+        $s.WorkingDirectory = (Join-Path $Root 'dist')
+        $s.IconLocation = $Exe
+        $s.Save()
+        Write-Host ("created " + $lnk)
+    }
+    Write-Host ("shortcuts are in " + $ShortcutDir + " - copy them next to dist, or pin to Start")
+} else {
+    Write-Host "note: dist\pm_workbench.exe not found - run build_exe first, then setup again"
+}
+
 Write-Host ""
 Write-Host "Done. New terminals will have the commands automatically."
 Write-Host "This terminal has them too. Try one:"
