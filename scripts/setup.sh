@@ -13,7 +13,9 @@
 #
 # What it does:
 #   1. Creates a "bin" folder in the repo root.
-#   2. Writes one small bash shim per command into that folder.
+#   2. Writes one small shim per command into that folder: bash scripts on
+#      Linux/macOS, .cmd wrappers when running under Git Bash / MSYS / Cygwin
+#      (one command name, one file - mixing both forms breaks PowerShell).
 #   3. Symlinks them into ~/.local/bin (creating it if needed) so they
 #      land on PATH in most distributions.
 #
@@ -29,9 +31,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$ROOT/bin"
 mkdir -p "$BIN"
 
+# On Windows (Git Bash / MSYS / Cygwin) a .cmd wrapper is the only form that
+# works in PowerShell, CMD and Git Bash at the same time.
+case "$(uname -s 2>/dev/null || echo unknown)" in
+    MINGW*|MSYS*|CYGWIN*) WINDOWS=1 ;;
+    *) WINDOWS=0 ;;
+esac
+
 MODULES="workbench_ui db_recycled db_split db_copy db_append db_assign db_analysis weekreport_clean db_merge quick_config db_migrate"
 # script name -> path relative to repo root (run with `python <script>`)
 SCRIPTS="runmyanalysis:scripts/runmyanalysis.py"
+SCRIPTS_NAMES="runmyanalysis"
 
 module_path() {
     case "$1" in
@@ -42,26 +52,57 @@ module_path() {
     esac
 }
 
-for m in $MODULES; do
-    target="$(module_path "$m")"
-    shim="$BIN/$m"
-    cat > "$shim" <<EOF
+# Create one shim: make_shim <command-name> <args for python (-m X | script)>
+make_shim() {
+    name="$1"; shift
+    if [ "$WINDOWS" = "1" ]; then
+        shim="$BIN/$name.cmd"
+        {
+            echo "@echo off"
+            echo "rem One-word shim for: uv run python $*"
+            echo "set ROOT=%~dp0.."
+            echo "set PYTHONPATH=%ROOT%;%PYTHONPATH%"
+            echo "uv run --project \"%ROOT%\" python $* %*"
+        } > "$shim"
+        # drop the extension-less twin: PowerShell would pick it and fail
+        rm -f "$BIN/$name"
+    else
+        shim="$BIN/$name"
+        cat > "$shim" <<EOF
 #!/usr/bin/env bash
-# One-word shim for: uv run python -m $target
+# One-word shim for: uv run python $*
 SELF="\$(readlink -f "\${BASH_SOURCE[0]}")"
 PKG_ROOT="\$(cd "\$(dirname "\$SELF")/.." && pwd)"
 export PYTHONPATH="\$PKG_ROOT\${PYTHONPATH:+:\$PYTHONPATH}"
-exec uv run --project "\$PKG_ROOT" python -m $target "\$@"
+exec uv run --project "\$PKG_ROOT" python $* "\$@"
 EOF
-    chmod +x "$shim"
+        chmod +x "$shim"
+        rm -f "$BIN/$name.cmd"
+    fi
     echo "created $shim"
+}
+
+for m in $MODULES; do
+    target="$(module_path "$m")"
+    make_shim "$m" "-m $target"
 done
 
 for entry in $SCRIPTS; do
     name="${entry%%:*}"
     target="${entry#*:}"
-    shim="$BIN/$name"
-    cat > "$shim" <<EOF
+    if [ "$WINDOWS" = "1" ]; then
+        shim="$BIN/$name.cmd"
+        {
+            echo "@echo off"
+            echo "rem One-word shim for: uv run python $target"
+            echo "set ROOT=%~dp0.."
+            echo "set PYTHONPATH=%ROOT%;%PYTHONPATH%"
+            echo "uv run --project \"%ROOT%\" python \"%ROOT%\\$target\" %*"
+        } > "$shim"
+        rm -f "$BIN/$name"
+    else
+        shim="$BIN/$name"
+        cat > "$shim" <<EOF
 #!/usr/bin/env bash
 # One-word shim for: uv run python $target
 SELF="\$(readlink -f "\${BASH_SOURCE[0]}")"
@@ -69,19 +110,52 @@ PKG_ROOT="\$(cd "\$(dirname "\$SELF")/.." && pwd)"
 export PYTHONPATH="\$PKG_ROOT\${PYTHONPATH:+:\$PYTHONPATH}"
 exec uv run --project "\$PKG_ROOT" python "\$PKG_ROOT/$target" "\$@"
 EOF
-    chmod +x "$shim"
+        chmod +x "$shim"
+        rm -f "$BIN/$name.cmd"
+    fi
     echo "created $shim"
 done
 
 LINK_DIR="$HOME/.local/bin"
 mkdir -p "$LINK_DIR"
-for m in $MODULES; do
-    ln -sf "$BIN/$m" "$LINK_DIR/$m"
+shim_name() { if [ "$WINDOWS" = "1" ]; then echo "$1.cmd"; else echo "$1"; fi; }
+linked=0
+for m in $MODULES $SCRIPTS_NAMES; do
+    f="$(shim_name "$m")"
+    [ -f "$BIN/$f" ] || continue
+    # Windows 上 Git Bash 不一定允许建符号链接：失败只提示，不算错误
+    if ln -sf "$BIN/$f" "$LINK_DIR/$f" 2>/dev/null; then
+        linked=$((linked + 1))
+    fi
 done
-for entry in $SCRIPTS; do
-    ln -sf "$BIN/${entry%%:*}" "$LINK_DIR/${entry%%:*}"
+if [ "$linked" -gt 0 ]; then
+    echo "linked $linked shim(s) into $LINK_DIR"
+else
+    echo "note: could not create symlinks in $LINK_DIR (Windows needs developer mode);"
+    echo "      the shims in $BIN still work if that folder is on PATH."
+fi
+
+# Warn when another folder on PATH still provides the same command names
+# (an old copy of this project): PATH order makes it silently win.
+stale=0
+OLDIFS="$IFS"; IFS=":"
+for dir in $PATH; do
+    [ -z "$dir" ] && continue
+    [ "$dir" = "$BIN" ] && continue
+    [ "$dir" = "$LINK_DIR" ] && continue
+    for entry in $MODULES $SCRIPTS_NAMES; do
+        name="${entry%%:*}"
+        if [ -f "$dir/$name" ] || [ -f "$dir/$name.cmd" ]; then
+            if [ "$stale" = "0" ]; then
+                echo ""
+                echo "WARNING: another folder on PATH shadows these commands:"
+                stale=1
+            fi
+            echo "  $dir ($name)"
+        fi
+    done
 done
-echo "linked into $LINK_DIR"
+IFS="$OLDIFS"
 
 case ":$PATH:" in
     *":$LINK_DIR:"*) ;;

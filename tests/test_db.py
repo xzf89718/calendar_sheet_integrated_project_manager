@@ -367,12 +367,15 @@ def test_calendar_entries_current_month(seeded):
 
 
 def test_calendar_entries_for_subset(seeded):
-    ids = [r["id"] for r in seeded.list_projects(include_closed=True)]
-    assert len(ids) >= 3
-    entries = seeded.calendar_entries_for([ids[0], ids[2]], 2026, 3)
+    # v6.3.2：按厂家取 id，不再用 list_projects 的下标——同一秒创建的项目
+    # 排序不稳定，取下标会随运行时机漂移（这条用例历史上偶发红过）
+    rows = {r["manufacturer"]: r["id"]
+            for r in seeded.list_projects(include_closed=True)}
+    a, b = rows["厂家A"], rows["厂家B"]     # 开始日 2026-01-05 / 2026-02-01
+    entries = seeded.calendar_entries_for([a, b], 2026, 3)
     assert entries == []                  # 这两个项目三月都没有日期
-    entries = seeded.calendar_entries_for([ids[0]], 2026, 1)
-    assert len(entries) == 1
+    entries = seeded.calendar_entries_for([a], 2026, 1)
+    assert len(entries) == 1              # 只有 1 月的开始日
 
 
 # ---------- 删除 ----------

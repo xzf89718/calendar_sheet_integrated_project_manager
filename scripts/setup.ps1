@@ -30,6 +30,47 @@ $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $Bin  = Join-Path $Root "bin"
 New-Item -ItemType Directory -Force -Path $Bin | Out-Null
 
+# One command name, one shim file. Windows executes the extension-less bash
+# shim as a document and fails ("cannot be run in a pipeline"), so drop it.
+function Remove-LegacyShim([string]$name) {
+    $plain = Join-Path $Bin $name
+    if (Test-Path -LiteralPath $plain -PathType Leaf) {
+        Remove-Item -LiteralPath $plain -Force
+        Write-Host ("removed stale shim (no extension): " + $plain)
+    }
+}
+
+# Warn about OTHER folders on PATH that still provide the same commands -
+# an old copy of this project (e.g. Downloads\pm_workbench_v3.7.1\bin)
+# silently wins depending on PATH order, which looks like "command is flaky".
+function Show-StalePathHits([string[]]$names) {
+    $linkDir = Join-Path $HOME ".local\bin"
+    $skip = @($Bin, $linkDir) | ForEach-Object { $_.TrimEnd([char]92) }
+    $dirs = ($env:Path -split ";") |
+        Where-Object { $_ -and ($skip -notcontains $_.TrimEnd([char]92)) }
+    foreach ($dir in $dirs) {
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        $hit = @()
+        foreach ($n in $names) {
+            foreach ($cand in @("$n.cmd", "$n.exe", $n)) {
+                if (Test-Path -LiteralPath (Join-Path $dir $cand) -PathType Leaf) {
+                    $hit += $n
+                    break
+                }
+            }
+        }
+        if ($hit.Count -gt 0) {
+            Write-Host ""
+            Write-Host ("WARNING: another folder on PATH shadows these commands:")
+            Write-Host ("  " + $dir)
+            Write-Host ("  commands: " + (($hit | Sort-Object -Unique) -join ", "))
+            Write-Host ("  an old copy of this project looks like a flaky command.")
+            Write-Host ("  fix: keep ONE copy - run scripts\setup.ps1 there, and")
+            Write-Host ("       remove the other folders from PATH (or just delete them).")
+        }
+    }
+}
+
 # command name -> dotted module path inside the pm_workbench package
 $Modules = [ordered]@{
     "workbench_ui"   = "pm_workbench.ui"
@@ -56,6 +97,7 @@ foreach ($m in $Modules.Keys) {
         "uv run --project `"%ROOT%`" python -m $target %*"
     )
     [System.IO.File]::WriteAllText($shim, ($lines -join "`r`n") + "`r`n")
+    Remove-LegacyShim $m
     Write-Host ("created " + $shim)
 }
 
@@ -75,6 +117,7 @@ foreach ($s in $Scripts.Keys) {
         "uv run --project `"%ROOT%`" python `"%ROOT%\$target`" %*"
     )
     [System.IO.File]::WriteAllText($shim, ($lines -join "`r`n") + "`r`n")
+    Remove-LegacyShim $s
     Write-Host ("created " + $shim)
 }
 
@@ -87,6 +130,7 @@ $lines = @(
     "powershell -NoProfile -ExecutionPolicy ByPass -File `"%ROOT%\scripts\build_exe.ps1`" %*"
 )
 [System.IO.File]::WriteAllText($shim, ($lines -join "`r`n") + "`r`n")
+Remove-LegacyShim "build_exe"
 Write-Host ("created " + $shim)
 
 # Persistent user PATH update
@@ -106,6 +150,8 @@ if ($entries -notcontains $Bin) {
 if (($env:Path -split ";") -notcontains $Bin) {
     $env:Path = $Bin + ";" + $env:Path
 }
+
+Show-StalePathHits @($Modules.Keys) + @($Scripts.Keys) + @("build_exe")
 
 Write-Host ""
 Write-Host "Done. New terminals will have the commands automatically."

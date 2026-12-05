@@ -2,6 +2,26 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.3.2**（2026-12-05，修 setup 生成的单字命令"时灵时不灵"）
+  - 现象：明明修好了路径（v6.3.1），`workbench_ui list` 还是**有时候**读错目录
+  - 根因两个，都在 shim 层：
+    1. **同一条命令有两种 shim 文件**：`setup.sh` 写无扩展名的 bash 脚本，
+       `setup.ps1` 写 `.cmd`，两者落在同一个 `bin/`。Windows 的 PowerShell 会先选中
+       那个无扩展名文件、当作文档"运行"直接报错；CMD/PowerShell/Git Bash 谁赢
+       取决于调用方式——看起来就是"时灵时不灵"
+    2. **PATH 上有别的副本**：`Get-Command workbench_ui` 实测解析到
+       `Downloads/pm_workbench_v3.7.1/bin` 这类旧副本时，跑的是**旧代码**，
+       v6.3.1 的路径修复自然不生效
+  - 改法：
+    · `setup.ps1` 写 `.cmd` 后**删掉同名的无扩展名旧 shim**
+    · `setup.sh` 在 Git Bash / MSYS / Cygwin 上直接写 `.cmd`（一种形态通吃
+      PowerShell / CMD / Git Bash），并删掉同名 `.cmd`/无扩展名的对立形态
+    · 两个脚本结束时**扫描 PATH**，把还在提供同名命令的其他目录列成 WARNING
+      （排除自己的 `bin/` 与 `~/.local/bin`），并给出"只留一份"的处理建议
+    · `~/.local/bin` 建不了符号链接时只提示，不再中断脚本（Windows 需要开发者模式）
+  - 实测：`bin/` 现在只有 `.cmd`；Git Bash 与 PowerShell 在"数据目录 / 嵌套数据目录 /
+    普通目录"三种 cwd 下都指向正确（数据目录长库、普通目录回退仓库根）
+
 - **v6.3.1**（2026-12-05，修 setup 生成的单字命令读错数据目录）
   - 现象（用户实测）：跑过 `setup.ps1` / `setup.sh` 之后，在任何目录用 `db_copy` /
     `workbench_ui` 这类命令，读的都是**仓库根**那份 `fields.json` 与 `sales_pm.db`，
