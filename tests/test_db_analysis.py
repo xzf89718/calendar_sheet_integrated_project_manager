@@ -1065,3 +1065,22 @@ def test_stats_week_bounds_and_compute(seeded):
         pass
 
     assert s.run(seeded, Args()) == 0
+
+
+def test_funnel_stages_and_dwell():
+    """G：阶段顺序取自配置；平均停留按"进入下一阶段"算。"""
+    import datetime as dt
+
+    from pm_workbench.tools.db_analysis import algo_funnel as f
+
+    e = f.entry_times([
+        {"project_id": "a", "status": "跟进中", "snapshot_at": "2026-05-01 09:00:00"},
+        {"project_id": "a", "status": "成单", "snapshot_at": "2026-05-11 09:00:00"},
+        {"project_id": "b", "status": "跟进中", "snapshot_at": "2026-06-01 09:00:00"},
+    ])
+    data = f.stages(["跟进中", "成单", "关闭"], e,
+                    today=dt.datetime(2026, 6, 11, 9, 0))
+    assert [s["count"] for s in data] == [2, 1, 0]
+    assert data[0]["rate"] == 100.0 and data[1]["rate"] == 50.0
+    # a 在跟进中停了 10 天，b 停了 10 天 → 平均 10.0
+    assert data[0]["avg_days"] == 10.0
