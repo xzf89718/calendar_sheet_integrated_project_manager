@@ -7,6 +7,7 @@
 mail init                  # 生成 mail.json 模板
 mail config --protocol imap --host imap.qq.com \
      --user me@qq.com --password "第三方授权码" --to me@qq.com
+mail check [--connect]     # 体检配置；--connect 顺带试连一次（不发信）
 mail test                  # 先发一封测试邮件，确认配置与网络通
 mail dry-run               # 只打印要发的正文
 mail send                  # 发一次

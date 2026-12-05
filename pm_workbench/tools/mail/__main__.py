@@ -71,9 +71,19 @@ def _send_once(dry_run: bool = False) -> int:
     return 0
 
 
+def _parse_at(at: str) -> tuple:
+    hour, _, minute = str(at).partition(":")
+    try:
+        h, m = int(hour), int(minute or 0)
+    except ValueError:
+        raise SystemExit(f"--at 要写成 HH:MM：{at}") from None
+    if not (0 <= h < 24 and 0 <= m < 60):
+        raise SystemExit(f"--at 超出范围：{at}")
+    return h, m
+
+
 def _serve(at: str) -> int:
-    hour, _, minute = at.partition(":")
-    target = (int(hour), int(minute or 0))
+    target = _parse_at(at)
     print(f"常驻中：每天 {target[0]:02d}:{target[1]:02d} 发一次，Ctrl+C 退出")
     runlog.log("邮件服务启动", at=at)
     while True:
@@ -98,6 +108,9 @@ def main(argv: "list | None" = None) -> int:
 
     sub.add_parser("init", help="生成 mail.json 模板（不覆盖已有）")
     sub.add_parser("dry-run", help="只打印要发的正文，不连服务器")
+    ck = sub.add_parser("check", help="体检 mail.json（--connect 连一次不发信）")
+    ck.add_argument("--connect", action="store_true",
+                    help="真连 SMTP 并登录（不发信），验证端口/tls/授权码")
     sub.add_parser("send", help="发一次")
     ts = sub.add_parser("test", help="发一封测试邮件，确认配置与网络通")
     ts.add_argument("--to", default=None, help="只发到这个地址（缺省=配置里的收件人）")
@@ -151,6 +164,16 @@ def main(argv: "list | None" = None) -> int:
         runlog.log("发测试邮件", result=info)
         print(f"测试邮件已发出：{subject}（{info}）")
         print("没收到就看：垃圾箱 / 授权码是否过期 / 端口与 tls 是否匹配")
+        return 0
+    if cmd == "check":
+        conf = core.load_config()
+        print("配置没问题：" + f"{conf['protocol']} / "
+              f"{conf['smtp_host']}:{conf['smtp_port']} / "
+              f"收件人 {len(conf['to'])} 个")
+        if a.connect:
+            print(core.check_connection(conf))
+        else:
+            print("（加 --connect 可以顺便试连一次，不发信）")
         return 0
     if cmd == "dry-run":
         return _send_once(dry_run=True)

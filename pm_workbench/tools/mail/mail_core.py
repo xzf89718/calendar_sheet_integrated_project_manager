@@ -61,6 +61,66 @@ def preset(protocol: str) -> dict:
 
 
 # 读配置并校验。missing 里点名的键缺了就报"怎么补"
+# 一口气把所有配置问题都查出来（不是遇到第一个就抛）——用户改一轮就够
+def validate(data: dict) -> list:
+    out: list = []
+    known = set(TEMPLATE) - {"_说明"}
+    unknown = [k for k in data if k not in known and not k.startswith("_")]
+    if unknown:
+        out.append(f"这几个键不认识（拼错了？）：{'、'.join(unknown)}"
+                   f"（认识的是：{'、'.join(sorted(known))}）")
+    protocol = str(data.get("protocol") or "imap").lower()
+    if protocol not in PRESETS:
+        out.append(f"protocol 只能是 {'/'.join(PRESETS)}，现在是 {protocol!r}")
+    tls = str(data.get("tls") or preset(protocol)["tls"]).lower()
+    if tls not in ("ssl", "starttls", "none"):
+        out.append(f"tls 只能是 ssl / starttls / none，现在是 {tls!r}")
+    for key, default in (("port", preset(protocol)["port"]),
+                         ("smtp_port", preset(protocol)["smtp_port"])):
+        raw = data.get(key)
+        if raw in (None, ""):
+            continue
+        try:
+            num = int(raw)
+        except (TypeError, ValueError):
+            out.append(f"{key} 要写数字，现在是 {raw!r}")
+            continue
+        if not 1 <= num <= 65535:
+            out.append(f"{key} 超出 1~65535，现在是 {num}")
+        elif key == "smtp_port" and num == 587 and tls == "ssl":
+            out.append("smtp_port 587 一般配 tls=starttls（现在是 ssl），"
+                       "465 才配 ssl")
+        elif key == "smtp_port" and num == 465 and tls == "starttls":
+            out.append("smtp_port 465 一般配 tls=ssl（现在是 starttls）")
+    host = str(data.get("host") or "").strip()
+    if host:
+        if "://" in host or " " in host or "@" in host:
+            out.append(f"host 只写域名，别带协议/空格/@：现在是 {host!r}")
+        if host.lower().startswith("smtp.") and protocol != "smtp":
+            out.append(f"protocol={protocol} 却给了收信 host={host}；"
+                       "收信一般是 imap./pop.，发信才用 smtp.（发信写 smtp_host）")
+    user = str(data.get("user") or "").strip()
+    if user and "@" not in user:
+        out.append(f"user 应该是完整邮箱地址，现在是 {user!r}")
+    to = data.get("to")
+    items = [to] if isinstance(to, str) else list(to or [])
+    if isinstance(to, str):
+        items = [x.strip() for x in to.replace(";", ",").split(",") if x.strip()]
+    if not items:
+        out.append("to 至少要有一个收件人")
+    for addr in items:
+        text = str(addr).strip()
+        if "@" not in text or " " in text:
+            out.append(f"收件人不像邮箱：{text!r}")
+    sender = str(data.get("from") or "").strip()
+    if sender and "@" not in sender:
+        out.append(f"from 应该是邮箱地址，现在是 {sender!r}")
+    if data.get("password") == "":
+        out.append("password 是空的——填邮箱的第三方授权码（不是登录密码）")
+    return out
+
+
+# 读配置并校验：一次报全所有问题；没问题再规范化成内部字典
 def load_config(path: "str | None" = None) -> dict:
     import json
     import os
@@ -83,36 +143,61 @@ def load_config(path: "str | None" = None) -> dict:
     if not isinstance(data, dict):
         raise UserError("邮件配置的顶层必须是对象",
                         "照 mail init 生成的模板重写")
+    problems = validate(data)
+    if problems:
+        raise UserError(
+            f"邮件配置有 {len(problems)} 处要改",
+            "；".join(problems) + f"。改完用 mail check 复核（{CONFIG_NAME}）")
     protocol = str(data.get("protocol") or "imap").lower()
     ps = preset(protocol)
-    missing = [k for k in ("host", "user", "password", "to")
-               if not data.get(k)]
-    if missing:
-        raise UserError(
-            f"邮件配置里这几项是空的：{'、'.join(missing)}",
-            f"编辑 {CONFIG_NAME} 补上；password 填第三方授权码，不是登录密码")
     to = data["to"]
     if isinstance(to, str):
         to = [x.strip() for x in to.replace(";", ",").split(",") if x.strip()]
-    if not to:
-        raise UserError("收件人为空", f"在 {CONFIG_NAME} 的 to 里写一个或多个邮箱")
     smtp_host = str(data.get("smtp_host") or "").strip()
     if not smtp_host:
-        host = str(data["host"])
-        smtp_host = re.sub(r"^(imap|pop|pop3)\.", "smtp.", host, flags=re.I)
+        smtp_host = re.sub(r"^(imap|pop|pop3)\.",
+                           "smtp.", str(data["host"]), flags=re.I)
     return {
         "protocol": protocol,
-        "host": str(data["host"]),
+        "host": str(data["host"]).strip(),
         "port": int(data.get("port") or ps["port"]),
-        "user": str(data["user"]),
+        "user": str(data["user"]).strip(),
         "password": str(data["password"]),
         "smtp_host": smtp_host,
         "smtp_port": int(data.get("smtp_port") or ps["smtp_port"]),
         "tls": str(data.get("tls") or ps["tls"]).lower(),
-        "to": list(to),
-        "sender": str(data.get("from") or data["user"]),
+        "to": [str(x).strip() for x in to],
+        "sender": str(data.get("from") or data["user"]).strip(),
         "prefix": str(data.get("subject_prefix") or "[项目跟进]"),
     }
+
+
+# 只连不发：验证网络、TLS 与授权码，用来在装计划任务前排障
+def check_connection(conf: "dict | None" = None) -> str:
+    import smtplib
+    import ssl
+
+    c = conf or load_config()
+    try:
+        if c["tls"] == "ssl":
+            server: Any = smtplib.SMTP_SSL(c["smtp_host"], c["smtp_port"],
+                                           context=ssl.create_default_context(),
+                                           timeout=15)
+        else:
+            server = smtplib.SMTP(c["smtp_host"], c["smtp_port"], timeout=15)
+        with server:
+            if c["tls"] == "starttls":
+                server.starttls(context=ssl.create_default_context())
+            server.login(c["user"], c["password"])
+    except smtplib.SMTPAuthenticationError as e:
+        raise UserError("授权码不对（连接通了，登录被拒）",
+                        "QQ/163 要在网页端重新生成授权码，再 mail config "
+                        "--password 更新", detail=str(e)) from e
+    except (smtplib.SMTPException, OSError) as e:
+        raise UserError(f"连不上 {c['smtp_host']}:{c['smtp_port']}",
+                        "检查端口与 tls 是否匹配（465=ssl / 587=starttls）、"
+                        "公司网络是否拦了 SMTP", detail=str(e)) from e
+    return f"{c['smtp_host']}:{c['smtp_port']} 连接与登录都正常"
 
 
 # 写/改配置文件：init 用模板，config 用给定键覆盖已有内容
