@@ -217,3 +217,13 @@ def test_mailer_digest_without_db():
 
     subject, body = mailer.build_digest(None)
     assert "没有打开数据库" in subject and body
+
+
+def test_mail_test_message_hides_password():
+    """测试邮件只报配置摘要，密码一个字节都不许出现在正文里。"""
+    from pm_workbench.tools.mail import mail_core as mailer
+
+    subject, body = mailer.build_test_message(_conf(password="超级机密"))
+    assert "测试邮件" in subject
+    assert "smtp.test:465" in body and "me@test" in body
+    assert "超级机密" not in body and "password" not in body.lower()

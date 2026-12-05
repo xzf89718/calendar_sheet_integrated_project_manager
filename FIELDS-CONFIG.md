@@ -389,13 +389,13 @@ fields.json 和需求发给 AI（如"加一列'竞争对手'，字符串，放�
 生成模板（不会覆盖已有配置）：
 
 ```bash
-workbench_ui mail init
+mail init
 ```
 
 直接写进去（也可以先 init 再手改）：
 
 ```bash
-workbench_ui mail config --protocol imap --user me@qq.com     --password "第三方授权码" --to me@qq.com
+mail config --protocol imap --user me@qq.com     --password "第三方授权码" --to me@qq.com
 ```
 
 `mail.json` 长这样：
@@ -430,8 +430,8 @@ workbench_ui mail config --protocol imap --user me@qq.com     --password "第三
 发什么：
 
 ```bash
-workbench_ui mail --dry-run   # 只打印要发的正文，不连服务器
-workbench_ui mail             # 真发
+mail dry-run   # 只打印要发的正文，不连服务器
+mail             # 真发
 ```
 
 正文是**待跟进三档**（逾期 / 今天 / 本周）摘要，与 `workbench_ui due` 同源。

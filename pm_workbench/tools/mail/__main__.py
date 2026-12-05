@@ -99,6 +99,8 @@ def main(argv: "list | None" = None) -> int:
     sub.add_parser("init", help="生成 mail.json 模板（不覆盖已有）")
     sub.add_parser("dry-run", help="只打印要发的正文，不连服务器")
     sub.add_parser("send", help="发一次")
+    ts = sub.add_parser("test", help="发一封测试邮件，确认配置与网络通")
+    ts.add_argument("--to", default=None, help="只发到这个地址（缺省=配置里的收件人）")
     sv = sub.add_parser("serve", help="常驻：每天固定时间发一次")
     sv.add_argument("--at", default="09:00", help="发送时间 HH:MM（默认 09:00）")
 
@@ -130,6 +132,16 @@ def main(argv: "list | None" = None) -> int:
         path = core.write_config(_updates(a), force=a.force)
         print(f"已写入邮件配置：{path}")
         print("这个文件含凭据，已 gitignore；别提交")
+        return 0
+    if cmd == "test":
+        conf = core.load_config()
+        if a.to:
+            conf["to"] = [x.strip() for x in a.to.split(",") if x.strip()]
+        subject, body = core.build_test_message(conf)
+        info = core.send(subject, body, conf)
+        runlog.log("发测试邮件", result=info)
+        print(f"测试邮件已发出：{subject}（{info}）")
+        print("没收到就看：垃圾箱 / 授权码是否过期 / 端口与 tls 是否匹配")
         return 0
     if cmd == "dry-run":
         return _send_once(dry_run=True)

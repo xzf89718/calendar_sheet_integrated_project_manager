@@ -71,18 +71,18 @@ def load_config(path: "str | None" = None) -> dict:
     if not os.path.exists(target):
         raise UserError(
             "还没有邮件配置文件",
-            f"先跑 workbench_ui mail init 生成 {CONFIG_NAME} 模板并填好凭据"
-            "（或直接 workbench_ui mail config --user ... --password ... --to ...）")
+            f"先跑 mail init 生成 {CONFIG_NAME} 模板并填好凭据"
+            "（或直接 mail config --user ... --password ... --to ...）")
     try:
         with open(target, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
         raise UserError(f"邮件配置读不了：{e}",
                         f"打开 {os.path.basename(target)} 改回合法 JSON，"
-                        "或删掉重跑 workbench_ui mail init") from e
+                        "或删掉重跑 mail init") from e
     if not isinstance(data, dict):
         raise UserError("邮件配置的顶层必须是对象",
-                        "照 workbench_ui mail init 生成的模板重写")
+                        "照 mail init 生成的模板重写")
     protocol = str(data.get("protocol") or "imap").lower()
     ps = preset(protocol)
     missing = [k for k in ("host", "user", "password", "to")
@@ -129,7 +129,7 @@ def write_config(updates: "dict | None" = None, path: "str | None" = None,
         if not force and not updates:
             raise UserError(
                 f"{os.path.basename(target)} 已经存在",
-                "要改就用 workbench_ui mail config --键 值，"
+                "要改就用 mail config --键 值，"
                 "要重建加 --force（会覆盖凭据）")
         try:
             with open(target, encoding="utf-8") as f:
@@ -170,6 +170,25 @@ def build_digest(db: Any) -> tuple:
         body.append(f"  今天：{item['title']}")
     body += ["", "—— 由 pm_workbench 自动发送，回复不进系统。"]
     return (f"{title}", "\n".join(body))
+
+
+# 测试邮件正文：只报配置摘要（**不含密码**），用来确认 SMTP 通不通
+def build_test_message(conf: "dict | None" = None) -> tuple:
+    c = conf or load_config()
+    subject = "测试邮件（配置核对）"
+    lines = [
+        "这是一封测试邮件：能收到就说明 workbench_ui 之外的 mail 模块配置可用。",
+        "",
+        f"协议：{c['protocol']}（收信 {c['host']}:{c['port']}，tls={c['tls']}）",
+        f"发信：{c['smtp_host']}:{c['smtp_port']}",
+        f"账号：{c['user']}",
+        f"收件人：{', '.join(c['to'])}",
+        f"标题前缀：{c['prefix']}",
+        "",
+        "密码不在正文里，也不在任何日志里。",
+        "正式内容是待跟进摘要：mail dry-run 可以先看，mail send 真发。",
+    ]
+    return subject, chr(10).join(lines)
 
 
 # 真正发信：SMTP + TLS；失败一律翻成 UserError（附怎么排查）
