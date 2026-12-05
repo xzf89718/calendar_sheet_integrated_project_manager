@@ -41,6 +41,8 @@ def _resolve_view(cli_view: Any) -> Any:
 
 
 def _print_cfg_summary(out: Any)-> None:
+    from pm_workbench.core import diag as _diag
+    from pm_workbench.core import diag as _diag
     print("生效配置摘要：", file=out)
     print(f"  产品名: {CFG.product_name}", file=out)
     print(f"  数据库: {CFG.db_name}（fields.json 同目录）", file=out)
@@ -52,6 +54,7 @@ def _print_cfg_summary(out: Any)-> None:
     print(f"  收藏夹: {'开' if CFG.favorites_enabled else '关'}；"
           f"回收站: {'开' if CFG.recycle_bin_enabled else '关'}", file=out)
     print(f"  缺省视图: {CFG.default_view}", file=out)
+    print(f"  全文索引: {_diag.fts_status()}", file=out)
 
 
 def _run_check_config(path: Any = None, out: Any = None) -> Any:
