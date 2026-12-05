@@ -120,7 +120,9 @@
       "status",
       "followup_note",
       "fail_reason"
-    ]
+    ],
+    "fts": true,
+    "_fts说明": "是否建全文索引（trigram）。关掉=不建索引、搜索走 LIKE（库不增大，搜索慢）。改完要重跑 db_migrate upgrade 才建/停建索引。"
   },
   "import_default_status": "跟进中",
   "_import_default_status说明": "导入时如果状态为空，一律填这个值。",

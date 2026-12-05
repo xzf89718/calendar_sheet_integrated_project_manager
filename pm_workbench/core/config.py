@@ -251,6 +251,8 @@ class Config:
             "name_fields", ["manufacturer", "customer", "product"])
             if n in self.names]
         # 搜索框匹配的字段范围（默认全字段）
+        # 全文索引开关（v6.14.0）：search.fts，缺省开；关掉就不建索引、搜索走 LIKE
+        self.fts_enabled = bool(data.get("search", {}).get("fts", True))
         self.search_fields = data.get("search", {}).get(
             "fields", self.names)
         # timeline 分析模块配置（v3.8.4）：基准日期列 + 派生「最近跟进」

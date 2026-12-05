@@ -460,6 +460,29 @@ mail             # 真发
 段缺失或写坏就整段回落代码默认值——分析工具不该因为配置笔误罢工。
 命令行 `--stale-days` / `--top` 仍可临时覆盖。
 
+
+## 10.13 search.fts —— 要不要建全文索引（v6.14.0，可缺省）
+
+```json
+"search": { "fields": ["customer", "city"], "fts": true }
+```
+
+| 值 | 行为 |
+|---|---|
+| `true`（默认） | `db_migrate upgrade` 建 `snapshots_fts`（trigram），`list --deep` 能搜历史跟进；库体积约 **+32%**（30 万条实测 225→298 MB） |
+| `false` | **不建索引**，`--deep` 退回逐行 `LIKE`（结果一样，慢；库不增大） |
+
+改完要**重跑一次 `db_migrate upgrade`**：从 `false` 改 `true` 才建索引并回填；
+从 `true` 改 `false` 只是不再用它（已建的索引表还在，想彻底瘦身得重建库）。
+`quick_config gui` 的「字段」页里也有这个开关。
+
+**索引哪两列，为什么**：只索引 `followup_note`（跟进记录）与 `brief`（简述）——
+它们是自由文本、语义密度最高。`customer` / `city` / `product` / `status` **不进索引**：
+短名且取值高度重复，trigram 的体积换不来收益，这类查询走现有列筛选或 `LIKE` 更快。
+
+**trigram 的硬限制**：查询词**至少 3 个字符**才走 FTS；1~2 个汉字（"报价"、"甲方"）
+`MATCH` 返回 0 行，`--deep` 会自动退回逐行 `LIKE`（结果一样，几百毫秒）。
+
 ## 附录：SQL 速查（贴合本框架）
 
 数据模型：`projects` + `snapshots`（一条跟进一行），平铺、ISO 日期。
