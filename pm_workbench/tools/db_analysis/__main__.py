@@ -59,6 +59,7 @@ ALGOS = {
              "（HTML 整页；v3.17.0）"),
     "health": (None, "跟进健康度：距上次跟进天数分布 + 停滞 TOP N（v6.11.0）"),
     "stats": (None, "周期统计：本周 vs 上周 + 客户 TOP + 月度趋势（v6.12.0）"),
+    "funnel": (None, "阶段漏斗：各阶段项目数 / 转化率 / 平均停留（v6.13.0）"),
 }
 
 _LASTS = {"1m": 30, "6m": 183, "1y": 365}
@@ -282,11 +283,13 @@ def main(argv: list[str] | None = None) -> int:
     a = _build_parser().parse_args(argv)
     from pm_workbench.ui.show_icon import tty_if_wanted
     tty_if_wanted(a.show_icon, a.no_show_icon)
-    if a.algo in ("health", "stats"):
-        from pm_workbench.tools.db_analysis import algo_health, algo_stats
+    if a.algo in ("health", "stats", "funnel"):
+        from pm_workbench.tools.db_analysis import (algo_health, algo_stats,
+                                                    algo_funnel)
         hdb = Database(os.path.join(BASE_DIR, CFG.db_name))
         try:
-            mod = algo_health if a.algo == "health" else algo_stats
+            mod = {"health": algo_health, "stats": algo_stats,
+                   "funnel": algo_funnel}[a.algo]
             return mod.run(hdb, a)
         finally:
             hdb.close()
