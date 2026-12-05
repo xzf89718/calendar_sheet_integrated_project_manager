@@ -18,3 +18,6 @@ dist/
 fields.json.bak_*
 # 运行期错误日志（客户报障时发这个文件）
 logs/
+
+# 手册 PDF 是生成物（scripts/build_manual_pdf.py 的产物，体积 1MB+）
+docs/manual.pdf

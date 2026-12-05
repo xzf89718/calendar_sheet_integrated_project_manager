@@ -1,0 +1,33 @@
+{
+  "_说明": "手册 PDF 的装配清单：documents 按顺序拼成一本书，每项一个章。路径相对仓库根；'title' 省略时用该文件的一级标题。改完直接跑 `uv run python scripts/build_manual_pdf.py`。",
+  "title": "日历表格聚合项目跟进工作台",
+  "subtitle": "使用手册（由仓库内 Markdown 自动汇编）",
+  "output": "docs/manual.pdf",
+  "page": "A4",
+  "margins_mm": { "top": 18, "bottom": 18, "left": 20, "right": 18 },
+  "body_font_pt": 10.5,
+  "cover": true,
+  "toc": true,
+  "toc_depth": 2,
+  "page_numbers": true,
+  "include_images": true,
+  "documents": [
+    { "path": "README.md", "title": "总览" },
+    { "path": "docs/commands.md", "title": "命令速查：装一次 setup，之后打一个字就能用" },
+    { "path": "docs/user-guide.md", "title": "用户手册：安装、备份、升级、排障" },
+    { "path": "docs/features.md", "title": "功能总览" },
+    { "path": "FIELDS-CONFIG.md", "title": "fields.json 配置详解" },
+    { "path": "example/README.md", "title": "三个产品形态" },
+    { "path": "pm_workbench/ui/README.md", "title": "界面与命令行" },
+    { "path": "pm_workbench/cli/quick_config/README.md", "title": "表单配置工具 quick_config" },
+    { "path": "pm_workbench/tools/db_copy/README.md", "title": "工具：复制库 db_copy" },
+    { "path": "pm_workbench/tools/db_append/README.md", "title": "工具：追加记录 db_append" },
+    { "path": "pm_workbench/tools/db_split/README.md", "title": "工具：分拆库 db_split" },
+    { "path": "pm_workbench/tools/db_assign/README.md", "title": "工具：批量赋值 db_assign" },
+    { "path": "pm_workbench/tools/db_merge/README.md", "title": "工具：跨库合并 db_merge" },
+    { "path": "pm_workbench/tools/weekreport_clean/README.md", "title": "工具：周报清洗 weekreport_clean" },
+    { "path": "pm_workbench/tools/db_analysis/README.md", "title": "工具：分析 db_analysis" },
+    { "path": "pm_workbench/tools/db_recycled/README.md", "title": "工具：回收站 db_recycled" },
+    { "path": "scripts/README.md", "title": "附录：setup 装了什么" }
+  ]
+}

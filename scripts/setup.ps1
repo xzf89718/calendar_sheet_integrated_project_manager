@@ -5,6 +5,7 @@
 #   db_copy / db_append / db_assign / db_recycled / db_analysis / db_merge /
 #   weekreport_clean / quick_config / db_migrate / workbench_ui work the same.
 #   runmyanalysis       (instead of: uv run python scripts/runmyanalysis.py)
+#   build_manual        (instead of: uv run python scripts/build_manual_pdf.py)
 #   build_exe           (instead of: pwsh ./scripts/build_exe.ps1)
 #
 # What it does:
@@ -104,6 +105,7 @@ foreach ($m in $Modules.Keys) {
 # command name -> script (relative to repo root); run with `python <script>`
 $Scripts = [ordered]@{
     "runmyanalysis" = "scripts\runmyanalysis.py"
+    "build_manual"  = "scripts\build_manual_pdf.py"
 }
 
 foreach ($s in $Scripts.Keys) {
@@ -160,4 +162,5 @@ foreach ($m in $Modules.Keys) {
     Write-Host ("    " + $m + " --help")
 }
 Write-Host ("    runmyanalysis    (edits scripts\runmyanalysis.py to configure)")
+Write-Host ("    build_manual     (compile README/manuals into docs/manual.pdf)")
 Write-Host ("    build_exe        (needs: uv sync --group exe)")

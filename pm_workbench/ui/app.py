@@ -62,6 +62,8 @@ class WorkbenchWindow(tk.Tk):
             from pm_workbench.core.config import BASE_DIR
             db_path = os.path.join(BASE_DIR, CFG.db_name)
         self.db_path = db_path
+        # 定时器登记表（v6.6.1）：销毁窗口时逐个 cancel，见 destroy()
+        self._after_ids: dict[str, str] = {}
         # 已有 db 文件：必须能用，不能用就报错退出
         if os.path.exists(self.db_path):
             try:
@@ -143,7 +145,27 @@ class WorkbenchWindow(tk.Tk):
         else:
             # 仅日历模式：无表格无按钮行，只需日期哨兵（日历开着过夜自动翻新）
             self._last_seen_date: "date | None" = None
-            self.after(60 * 1000, self._date_watch_loop)
+            self._after_keep("date_watch", 60 * 1000, self._date_watch_loop)
+
+    # ---------- 定时器（v6.6.1） ----------
+    # 每分钟/每半小时的 after 原来没人 cancel，窗口销毁后照样触发，Tk 只好
+    # 往 stderr 打 "invalid command name ..._notify_today"。统一登记 + 销毁时
+    # 撤销，正常退出与反复开关窗口都不再漏。
+    def _after_keep(self, key: str, ms: int, fn: Any) -> None:
+        self._after_ids[key] = self.after(ms, fn)
+
+    def _after_drop(self, key: str) -> None:
+        aid = self._after_ids.pop(key, None)
+        if aid is not None:
+            try:
+                self.after_cancel(aid)
+            except tk.TclError:      # 窗口已进销毁流程
+                pass
+
+    def destroy(self) -> None:
+        for key in list(getattr(self, "_after_ids", {})):
+            self._after_drop(key)
+        super().destroy()
 
     # Tk 默认把回调异常打到 stderr——GUI 双击启动时那里没人看得见。
     # 覆盖它：写 logs/error-*.log，再弹一句"日志在哪"（客户报障只发文件）
@@ -211,7 +233,6 @@ class WorkbenchWindow(tk.Tk):
         self.search_var = tk.StringVar()
         # 防抖：停手 300ms 后才过滤。输入法合成期间界面不动，
         # 避免 Tk+中文IME 的合成串被重绘打断（按"-"吐出旧文字的病根）
-        self._search_after: str | None = None
         self._search_popup: "SearchPopup | None" = None
         self.search_var.trace_add("write", self._search_changed)
         # 提示单独一行，放在按钮行下方（保留引用：收藏夹横幅要插在
@@ -224,12 +245,11 @@ class WorkbenchWindow(tk.Tk):
 
 
     def _search_changed(self, *_a: object)-> None:
-        if self._search_after is not None:
-            self.after_cancel(self._search_after)
-        self._search_after = self.after(300, self._do_search)
+        self._after_drop("search")
+        self._after_keep("search", 300, self._do_search)
 
     def _do_search(self)-> None:
-        self._search_after = None
+        self._after_ids.pop("search", None)
         self.reload()
         self._update_search_btn()
 
@@ -328,9 +348,9 @@ class WorkbenchWindow(tk.Tk):
         # 日期哨兵（主程序自带，独立于通知）：每分钟检查今天是否变化，
         # 变了就翻新日历——开着过夜也能自动翻到新日期
         self._last_seen_date = None
-        self.after(60 * 1000, self._date_watch_loop)
-        self.after(1500, self._notify_today)
-        self.after(30 * 60 * 1000, self._notify_loop)
+        self._after_keep("date_watch", 60 * 1000, self._date_watch_loop)
+        self._after_keep("notify_once", 1500, self._notify_today)
+        self._after_keep("notify_loop", 30 * 60 * 1000, self._notify_loop)
         self._bind_hotkeys()
 
     # ---------- 主窗口快捷键（v6.5.2） ----------
@@ -420,6 +440,7 @@ class WorkbenchWindow(tk.Tk):
         return notifier.notify(title, lines)
 
     def _notify_today(self)-> None:
+        self._after_ids.pop("notify_once", None)   # 一次性，已触发
         self._push()
         from datetime import date
         self._last_notify_date = date.today()
@@ -428,7 +449,7 @@ class WorkbenchWindow(tk.Tk):
         from datetime import date
         if date.today() != self._last_notify_date:
             self._notify_today()
-        self.after(30 * 60 * 1000, self._notify_loop)
+        self._after_keep("notify_loop", 30 * 60 * 1000, self._notify_loop)
 
     def _date_watch_loop(self)-> None:
         from datetime import date
@@ -440,7 +461,7 @@ class WorkbenchWindow(tk.Tk):
                 if (cal.year, cal.month) != (today.year, today.month):
                     cal.year, cal.month = today.year, today.month
                 cal.refresh()
-        self.after(60 * 1000, self._date_watch_loop)
+        self._after_keep("date_watch", 60 * 1000, self._date_watch_loop)
 
     def _notify_now(self)-> None:
         if not self._push():

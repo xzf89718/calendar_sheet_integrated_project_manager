@@ -4,6 +4,9 @@
 直接敲 `workbench_ui ...`）。库路径锚定 fields.json 同目录，与 GUI
 完全一致，**没有也不接受 `--db` 参数**。
 
+> 13 个一字命令（含本包、各工具、`runmyanalysis`、`build_manual`）的用途与
+> 使用优先级见仓库的 `docs/commands.md`；先跑过一次 `scripts/setup.*` 才有短命令。
+
 ```bash
 uv run python -m pm_workbench.ui list [--closed] [--search 词]... \
         [--where 字段=值]... [--sort 列] [--desc] [--format table|csv] \
