@@ -7,6 +7,9 @@
     `search.fts=false` 时置灰；`diag.fts_status()` 与 `--check-config` 报索引状态
   - **趋势分析 `db_analysis trend [--months 6] [--csv]`**：近 N 个月的新增 / 跟进 / 关闭，
     带环比（`+3 +50%` / `持平`）
+  - **打包与分发**：新增 `scripts/version_file.py`（从 pyproject 读版本生成 PyInstaller
+    版本资源，exe 右键属性可见）；`build_exe.ps1` 打完自动跑 `sales_pm.exe --selfcheck`
+    并把结果写进 `dist/README.txt`，同时压出 `pm_workbench-v<版本>.zip`
   - **索引优化不做**（实测两版均负收益，见 perf §7 与本版说明）；迁移保持 v6
 
 - **v6.14.0**（2026-12-05，H 批：FTS5 全文检索 + 迁移 v6）

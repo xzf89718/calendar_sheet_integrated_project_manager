@@ -23,6 +23,8 @@ function Build-One($name, $entry) {
     # Absolute path: PyInstaller resolves --icon relative to the .spec
     # directory (build\$name), not the script directory.
     $iconArgs = @()
+    $verPath = Join-Path $PWD 'buildersion_info.txt'
+    if (Test-Path $verPath) { $iconArgs += @('--version-file', $verPath) }
     $iconPath = Join-Path $Root 'icon\pm_workbench_icon.ico'
     if (Test-Path $iconPath) {
         $iconArgs = @('--icon', $iconPath)
@@ -53,7 +55,7 @@ try {
 
     Write-Host "`n=== Done ===" -ForegroundColor Green
     Get-ChildItem dist -File | ForEach-Object { Write-Host ("  " + $_.Name) }
-    Write-Host "`nCopy the whole dist folder anywhere. Eight exes + fields.json in one dir."
+    Write-Host "`nCopy the whole dist folder anywhere (or hand over the zip). Eight exes + fields.json in one dir."
 }
 catch {
     Write-Host "`nBuild aborted: $_" -ForegroundColor Red

@@ -1148,3 +1148,19 @@ def test_trend_months_and_delta(seeded):
         csv = None
 
     assert t.run(seeded, Args()) == 0
+
+
+def test_version_file_renders(tmp_path):
+    """④打包：版本资源从 pyproject 读，四段式补齐。"""
+    import importlib.util
+    import pathlib
+
+    spec = importlib.util.spec_from_file_location(
+        "version_file", pathlib.Path(__file__).resolve().parent.parent
+        / "scripts" / "version_file.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    text = mod.render("6.15.0")
+    assert "filevers=(6, 15, 0)" in text
+    assert "StringStruct('FileVersion', '6.15.0')" in text
+    assert mod.render("7.0") .count("(7, 0, 0)") >= 1
