@@ -82,6 +82,36 @@ try {
     # Double-click launchers: one .cmd per tool (see scripts/make_launchers.py)
     uv run python scripts/make_launchers.py (Join-Path $Root 'dist')
 
+    # .cmd files always show the generic console icon, so also drop .lnk shortcuts
+    # that carry the product icon (that is what users actually see in a folder).
+    $exePath = Join-Path $Root 'dist/pm_workbench.exe'
+    $icoPath = Join-Path $Root 'icon/pm_workbench_icon.ico'
+    if ((Test-Path $exePath) -and (Test-Path $icoPath)) {
+        $targets = [ordered]@{
+            '0-Workbench'   = 'gui'
+            '1-CopyDB'      = 'db_copy gui'
+            '2-AppendDB'    = 'db_append gui'
+            '3-SplitDB'     = 'db_split gui'
+            '4-AssignDB'    = 'db_assign gui'
+            '5-MergeDB'     = 'db_merge gui'
+            '6-Recycled'    = 'db_recycled gui'
+            '7-WeekReport'  = 'weekreport_clean gui'
+            '8-QuickConfig' = 'quick_config gui'
+        }
+        $shell = New-Object -ComObject WScript.Shell
+        foreach ($k in $targets.Keys) {
+            $lnk = Join-Path $Root ('dist/' + $k + '.lnk')
+            $sc = $shell.CreateShortcut($lnk)
+            $sc.TargetPath = $exePath
+            $sc.Arguments = $targets[$k]
+            $sc.WorkingDirectory = (Join-Path $Root 'dist')
+            $sc.IconLocation = ($icoPath + ',0')
+            $sc.Description = 'pm_workbench ' + $targets[$k]
+            $sc.Save()
+        }
+        Write-Host ("created " + $targets.Count + " .lnk shortcuts with the product icon")
+    }
+
     $zip = Join-Path $Root "dist/pm_workbench-v$ver.zip"
     if (Test-Path $zip) { Remove-Item $zip -Force }
     # Only ship what a fresh machine needs: the exe, fields.json and the note.
@@ -91,6 +121,7 @@ try {
         (Join-Path $Root 'dist/fields.json'),
         (Join-Path $Root 'dist/README.txt'),
         (Join-Path $Root 'dist/*.cmd'),
+        (Join-Path $Root 'dist/*.lnk'),
         (Join-Path $Root ('dist/' + [char]0x542F + [char]0x52A8 + [char]0x8BF4 + [char]0x660E + '.txt'))
     ) | Where-Object { Test-Path $_ }
     Compress-Archive -Path $ship -DestinationPath $zip -Force
