@@ -1,6 +1,6 @@
 # 任务：发版本与打包
 
-> 最后核对：2026-12-03（v4.0.0）
+> 最后核对：2026-12-05（v6.3.3）
 > 验证方式：人工核对两处版本号 + `uv run python -m pytest tests/ -q` 基线
 > 用途：发版、写 CHANGELOG、打包 exe 前必读。
 > 写注释 / 改版本号时去 [task_docs.md](task_docs.md)。
@@ -14,7 +14,7 @@
 ## 变量
 
 - 〔X.Y.Z〕：新版本号。
-- 〔测试结果〕：形如 `297 passed / 2 skipped / 5 failed`。
+- 〔测试结果〕：形如 `546 passed / 2 skipped`（以实际全量为准，差异要在 PR 里解释）。
 
 ## 步骤
 
@@ -47,13 +47,13 @@ uv run python -m pytest tests/ -q
 uv run python main.py --check-config
 ```
 
-> 期望：pytest 末行 `302 passed / 2 skipped`；`--check-config` 退出码 `0`。
+> 期望：pytest 末行 `546 passed / 2 skipped`；`--check-config` 退出码 `0`。
 
 5. 打包（可选）：
 
 ```powershell
 uv sync --group exe
-pwsh ./build_exe.ps1
+pwsh ./scripts/build_exe.ps1
 ```
 
 > 期望：打印 `=== Done ===`，`dist/` 下有 `sales_pm.exe`、`db_copy.exe`、
@@ -72,5 +72,5 @@ pwsh ./build_exe.ps1
 ## 失败与例外
 
 - 打包报 `ModuleNotFoundError: windows_toasts`：`uv sync --group exe` 后再打包。
-- 打包报权限 / 被杀软拦截：把 `dist/` 加入白名单后重跑（`build_exe.ps1` 尾部有提示）。
+- 打包报权限 / 被杀软拦截：把 `dist/` 加入白名单后重跑（`scripts/build_exe.ps1` 尾部有提示）。
 - 版本只改了一处：README 头与 pyproject 两处必须同步（AGENTS.md ①-4）。

@@ -1,18 +1,18 @@
 # 任务：库结构迁移（版本账本）
 
-> 最后核对：2026-12-04（v5.20.0）
+> 最后核对：2026-12-05（v6.3.3）
 > 验证方式：`uv run python -m pytest tests/test_db_migrate.py -q`（期望全绿）+ 本文表格与
 >   `db_migrate.MIGRATIONS` 的守门测试
 > 用途：动数据库结构、加迁移步骤时必读。改字段配置（加字段）不用走这里，见
 >   [task_fields_config.md](task_fields_config.md)。
-> 相关红线：AGENTS.md ①-7（测试不碰真实库）、⑨ 危险动作
+> 相关红线：AGENTS.md ①-7 / ①-11（测试不碰真实库）、② 危险动作
 
 ## 谁能迁移（v5.20.0 起的铁律）
 
 - **主程序与所有子模块只检查、不迁移**：`Database(path)` 发现旧库就抛
-  `db_migrate.NeedMigration`，各入口打印 `db_migrate.hint(e)`（"还是旧结构
-  v3→v4、数据没有动、去跑迁移工具"）后退出码 1；GUI 弹同一个提示。
-  **库文件一个字节都不动**，也不留备份。
+  `db_migrate.NeedMigration`、发现缺字段列就抛 `db_migrate.NeedSetup`
+  （后者是前者的子类，入口不用改），各入口打印 `db_migrate.hint(e)` 后退出码 1；
+  GUI 弹同一个提示。**库文件一个字节都不动**，也不留备份（v6.2.0 起连补列都不做）。
 - **唯一的迁移入口**是工具：
 
 ```bash
@@ -23,7 +23,8 @@ python -m pm_workbench.core.db_migrate upgrade <库> [--yes] [--keep N]   # 真�
 
 > 期望：`status` / `--dry-run` 前后库文件 sha256 不变；`upgrade` 成功后在库旁边
 > 留一份 `<库>.backup_YYYYmmdd_HHMMSS.db`。
-> 打包版有 `db_migrate.exe`；`setup.sh` / `setup.ps1` 会装 `db_migrate` 单字命令。
+> 打包版有 `db_migrate.exe`；`scripts/setup.sh` / `scripts/setup.ps1` 会装
+> `db_migrate` 单字命令（装了包之后 `[project.scripts]` 里也有）。
 
 `Database(path, migrate=True)` 只给迁移工具与迁移专项测试用——业务代码里出现
 它就说明有人在偷偷升级别人的库。

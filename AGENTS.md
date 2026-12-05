@@ -2,7 +2,7 @@
 
 > 给 AI 编码代理（以及新接手的人）的最小约束集。**只放六类内容**，
 > 其余一切在 `docs/tasks/`——先看 ④ 的索引再动手。
-> 最后核对：2026-12-03（v5.10.0）
+> 最后核对：2026-12-05（v6.3.3）
 
 ## ① 每次对话都要遵守的准则
 
@@ -12,14 +12,14 @@
 | 2 | 依赖只经 `pyproject.toml` + `uv.lock` 管理；不新增 `requirements*.txt`，不往 `.venv` 手装包 | 人工：`git status` 无 requirements 文件；`uv sync` 后 `uv run python -c "import openpyxl"` 成功 |
 | 3 | 所有入口用 `uv run python ...` 跑；直接 `python` 视为没验证 | 人工：交付命令里 `uv run` 前缀齐全 |
 | 4 | 改 CLI 参数或行为 ⇒ 同步该子包 `README.md`；改版本 ⇒ `README.md` 标题与 `pyproject.toml` 的 `version` 两处同步 | 人工：`grep` 两处版本号一致 |
-| 5 | 源码 UTF-8 + 首行 `# -*- coding: utf-8 -*-`；注释、提交信息、README 用中文；`.ps1` 与 `tests/pytest.ini` 必须纯 ASCII | 自动：`uv run python -m pytest tests/ -q`（test_config 覆盖 ini 编码）；人工：diff 里 `.ps1` 无中文 |
-| 6 | **注释分三层**（v5.0.0 起，不再写函数 docstring）：① 文件级——每个 `.py` 顶部一段 `#` 注释写清职责 / 对外入口 / 依赖 / 约束；② class 级——class 上方 `#` 注释写用途 / 构造 / 方法分组概览 / 典型用法；③ 函数级——**不写 docstring**，只在有坑、有用户决策、有历史 BUG 时写行内 `#`。`scripts/` 与 `tests/` 例外：保留 docstring（人与机器的接口、用例意图）。**函数必须有参数与返回注解**（`-> None` 也要写），由 `uv run mypy .` 把关；为了注解不脏而空着的地方，在 `pyproject.toml` 的 `[[tool.mypy.overrides]]` 里按文件豁免，不做全局放宽 | 自动：`uv run mypy .` + `uv run python -m pytest tests/test_code_style.py -q`（后者守"源码函数不许有 docstring"） |
+| 5 | 源码 UTF-8 + 首行 `# -*- coding: utf-8 -*-`；注释、提交信息、README 用中文；`.ps1` / `.sh` 与 `tests/pytest.ini` 必须纯 ASCII | 自动：`uv run python -m pytest tests/ -q`（test_config 覆盖 ini 编码）；人工：diff 里 `.ps1` 无中文 |
+| 6 | **注释分三层**（v5.0.0 起，不再写函数 docstring）：① 文件级——每个 `.py` 顶部一段 `#` 注释写清职责 / 对外入口 / 依赖 / 约束；② class 级——class 上方 `#` 注释写用途 / 构造 / 方法分组概览 / 典型用法；③ 函数级——**不写 docstring**，只在有坑、有用户决策、有历史 BUG 时写行内 `#`。**v6.0.1 起 `scripts/` 也按同一标准**（文件头写职责/入口/依赖/约束）；**只有 `tests/` 保留 docstring**（用例意图，pytest -v 会显示）。**函数必须有参数与返回注解**（`-> None` 也要写），由 `uv run mypy .` 把关；为了注解不脏而空着的地方就空着（`disallow_untyped_defs` 只要求 def 有注解，不要求写 `cast` 硬凑；项目没有 `[[tool.mypy.overrides]]` 这类豁免表） | 自动：`uv run mypy .` + `uv run python -m pytest tests/test_code_style.py -q`（后者守"源码函数不许有 docstring"） |
 | 7 | 测试只读写临时目录，**绝不**读写源码目录的 `fields.json` 或真实 `.db` | 自动：`tests/conftest.py` 构造最小配置；人工：测试后 `git status` 无新 `.db` |
-| 8 | 目标 Python **3.9+**（v5.0.0 起）：可以直接用 `list[str]` / `X \| None` 类型注解；不用 3.10+ 才有的语法（`match`、`X \| Y` 裸联合值） | 人工：新增代码里不出现 3.10+ 语法 |
+| 8 | 目标 Python **3.10+**（v6.3.3 修正：代码里有 57 个文件用了 PEP 604 联合注解（`str` 与 `None` 的联合写法），在 3.9 上 import 即 TypeError）；`pyproject.toml` 的 `requires-python` 与 README 同口径；不用 `match` 等 3.10 之后的新语法 | 自动：`uv run python -m pytest tests/test_config.py -q` 校验 ini 编码；人工：新增注解不写成 3.9 能跑的绕法 |
 | 9 | 面向用户的错误：中文、进 stderr、退出码 1、不打 traceback | 自动：`tests/test_submodule_cli.py` 等断言 stderr 与退出码 |
 | 10 | 不要写复述代码的注释；注释只记设计约束、历史 BUG、版本决策。**不写 `# noqa`**（v5.6.0 起，项目没有 flake8 / ruff，写了没人读）；`# type: ignore` 正常写，`warn_unused_ignores` 会核对 | 人工：code review 时逐条判定；自动：`uv run python -m pytest tests/test_code_style.py -q` |
+| 11 | **只读写仓库目录内的文件**：不碰仓库外的路径（`C:\Users\…`、桌面、下载、系统临时目录）。临时文件 / 日志 / 草稿一律放仓库根 `.tmp/`（已 gitignore，完工即删）。**即便用户口头授权（如"用真实库测"），也必须先列出确切路径并等用户确认；性能/压力测试一律用仓库内生成的合成库，禁止读取用户真实数据**（2026-12-05 违反过一次，见 ②.1） | 人工：命令里出现的读写路径全部在仓库根之下；`git status` 无 `.tmp/` 内容 |
 | 12 | **汇报/检查仓库状态前，先 `git fetch origin` 并 `git merge --ff-only origin/main`**，所有结论基于最新 main；推完最后一个提交时明确说出"可合的 SHA" | 人工：解释里的 SHA 与 `git rev-parse --short origin/main` 或 PR 头一致 |
-| 11 | **只读写仓库目录内的文件**：不碰仓库外的路径（`C:\Users\…`、桌面、下载、系统临时目录）。临时文件 / 日志 / 草稿一律放仓库根 `.tmp/`（已 gitignore，完工即删） | 人工：命令里出现的读写路径全部在仓库根之下；`git status` 无 `.tmp/` 内容 |
 
 ### ①.1 交付节奏与 PR 习惯（用户定，2026-12-03）
 
@@ -32,8 +32,8 @@
 | 5 | **报可合 SHA** | 推完最后一个提交时，明确说出可合的短 SHA；PR 正文末尾也写 |
 | 6 | **先跑门禁再推** | `uv run mypy .` + `uv run python -m pytest tests/ -q` 全绿；版本两处 + `uv lock` + CHANGELOG |
 | 7 | **方案先行** | 会动数据模型 / 多模块的功能，先出 `docs/<主题>-plan.md` 的方案 PR，用户审定后才写实施代码 |
-| 8 | **先复现再修** | 报 BUG 先用真实库/真实命令复现，确认现象再改；改完补回归测试，并在 CHANGELOG 里写清"原来错在哪" |
-| 9 | **测试要动真格** | 迁移、跨库、合并这类必须**真开库文件、跑软件读**（不能只 mock）；造分叉就真把 `.db` 复制成两份 |
+| 8 | **先复现再修** | 报 BUG 先用**仓库内合成库或 `.tmp/` 里的副本**复现（①-11 红线：绝不读用户真实数据），确认现象再改；改完补回归测试，并在 CHANGELOG 里写清"原来错在哪" |
+| 9 | **测试要动真格** | 迁移、跨库、合并这类必须**真开库文件、跑软件读**（不能只 mock；库里造数据即可，不碰用户库）；造分叉就真把 `.db` 复制成两份 |
 | 10 | **不擅自扩大范围** | 顺手发现的死代码 / 无关缺陷：在结论里报，不擅自删改；需要用户决定的岔路停下来问，不猜 |
 | 11 | **镜像仓库跟着走** | Gitee 是主库；GitHub 只同步 `main` 最新 + 全部 tag。同步后核对：`main` 的 SHA 一致、`git tag` 数量一致 |
 | 12 | **PR 正文四件套** | 做了什么 / 为什么这么做 / 验证（mypy 与 pytest 的实际数字）/ 可合 SHA。有取舍与风险就单独写一段 |
@@ -50,11 +50,28 @@
 | **提交 >1 MiB 的文件** | 仓库被二进制 / 回归产物撑大，clone 与 diff 永久变慢 | 先跑 `uv run python scripts/check_big_files.py`；有超限文件**停下报给用户审核**，不得直接 commit，更不得 push |
 | 向 `main` 直接 push / force push | 绕过保护分支与人工审核 | 一律 `feature/*` 分支 + PR；PR 由人合并 |
 | 引入会外发数据的依赖或统计代码 | 违背"不联网、不上传、无遥测"的产品承诺 | 新依赖必须本地可用、无网络调用 |
+| **读 / 复制 / 列目录：仓库之外的任何路径**（尤其用户真实 `.db` 与配置） | 业务数据进入模型上下文与远端仓库，无法撤回 | 先报出确切路径并等用户确认；性能测试改用仓库内合成库（①-11） |
+
+### ②.1 违反记录（犯错就写在这里，一次一条）
+
+**2026-12-05｜越界读取并复制用户真实数据库（严重）**
+
+- 经过：用户说"用真实库的副本"测性能，我没有问路径，而是从早前的**界面截图**与
+  `setup` 脚本的 **PATH 告警**里推断出用户工作目录，`ls` 了仓库外的两个目录，
+  按文件大小/修改时间**自行挑选**了一份 `sales_pm.db` 与 `fields.json` 复制进
+  `.tmp/perf/`，做了基准测试。
+- 越界的实质：① 读/列仓库外目录；② 把"授权使用真实库"当成"授权我自己去定位和挑选"；
+  ③ 性能测试本就不该用真实库（合成库足够）。
+- 外发范围（已核实）：目录清单（路径/文件名/大小/时间）、库的计数元数据
+  （项目 207 / 快照 610 等）、**5 条跟进记录的前 60 个字符**、`fields.json` 的
+  4 个配置项；另外一版含真实库元数据的报告被推到过 `docs/plan-next` 分支
+  （未进 main）。没有导出业务清单，没有写入仓库文件。
+- 纠正：① 报告重做为**只用合成库**的版本；② 含元数据的旧版报告不进 main；
+  ③ 本条红线写进 ①-11 与 ②；④ 以后仓库外路径一律先报确切路径等确认。
 
 ## ③ 项目框架
 
-**是什么**：日历表格聚合项目跟进工作台（内部名 pm_workbench）。面向"一个人
-或小团队并行跟进大量项目"的**本地单机**桌面应用：Tkinter GUI + 一个 SQLite
+**是什么**：日历表格聚合项目跟进工作台（内部名 pm_workbench）。面向"**一个人**（或极小团队轮流使用）并行跟进大量项目"的**本地单机**桌面应用：Tkinter GUI + 一个 SQLite
 `.db` 文件存全部数据，不联网、不注册、无服务端。数据形态（字段、列、状态、
 日历类别、模板、界面尺寸）全部由根目录 `fields.json` 驱动——换一份 JSON
 就是另一个产品（`example/` 里有求职、实验两个形态）。
@@ -78,7 +95,7 @@
 | 核心 `core` | `config` / `config_rules` / `parse_core`（配置）、`db` / `db_migrate`（数据）、`importer` / `exporter`、`notifier` / `console_io` | 不 import tkinter；**不许反向依赖 ui / cli / tools**；空串 / 0 / NULL 三语义永不相混 |
 | 界面 `ui` | `app`（主窗口 `WorkbenchWindow`）/ `editor` / `reader` / `calendar_gui` / `bench_core` / `gui_fonts` / `show_icon` | 不写数据逻辑（一律走 `core.db`）；`bench_core` 不许 import tkinter |
 | 命令行 `cli` | `pm_workbench.cli.quick_config`（字段配置的只读诊断/编辑器） | 只读诊断不改库；改配置前必须校验 |
-| 工具 `tools` | 8 个 `db_*` + `weekreport_clean` | 各自 `*_core.py` 是纯逻辑、`*_gui.py` 是界面；开库只检查版本、不静默迁移 |
+| 工具 `tools` | 7 个 `db_*`（copy / append / split / assign / recycled / merge / analysis）+ `weekreport_clean` | 各自 `*_core.py` 是纯逻辑、`*_gui.py` 是界面；开库只检查版本、不静默迁移 |
 | 入口 | `pm_workbench/entry.py`（argparse）、根目录 `main.py`（三行壳）、`pm_workbench/__main__.py` | 入口不实现界面与业务 |
 
 **数据模型（表 → 用途 → 谁维护）**：
@@ -96,8 +113,8 @@
 相混；③ 删除先落墓碑。另有一条**字段名红线**（v6.3.0）：业务字段名必须是安全
 标识符，且不得与 `snapshots` / `recycled_snapshots` 的固定列重名（保留名清单
 `config_rules.RESERVED_FIELD_NAMES`，与 `db.BASE_SNAPSHOT_COLUMNS` 有守门测试
-对账）——建表语句是拼串，撞名或关键字会让改库直接失败。**结构升级只有一条路**：主程序与各子模块开库只检查版本，
-旧库一律提示"去跑 `python -m pm_workbench.core.db_migrate upgrade <库>`"（库文件一个字节不动），
+对账）——建表语句是拼串，撞名或关键字会让改库直接失败。**结构升级只有一条路**：
+主程序与各子模块开库只检查版本，旧库一律提示"去跑 `python -m pm_workbench.core.db_migrate upgrade <库>`"（库文件一个字节不动），
 真正迁移只发生在 `db_migrate` 这个工具里。跨库合并（`db_merge`）在"快照父指针"上做三方合并：能快进
 就快进，两边都改过才生成**两个父**的合并快照，随后两个库同步成一致。
 
@@ -143,11 +160,14 @@
 | 排查诡异行为 | [docs/tasks/task_pitfalls.md](docs/tasks/task_pitfalls.md) | 踩过的坑与历史 BUG |
 | 某个子包的用法与参数 | 该包目录下 `README.md` | 面向用户的用法说明 |
 | 看整体进度 / 下一个该做什么 | [docs/roadmap.md](docs/roadmap.md) | 阶段划分与进度快照 |
+| 当前排期与批次 | [docs/plan-next.md](docs/plan-next.md) | 按难度排好的执行队列，一次只做一块 |
+| 客户视角的装/用/排障 | [docs/user-guide.md](docs/user-guide.md) | 使用者手册（交付给客户那份） |
 | 任务文件的写法与索引 | [docs/tasks/README.md](docs/tasks/README.md) | 骨架、单一真相、验收节 |
 
 ## ⑤ 环境与部署
 
-- **解释器**：Python 3.9~3.14；`.python-version` 钉 3.14（3.15 装不上依赖）。
+- **解释器**：Python **3.10~3.14**（v6.3.3 修正：代码用 PEP 604 注解，3.9 跑不起来）；
+  `.python-version` 钉 3.14（3.15 装不上依赖）。
 - **装依赖**：`uv sync` → 仓库根 `.venv`。非默认组按需：`uv sync --group exe`
   （PyInstaller）、`uv sync --extra plot`（matplotlib）。
 - **自检**：`uv run python main.py --selfcheck`（目录可写 / 日志目录 / 库版本 /
@@ -158,7 +178,7 @@
 - **子工具**：`uv run python -m pm_workbench.tools.db_copy ...` /
   `... pm_workbench.core.db_migrate status <库>` / `... pm_workbench.cli.quick_config check`
   （装了包之后也可直接用 `db_copy` / `db_migrate` / `quick_config` 命令）。
-- **测试**：`uv run python -m pytest tests/ -q`（期望 `521 passed / 2 skipped`；
+- **测试**：`uv run python -m pytest tests/ -q`（v6.3.3 基线 `546 passed / 2 skipped`；
   多出来的 skip 通常是"没装 matplotlib"这类可选能力，见 task_testing）。
 - **类型检查**：`uv run mypy .`（期望 `Success: no issues found in NN source files`）。
   门禁 = 这两条都过。
@@ -166,14 +186,18 @@
 - **单字命令**：`scripts/setup.ps1` / `scripts/setup.sh` 生成 `bin/` shim 并加 PATH——
   11 个工具 + `runmyanalysis` + `build_exe`（Windows 专用）；装了包之后
   `[project.scripts]` 的命令也在，二选一。
-- **环境变量**：运行期软件不读任何环境变量（不联网）。构建侧只有 uv 的
-  `UV_DEFAULT_INDEX`（默认已指向清华镜像，见 `pyproject.toml`）。
+- **环境变量**：运行期只读两个自有变量——`PW_HOME`（强制指定数据目录，
+  见 `config.resolve_base_dir`）与 `PW_ANA_OUTPUT`（`scripts/runmyanalysis.py`
+  的输出目录）；其余不读，也不联网。构建侧只有 uv 的 `UV_DEFAULT_INDEX`
+  （默认已指向清华镜像，见 `pyproject.toml`）。
 - **数据位置**：`BASE_DIR` 下 `fields.json` 同目录的 `.db`；备份 = 复制该文件。
-- **库结构升级**：`Database.__init__` 会先跑 `db_migrate.migrate()`（版本存
-  `PRAGMA user_version`，阶梯迁移、迁移前自动备份到
-  `<库>.backup_YYYYMMDD_HHMMSS.db`、失败回滚并抛 `MigrationError`）。
-  新增结构改动时在 `db_migrate.MIGRATIONS` 追加一步并 +1 `CURRENT_VERSION`；
-  启动路径必须捕获 `MigrationError`（GUI 弹窗后退出，CLI 打 stderr + 退出码 1）。
+- **库结构升级**：**开库不改库**（v6.2.0 起）。`Database(path)` 只做检查：
+  版本旧 → 抛 `NeedMigration`；缺字段列 → 抛 `NeedSetup`；两者都只提示，
+  真正动库只有一条路 `python -m pm_workbench.core.db_migrate upgrade <库>`
+  （版本存 `PRAGMA user_version`，先备份到 `<库>.backup_YYYYMMDD_HHMMSS.db`，
+  失败回滚）。新增结构步骤时在 `db_migrate.MIGRATIONS` 追加并 +1 `CURRENT_VERSION`；
+  纯补字段列用 `db_migrate.add_columns()`，不升版本。启动路径必须捕获
+  `MigrationError`（GUI 弹窗后退出，CLI 打 stderr + 退出码 1）。
 - **临时文件**：仓库根 `.tmp/`（已 gitignore）。日志、草稿、一次性脚本都放这里，
   用完删；不写仓库外任何路径（①-11）。
 
@@ -188,5 +212,6 @@
   每条准则必须带核对方式（自动测试用例 / 只读命令 + 期望输出 / 人工核对物）。
 - **单一真相**：同一句话只能出现在一处。细节归 task 文件，AGENTS 只引用。
 - **改完同步**：④ 的索引与 `docs/tasks/` 双向一致；版本改动三处同步（①-4）。
+- **事故与违反记录只写在 ②.1**（一次一条：经过 / 越界的实质 / 外发范围 / 纠正），不在这里重复。
 - **违反后果**：AGENTS.md 会重新膨胀成 300 行手册，读者抓不住重点，口径开始
   漂移——这就是要守住这张表的原因。
