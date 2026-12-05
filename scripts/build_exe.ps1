@@ -81,7 +81,14 @@ try {
 
     $zip = Join-Path $Root "dist/pm_workbench-v$ver.zip"
     if (Test-Path $zip) { Remove-Item $zip -Force }
-    Compress-Archive -Path (Join-Path $Root 'dist/*') -DestinationPath $zip -Force
+    # Only ship what a fresh machine needs: the exe, fields.json and the note.
+    # logs/ and *.db are runtime artifacts of *this* machine - never in the zip.
+    $ship = @(
+        (Join-Path $Root 'dist/pm_workbench.exe'),
+        (Join-Path $Root 'dist/fields.json'),
+        (Join-Path $Root 'dist/README.txt')
+    ) | Where-Object { Test-Path $_ }
+    Compress-Archive -Path $ship -DestinationPath $zip -Force
 
     Write-Host "`n=== Done ===" -ForegroundColor Green
     Get-ChildItem (Join-Path $Root 'dist') -File |
