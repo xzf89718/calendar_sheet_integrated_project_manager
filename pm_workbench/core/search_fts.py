@@ -8,6 +8,9 @@ from typing import Any
 
 
 def has_fts(db: Any) -> bool:
+    from pm_workbench.core.config import CFG
+    if not getattr(CFG, "fts_enabled", True):
+        return False                 # 配置关掉：就当没有索引，整体走 LIKE
     row = db.conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' "
         "AND name='snapshots_fts'").fetchone()

@@ -407,11 +407,12 @@ class Database:
             self.conn.executescript(_SCHEMA)
             self.conn.executescript(_PARENTS_SQL)   # v5.8.0：父指针全量表
             # v6.14.0：新库也建全文索引（没编 FTS5 就跳过，搜索回落 LIKE）
-            try:
-                for _sql in db_migrate.fts_sql(self.conn):
-                    self.conn.execute(_sql)
-            except Exception:
-                pass
+            if getattr(CFG, "fts_enabled", True):
+                try:
+                    for _sql in db_migrate.fts_sql(self.conn):
+                        self.conn.execute(_sql)
+                except Exception:
+                    pass
             db_migrate.mark_current(self.conn)      # 新库：盖章
         # 以下两张表按配置开关建空表——不碰业务数据，也不改已有列
         self._ensure_fav_tables()

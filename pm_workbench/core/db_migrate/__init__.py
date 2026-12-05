@@ -374,6 +374,11 @@ def fts_sql(conn: sqlite3.Connection) -> list:
 
 
 def _step_006_fts(conn: sqlite3.Connection, ctx: dict) -> None:
+    from pm_workbench.core.config import CFG
+    if not getattr(CFG, "fts_enabled", True):
+        ctx.setdefault("warnings", []).append(
+            "fields.json 里 search.fts = false，跳过全文索引（搜索走逐行 LIKE）")
+        return
     sqls = fts_sql(conn)
     if not sqls:
         return

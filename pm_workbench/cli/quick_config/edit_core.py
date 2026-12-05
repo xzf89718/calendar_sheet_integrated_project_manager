@@ -31,6 +31,7 @@ EDITABLE_SWITCHES = (
     ("favorites.enabled", "bool"),
     ("favorites.label", "text"),
     ("recycle_bin.enabled", "bool"),
+    ("search.fts", "bool"),
 )
 
 # 配置里**没写**时程序实际用的默认值：界面上按这个显示，避免下拉/输入框空白
@@ -45,6 +46,7 @@ SWITCH_DEFAULTS = {
     "favorites.enabled": False,
     "favorites.label": "收藏夹",
     "recycle_bin.enabled": False,
+    "search.fts": True,
 }
 
 # 字段里允许改的键（label 之类）；增字段时只允许新建这些

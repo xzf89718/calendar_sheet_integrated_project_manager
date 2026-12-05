@@ -460,6 +460,22 @@ mail             # 真发
 段缺失或写坏就整段回落代码默认值——分析工具不该因为配置笔误罢工。
 命令行 `--stale-days` / `--top` 仍可临时覆盖。
 
+
+## 10.13 search.fts —— 要不要建全文索引（v6.14.0，可缺省）
+
+```json
+"search": { "fields": ["customer", "city"], "fts": true }
+```
+
+| 值 | 行为 |
+|---|---|
+| `true`（默认） | `db_migrate upgrade` 建 `snapshots_fts`（trigram），`list --deep` 能搜历史跟进；库体积约 **+32%**（30 万条实测 225→298 MB） |
+| `false` | **不建索引**，`--deep` 退回逐行 `LIKE`（结果一样，慢；库不增大） |
+
+改完要**重跑一次 `db_migrate upgrade`**：从 `false` 改 `true` 才建索引并回填；
+从 `true` 改 `false` 只是不再用它（已建的索引表还在，想彻底瘦身得重建库）。
+`quick_config gui` 的「字段」页里也有这个开关。
+
 ## 附录：SQL 速查（贴合本框架）
 
 数据模型：`projects` + `snapshots`（一条跟进一行），平铺、ISO 日期。

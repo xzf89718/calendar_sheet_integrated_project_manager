@@ -1086,6 +1086,16 @@ def test_funnel_stages_and_dwell():
     assert data[0]["avg_days"] == 10.0
 
 
+def test_fts_switch_off_falls_back_to_like(seeded, monkeypatch):
+    """search.fts=false：has_fts 直接判否，deep_search 整体走 LIKE。"""
+    from pm_workbench.core import config, search_fts
+
+    monkeypatch.setattr(config.CFG, "fts_enabled", False, raising=False)
+    assert search_fts.has_fts(seeded) is False
+    hit = search_fts.deep_search(seeded, ["报价"])
+    assert hit["used_fts"] is False and isinstance(hit["ids"], list)
+
+
 def test_fts_migration_and_deep_search(seeded):
     """H：迁移 v6 建索引后能搜到历史跟进（当前快照里没有的词）。"""
     import sqlite3
