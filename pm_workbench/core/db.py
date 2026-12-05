@@ -406,6 +406,12 @@ class Database:
         if fresh or not self._table_exists("projects"):
             self.conn.executescript(_SCHEMA)
             self.conn.executescript(_PARENTS_SQL)   # v5.8.0：父指针全量表
+            # v6.14.0：新库也建全文索引（没编 FTS5 就跳过，搜索回落 LIKE）
+            try:
+                for _sql in db_migrate.fts_sql(self.conn):
+                    self.conn.execute(_sql)
+            except Exception:
+                pass
             db_migrate.mark_current(self.conn)      # 新库：盖章
         # 以下两张表按配置开关建空表——不碰业务数据，也不改已有列
         self._ensure_fav_tables()
@@ -965,6 +971,7 @@ class Database:
         self.conn.execute(
             f"INSERT INTO snapshots({','.join(cols)}) "
             f"VALUES ({','.join('?'*len(cols))})", vals)
+        self._fts_index(sid)
         record_parents(self.conn, sid, [old["id"] if old else None])
         # 联动判定只信"有效信息"：快照本体按传入字段原样落库（部分字段
         # 快照的未传列 = NULL，属调用方约定），但项目行的标题/开关不能
@@ -992,6 +999,23 @@ class Database:
             "UPDATE projects SET current_id=?, status=?, title=? "
             "WHERE id=?", (sid, pstatus, name, project_id))
         return sid
+
+    # 全文索引同步（v6.14.0）：没有索引表就什么都不做
+    def _fts_index(self, snapshot_id: str) -> None:
+        try:
+            cols = [r[0] for r in self.conn.execute(
+                "SELECT name FROM pragma_table_info('snapshots_fts')")]
+        except Exception:
+            return
+        if not cols:
+            return
+        sel = ", ".join(cols)
+        try:
+            self.conn.execute(
+                f"INSERT INTO snapshots_fts(rowid, {sel}) "
+                f"SELECT rowid, {sel} FROM snapshots WHERE id=?", (snapshot_id,))
+        except Exception:
+            pass
 
     def add_snapshot(self, project_id: str, changed_by: str = "",
                      change_summary: str = "",

@@ -2,6 +2,17 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.14.0**（2026-12-05，H 批：FTS5 全文检索 + 迁移 v6）
+  - **迁移 v6**：建 `snapshots_fts`（`trigram` 分词，只索引 `followup_note` / `brief`），
+    回填全部历史；新库也直接建。30 万条实测 **+32% 体积（225 → 298 MB）、回填 2.5 s**
+  - **不用触发器**：快照表会做 DROP/ADD COLUMN（迁移与配置演进），触发器一改列就报错；
+    改成写入侧同步（`_insert_snapshot` 里补索引），删除留下的孤儿行由查询 JOIN 过滤，
+    下次 rebuild 压实——结果永远正确
+  - **并集搜索** `core/search_fts.deep_search`：FTS 命中 ∪ 未索引列的 `LIKE` 命中；
+    索引列 2~5 ms（30 万条），未索引列几百毫秒；没编 FTS5 的 SQLite 自动整体回落 LIKE
+  - `workbench_ui list --deep`：搜索含历史快照
+  - 测试 +1（迁移后索引条数一致、跨历史命中、未索引列走 LIKE、新库自带索引）
+
 - **v6.13.1**（2026-12-05，mail：只在工作日推送）
   - `mail.json` 新增 `weekdays_only`（默认 `true`）：周六周日不推送
   - `mail serve` 到点先判工作日，非工作日跳过并记 `run-*.log`

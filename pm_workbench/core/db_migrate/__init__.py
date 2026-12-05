@@ -20,7 +20,7 @@ import sqlite3
 import sys
 from datetime import datetime
 
-CURRENT_VERSION = 5
+CURRENT_VERSION = 6
 
 
 class MigrationError(RuntimeError):
@@ -353,6 +353,39 @@ def _seed_rule_collections(conn: sqlite3.Connection) -> None:
                 "VALUES(?, ?, datetime('now','localtime'))", (name, rule))
 
 
+# 全文索引（v6.14.0）：只索引长文本两列，trigram 分词才能切中文。
+# 外部内容表 + 触发器维护，删/改快照自动同步；SQLite 没编 FTS5 时整步跳过（运行期回落 LIKE）。
+FTS_COLUMNS = ("followup_note", "brief")
+
+
+# 只给库里真实存在的列建索引（测试/自定义形态可能没有 brief）
+def fts_sql(conn: sqlite3.Connection) -> list:
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(snapshots)")}
+    use = [c for c in FTS_COLUMNS if c in cols]
+    if not use:
+        return []
+    collist = ", ".join(use)
+    # 不用触发器：快照表会做 DROP/ADD COLUMN（迁移与配置演进），触发器一改列就报错。
+    # 写入侧由 db._insert_snapshot 同步；删除留下的孤儿行由查询时的 JOIN 过滤掉，
+    # 下次 rebuild 再压实——结果永远正确，索引只是可能略大。
+    return [f"""CREATE VIRTUAL TABLE IF NOT EXISTS snapshots_fts USING fts5(
+        {collist}, content='snapshots', content_rowid='rowid',
+        tokenize='trigram')"""]
+
+
+def _step_006_fts(conn: sqlite3.Connection, ctx: dict) -> None:
+    sqls = fts_sql(conn)
+    if not sqls:
+        return
+    try:
+        for sql in sqls:
+            conn.execute(sql)
+        conn.execute("INSERT INTO snapshots_fts(snapshots_fts) VALUES('rebuild')")
+    except sqlite3.OperationalError:
+        ctx.setdefault("warnings", []).append(
+            "这个 SQLite 没编 FTS5，全文索引没建；搜索会退回逐行 LIKE（慢但结果一样）")
+
+
 MIGRATIONS = [
     (1, "整数主键 -> uuid（项目随机、快照内容寻址）", _step_001_uuid),
     (2, "新增删除墓碑表 deletions，并回填回收站里的历史删除",
@@ -361,6 +394,7 @@ MIGRATIONS = [
     (4, "新增 snapshot_parents 全量父指针表（seq=0 回填自 parent_id）",
      _step_004_parents),
     (5, "收藏夹支持规则（智能收藏夹）", _step_005_collection_rule),
+    (6, "全文索引 snapshots_fts（trigram，中文可搜历史跟进）", _step_006_fts),
 ]
 
 

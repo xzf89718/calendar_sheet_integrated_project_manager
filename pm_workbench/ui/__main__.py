@@ -84,7 +84,7 @@ def cmd_list(a: argparse.Namespace) -> None:
         rows, total = bc.cmd_list(
             db, closed=a.closed, search=a.search, where=a.where,
             sort=a.sort, desc=a.desc, limit=a.limit, offset=a.offset,
-            fav=a.fav)
+            fav=a.fav, deep=getattr(a, "deep", False))
         cols, heads = bc.list_columns()
         if a.fav:
             cols.append("fav")
@@ -301,6 +301,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("list", help="项目列表")
     _add_filter_args(sp)
     _add_format_args(sp)
+    sp.add_argument("--deep", action="store_true",
+                    help="搜索含历史快照（FTS5 索引列 + 其余列 LIKE 并集）")
     sp.add_argument("--fav", default=None, metavar="收藏夹名",
                     help="只看该收藏夹内项目，输出追加「收藏夹」归属列"
                          "（纯索引视图过滤，不影响导入导出的全库语义）")

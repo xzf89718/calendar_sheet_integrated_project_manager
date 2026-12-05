@@ -1084,3 +1084,36 @@ def test_funnel_stages_and_dwell():
     assert data[0]["rate"] == 100.0 and data[1]["rate"] == 50.0
     # a 在跟进中停了 10 天，b 停了 10 天 → 平均 10.0
     assert data[0]["avg_days"] == 10.0
+
+
+def test_fts_migration_and_deep_search(seeded):
+    """H：迁移 v6 建索引后能搜到历史跟进（当前快照里没有的词）。"""
+    import sqlite3
+
+    from pm_workbench.core import search_fts
+    from pm_workbench.core.db import Database
+    from pm_workbench.core.db_migrate import CURRENT_VERSION
+
+    assert CURRENT_VERSION >= 6
+    db = seeded
+    pid = db.create_project(changed_by="t", customer="甲方", city="北京",
+                            followup_note="第一版报价已发")
+    db.add_snapshot(pid, changed_by="t", followup_note="改用分期付款方式")
+    db.add_snapshot(pid, changed_by="t", followup_note="已回款，项目收尾")
+
+    hit = search_fts.deep_search(db, ["分期付款"])
+    assert pid in hit["ids"]            # 中间那条历史命中
+    assert hit["used_fts"] is True
+    # 未索引列走 LIKE 并集：显式点名一个真实存在的列来验
+    from pm_workbench.core.db import SNAPSHOT_FIELDS
+    plain = [f for f in SNAPSHOT_FIELDS if f in ("customer", "status", "city")]
+    if plain:
+        col = plain[0]
+        val = db.get_current(pid)[col]
+        if val:
+            assert pid in search_fts.deep_search(
+                db, [str(val)[:6]], like_fields=[col])["ids"]
+    # 索引与快照条数一致（触发器同步）
+    n_snap = db.conn.execute("SELECT count(*) FROM snapshots").fetchone()[0]
+    n_fts = db.conn.execute("SELECT count(*) FROM snapshots_fts").fetchone()[0]
+    assert n_snap == n_fts

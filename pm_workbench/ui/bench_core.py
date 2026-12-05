@@ -116,9 +116,19 @@ def cmd_list(db: "_db.Database", closed: bool = False,
              search: str | None = None, where: list[str] | None = None,
              sort: str | None = None, desc: bool = False,
              limit: int | None = None, offset: int = 0,
-             fav: str | None = None) -> tuple[list, int]:
+             fav: str | None = None, deep: bool = False) -> tuple[list, int]:
     cfg = _cfg()
     filters = parse_where(where)
+    used = None
+    if deep and search:
+        from pm_workbench.core import search_fts
+        hit = search_fts.deep_search(db, list(search))
+        used = hit
+        base = set(hit["ids"])
+        if filters.get("id") is not None:
+            base &= {str(x) for x in filters["id"]}
+        filters["id"] = base
+        search = None            # 关键词已由并集处理，别再叠一层 LIKE
     if fav is not None:
         cid = _find_collection(db, fav)
         filters["id"] = set(db.collection_projects(cid))
