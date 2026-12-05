@@ -2,6 +2,28 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.7.0**（2026-12-05，手册 PDF 汇编器 + 定时器泄漏修复 + 性能复测报告）
+  - **新增 `scripts/build_manual_pdf.py` + `scripts/manual_pdf.json`**：把根 README、
+    用户手册、功能总览、fields 配置、各子包 README 按清单汇编成**一本 PDF**
+    （A4 / 封面 / 目录带页码 / 页眉页脚 / 表格 / 代码块灰底 / 内嵌 `figure/*.png`）。
+    中文字体用 PDF 标准 CID 字体 `STSong-Light` **引用**，不读系统字体文件也不嵌入，
+    符合"不读写仓库外路径"的红线；内置解析器只吃本项目用得到的 Markdown 子集
+    （标题/段落/列表与续行/表格/代码块/引用/图片/内联强调与链接），不认识的语法按
+    普通文本印出，绝不吞内容。`--check` 校验清单、`--list` 看章顺序、`--out` 换路径；
+    reportlab 进 **dev 依赖**（`uv sync` 就有），生成物 `docs/manual.pdf` 已 gitignore
+  - 修 **定时器泄漏**：`_date_watch_loop`（60s）/`_notify_loop`（30min）/`_notify_today`
+    与搜索防抖的 `after` 从来没人 cancel，窗口销毁后照样回调，Tk 往 stderr 打
+    `invalid command name "..._notify_today"`。现在统一登记在 `_after_ids`，`destroy()`
+    逐个 `after_cancel`；实测反复开关 8 次窗口：修前 8 条噪声，修后 0 条
+  - **性能复测报告**（`docs/perf-profile.md` §6）：用 `git worktree` 取基线代码，
+    同一批合成库、同一份脚本 A/B 对拍——30k 切月 208→150ms、全年 2477→1811ms、
+    GUI 构造 906→431ms、GUI 合计 1076→603ms。**三项原目标仍未达**，原因与下一步
+    写进 §6.4
+  - 测试：`test_gui_layout` +2（销毁后 `_after_ids` 空 / `_after_drop` 幂等）；
+    新增 `test_manual_pdf.py` 13 条（清单校验 4 / 块解析 3 / 内联 3 / 端到端出 PDF 1 /
+    默认清单与真实文件对账 1）
+  - setup：`setup.ps1` / `setup.sh` 增 `build_manual` 短命令
+
 - **v6.6.0**（2026-12-05，C 批：日历 SQL 下沉 + GUI 启动优化 + README 拆分）
   - **日历取数下沉 SQL**：`db._calendar_rows` 把月份条件写进 `WHERE`
     （`substr(cur.<日期列>,1,7)=?`），不再整表取回再用 Python 过滤；
