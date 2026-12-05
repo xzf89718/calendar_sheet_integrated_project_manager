@@ -1,4 +1,4 @@
-# 日历表格聚合项目跟进工作台 v6.3.3
+# 日历表格聚合项目跟进工作台 v6.3.4
 
 <img src="icon/pm_workbench_icon.png" width="300" alt="日历·表格·分析">
 
@@ -22,8 +22,8 @@ SQLite 数据库 .db 文件**里——复制即备份，任何 SQLite 工具可�
 
 ## 一、安装与启动
 
-需要 Python 3.9+（python.org 官方版，自带 tkinter）。
-实测 3.9 ~ 3.14 stable 可顺利安装运行；**3.15 目前装不上依赖，**
+需要 Python **3.10+**（python.org 官方版，自带 tkinter）。
+实测 3.10 ~ 3.14 可顺利安装运行；**3.15 目前装不上依赖，**
 **暂不建议使用**（仓库里的 `.python-version` 已钉在 3.14）。
 
 包管理与环境管理统一用 [uv](https://docs.astral.sh/uv/)（v4.0.0 起，

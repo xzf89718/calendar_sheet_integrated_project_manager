@@ -1,6 +1,6 @@
 # 任务：fields.json 配置驱动与 CFG
 
-> 最后核对：2026-12-03（v4.0.0）
+> 最后核对：2026-12-05（v6.3.3）
 > 验证方式：`uv run python -m pytest tests/test_config.py -q`（期望末行 `NN passed`）
 > 用途：改 `fields.json` 相关逻辑、动 `config.CFG` 派生视图、处理配置校验前必读。
 > 动库结构时去 [task_data_model.md](task_data_model.md)。
@@ -28,13 +28,13 @@
    测试的最小配置必须包含它。
 4. 所有 `_` 开头的键都是注释，`Config.__init__` 加载时剔除，程序内接触不到。
 5. 配置**只在启动时读一次**：改配置的流程是"关软件 → 改 JSON → 重启"。
-   损坏时 import 即抛 `ValueError`，`main.py`（`--check-config`）与
-   `workbench_ui.app`（GUI 主窗口）捕获后打印错误清单退出（不建库、不弹窗、
+   损坏时 import 即抛 `ValueError`，`pm_workbench.entry`（`--check-config`）与
+   `pm_workbench.ui.app`（GUI 主窗口）捕获后打印错误清单退出（不建库、不弹窗、
    无 traceback）。
 6. **冻结绑定陷阱**：`from config import CFG` 是 import 时绑定；`db.py` 还用
    `CFG.names` 冻结了 `SNAPSHOT_FIELDS` 与 `_SCHEMA`，`importer` / `exporter`
    同样冻结了 `DATE/INT/FLOAT/ALIASES`、`COLS/HEADS`。新代码在函数内取
-   `config.CFG` / `db` 模块属性（参考 `workbench_ui/bench_core.py`、
+   `config.CFG` / `db` 模块属性（参考 `pm_workbench/ui/bench_core.py`、
    `db_recycled/recycled_core.py`），别再制造新的冻结绑定。
 7. 测试里必须走 `tests/conftest.py` 的 `_patch_cfg`；新增同类模块级冻结量时
    **同步补进 `_patch_cfg`**，否则测试会悄悄用真实配置。

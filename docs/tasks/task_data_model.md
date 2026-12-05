@@ -1,6 +1,6 @@
 # 任务：数据模型与数据语义
 
-> 最后核对：2026-12-03（v5.7.0）
+> 最后核对：2026-12-05（v6.3.3）
 > 验证方式：`uv run python -m pytest tests/test_db.py -q`（期望末行 `NN passed`）
 > 用途：动表结构、快照、回收站、库路径、备份前必读。只管字段配置时去
 > [task_fields_config.md](task_fields_config.md)。
@@ -21,7 +21,7 @@
 ## 步骤
 
 1. 先读 `db.py` 顶部的 schema 生成：表由配置推导，
-   业务字段平铺在 `snapshots` 里，类型映射见 `db._SQL_TYPES`。
+   业务字段平铺在 `snapshots` 里，类型映射见 `db.SQL_TYPES`；固定列清单见 `db.BASE_SNAPSHOT_COLUMNS`（与 `config_rules.RESERVED_FIELD_NAMES` 对账）。
 2. 记住三条语义红线（v3.13.0 起）：空字符串、零值、`None`（缺失）
    **三种语义永不相混**；写库统一走 `db._db_value`，比较 / 排序走 `db._cmp_value`。
    禁止用 truthiness 判断"有值"。
@@ -34,10 +34,11 @@
    否则链会指空——`tests/test_snapshot_parent.py` 守这条。
 4. 回收站是三张与主表同构的表；回收后主表查询天然不命中；恢复时原 id
    空闲则原位放回，否则重编 id。
-5. 库路径：主程序、`workbench_ui`、`db_analysis` **没有也不接受** `--db`，
-   一律锚定 `fields.json` 同目录；`db_copy` / `db_append` / `db_split` /
-   `db_assign` / `db_recycled` 接受显式库路径（跨库操作）。
-6. 备份内核 `backup_database` 在 `workbench_ui/bench_core.py`，GUI 按钮与
+5. 库路径：主程序、`pm_workbench.ui`、`db_analysis` **没有也不接受** `--db`，
+   一律走 `config.resolve_base_dir()`：① `PW_HOME` → ② **当前目录有 `fields.json`
+   就用当前目录** → ③ 冻结 = exe 目录 / 源码 = 仓库根（v6.3.1）。跨库工具
+   （`db_copy` / `db_append` / `db_split` / `db_assign` / `db_recycled`）必须显式给库路径。
+6. 备份内核 `backup_database` 在 `pm_workbench/ui/bench_core.py`，GUI 按钮与
    CLI `backup` 共用它（走 SQLite 在线备份接口，同时备份 `fields.json`）。
 7. 跑测试：
 

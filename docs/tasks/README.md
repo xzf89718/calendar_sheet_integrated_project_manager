@@ -1,6 +1,6 @@
 # 任务文件（docs/tasks）索引与写法
 
-> 最后核对：2026-12-03（v4.0.0）
+> 最后核对：2026-12-05（v6.3.3）
 > 验证方式：本文件为索引类，验收"不适用"；文件与 `AGENTS.md` ④ 的索引双向一致
 > 用途：放 `AGENTS.md` 之外的一切——实现机制、脚本参数、测试名、命令序列、
 > 某个任务的完整步骤。不适用时回 [AGENTS.md](../../AGENTS.md)。
@@ -12,7 +12,7 @@
 | [task_data_model.md](task_data_model.md) | 表结构、快照语义、零值 / 空串 / None 红线、回收站、库路径锚定 |
 | [task_db_migrations.md](task_db_migrations.md) | 库结构版本账本、加迁移步骤的规矩、golden 库 |
 | [task_fields_config.md](task_fields_config.md) | `fields.json` 结构、`CFG` 派生视图、import 时冻结绑定、配置校验 |
-| [task_cli.md](task_cli.md) | 九个子命令集、参数约定、退出码、字段名、图标开关 |
+| [task_cli.md](task_cli.md) | 各子命令集、参数约定、退出码、字段名、uuid 前缀、图标开关 |
 | [task_testing.md](task_testing.md) | 测试分层、`conftest` 打桩、GUI 用例规矩、双平台、已知失败 |
 | [task_docs.md](task_docs.md) | 注释三层（文件 / class / 函数）、版本两处 |
 | [task_release.md](task_release.md) | 版本规则、CHANGELOG 写法、打包与部署 |

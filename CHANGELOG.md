@@ -2,6 +2,27 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.3.4**（2026-12-05，文档审计：AGENTS 与 8 个 task 文件对齐事实 + 事故记录 + Python 版本口径修正）
+  - **事故记录**：AGENTS 新增 **②.1 违反记录**，记下 2026-12-05 越界读取/复制用户
+    真实数据库的经过、越界实质、外发范围与纠正；①-11 与 ② 同步收紧为"即便口头授权，
+    也要先列确切路径等确认；性能/压力测试一律用合成库"
+  - **AGENTS 全量审计**：① 表编号顺序修正（11/12 颠倒）；①-6 的 `scripts/` 例外
+    过时（v6.0.1 起脚本与源码同标准，只 `tests/` 保留 docstring）；`[[tool.mypy.overrides]]`
+    的说法删除（项目里没有这张表）；①.1-8/9 的"真实库复现"改成"合成库或 `.tmp/` 副本"；
+    ③ 定位改成"一个人（或极小团队轮流用）"；④ 索引补 `plan-next` 与使用者手册；
+    ⑤ 重写"库结构升级"（v6.2.0 起开库不改库、缺列抛 `NeedSetup`）、环境变量
+    （只读 `PW_HOME` / `PW_ANA_OUTPUT`）、测试基线 546/2
+  - **Python 版本口径修正（重要）**：代码里 57 个文件用了 `str | None` 这类 PEP 604
+    注解、没有 `from __future__ import annotations`，**3.9 上 import 即 TypeError**。
+    于是 `requires-python` 由 `>=3.9` 改为 `>=3.10`，README 与 AGENTS ①-8/⑤ 同步；
+    `[tool.mypy] python_version` 也从 3.9 改到 3.10
+  - **8 个 task 文件对齐**：`workbench_ui` → `pm_workbench.ui`、`db._SQL_TYPES` →
+    `db.SQL_TYPES`、`setup.ps1` / `build_exe.ps1` → `scripts/` 下、测试基线
+    302/299 → 546/2、`_patch_cfg` 的模块清单补 `entry` / `ui.app` / `merge_core`；
+    `task_pitfalls` 新增 4 条真实坑（shim 时灵时不灵 / 命令读错数据目录 /
+    开库缺列被拒 / 字段改名残留列）
+  - 纯文档 + `pyproject.toml` 的 `requires-python` 与 mypy 目标版本；无业务代码改动
+
 - **v6.3.3**（2026-12-05，命令行认 uuid 前缀：`show b5d0d29a` 这种写法能用了）
   - 现象：GUI 里一直显示 id 前 8 位，但命令行拿这 8 位去查常常"找不到项目"——
     `show` / `follow` 虽然调了 `resolve_project_id`，**只 resolve 了局部变量**，

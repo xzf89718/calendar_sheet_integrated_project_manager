@@ -1,6 +1,6 @@
 # 任务：加 / 改测试
 
-> 最后核对：2026-12-03（v4.0.0）
+> 最后核对：2026-12-05（v6.3.3）
 > 验证方式：`uv run python -m pytest tests/ -q`（期望见下"步骤"里的基线）
 > 用途：新增测试、改 `conftest`、动 GUI 用例前必读。改被测逻辑本身时先看对应任务文件。
 > 相关红线：AGENTS.md ①-7（不碰真实库）、①-5（pytest.ini 纯 ASCII）
@@ -22,10 +22,13 @@
    无显示时 `importorskip` / `skipif`）；L3 `tests/smoke.py` 手动端到端，不入 pytest。
 2. `tests/conftest.py` 是正确性关键：用临时目录生成的**最小 `fields.json`**
    构造 `Config`，再用 `_patch_cfg` 替换 `config` / `db` / `importer` /
-   `exporter` / `reader` / `main` 里 `from config import CFG` 的模块级引用，
-   以及 `db._SCHEMA`、`db.SNAPSHOT_FIELDS`、`db.STATUS_OPTIONS`、
+   `exporter` / `reader` / `pm_workbench.entry` / `pm_workbench.ui.app` /
+   `db_merge.merge_core` / `core.diag` 里 `from config import CFG` 的模块级引用，
+   以及 `db._SCHEMA`、`db.SNAPSHOT_FIELDS`、`db.STATUS_OPTIONS`、`db.MILESTONES`、
    `importer` 的 `DATE/INT/FLOAT/ALIASES`、`exporter` 的 `COLS/HEADS`。
-   **新增同类冻结量必须同步补进 `_patch_cfg`**。
+   **新增同类冻结量必须同步补进 `_patch_cfg`**。子进程用例（`python -m ...`）
+   注意：子进程按 **cwd** 导入包、按 cwd 找 `fields.json`（v6.3.1），
+   跨配置的用例要用 `conftest.mod_path()` + pkg 沙箱，别靠静默补列。
 3. GUI 用例规矩：禁用 `sleep`；断言只用 `winfo_*` / `pack_slaves` 几何，不做
    像素对比；Windows 下窗口映射需显式 `update()`；会弹 `messagebox` 的路径
    必须打桩（无窗口管理器会永久阻塞）。
@@ -39,8 +42,8 @@
 uv run python -m pytest tests/ -q
 ```
 
-> 期望（2026-12-03 基线，装了 `--extra plot`）：`302 passed / 2 skipped`；
-> 不装 matplotlib 时 `299 passed / 5 skipped`。timeline 的日期脆弱性已在
+> 期望（2026-12-05 基线，装了 `--extra plot`）：`546 passed / 2 skipped`；
+> 不装 matplotlib 时多 3 个 skip（`546 passed / 5 skipped`）。timeline 的日期脆弱性已在
 > v4.0.1 修掉（数据相对今天构造），此基线应随月份变化保持全绿。
 
 ```bash

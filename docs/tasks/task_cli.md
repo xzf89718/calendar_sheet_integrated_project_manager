@@ -1,6 +1,6 @@
-# 任务：CLI 子命令（workbench_ui 与 db_* 七件套、db_analysis）
+# 任务：CLI 子命令（pm_workbench.ui、db_* 七件套、db_analysis、weekreport_clean）
 
-> 最后核对：2026-12-03（v4.0.0）
+> 最后核对：2026-12-05（v6.3.3）
 > 验证方式：`uv run python -m pytest tests/test_submodule_cli.py tests/test_workbench_ui.py -q`
 > 用途：加 / 改 CLI 子命令、参数、输出前必读。改库语义时去
 > [task_data_model.md](task_data_model.md)。
@@ -9,7 +9,7 @@
 ## 适用 / 不适用
 
 - 适用：新增 `python -m <包>` 的参数、改输出、改退出码、改字段参数规则。
-- 不适用：GUI 交互与布局（去 `workbench_ui/README.md` 与该包 README）。
+- 不适用：GUI 交互与布局（去 `pm_workbench/ui/README.md` 与该包 README）。
 
 ## 变量
 
@@ -35,10 +35,11 @@ uv run python -m pm_workbench.tools.db_analysis pie|timeline|chi2 ...
 > 期望：每条 `--help` 退出码 `0` 并打印参数表。
 
 2. 退出码三档（全部 CLI 统一）：`0` 成功；`1` 业务错误（中文消息进 stderr，
-   **不打 traceback**）；`2` argparse 参数错误。`workbench_ui` 的业务错误统一是
+   **不打 traceback**）；`2` argparse 参数错误。`pm_workbench.ui` 的业务错误统一是
    `bench_core.BenchError`，`db_analysis` 是 `analysis_core.AnalysisError`。
-3. 库路径规则：主程序、`workbench_ui`、`db_analysis` **没有** `--db`（锚定
-   `fields.json` 同目录）；`db_copy` / `db_append` / `db_split` / `db_assign` /
+3. 库路径规则：主程序、`pm_workbench.ui`、`db_analysis` **没有** `--db`（按
+   `config.resolve_base_dir()`：`PW_HOME` → 当前目录有 `fields.json` 就用它 →
+   程序目录）；`db_copy` / `db_append` / `db_split` / `db_assign` /
    `db_recycled` 必须显式给库路径。
 4. `--where` 语法：`字段=值`，日期字段支持 `起~止`；`--from` / `--to` 走
    `_window` 共用层（`--from` 晚于 `--to` 报区间错误，不静默出空结果）。
@@ -56,8 +57,8 @@ uv run python -m pytest tests/test_submodule_cli.py tests/test_workbench_ui.py -
 7. 可选的"单字命令"shim（把 `python -m pm_workbench.tools.db_split` 变成 `db_split`）：
 
 ```bash
-powershell -ExecutionPolicy Bypass -File setup.ps1   # Windows，写入 bin\*.cmd 并挂用户 PATH
-bash setup.sh                                       # Linux/macOS，写入 bin/ 并软链到 ~/.local/bin
+powershell -ExecutionPolicy ByPass -File scripts/setup.ps1   # Windows：bin\*.cmd + 挂用户 PATH
+bash scripts/setup.sh                                       # Linux/macOS：bin/ + 软链到 ~/.local/bin
 ```
 
 > 期望：逐个打印 `created ...\bin\<包>`，末尾提示已挂 PATH；之后 `db_split --help`

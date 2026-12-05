@@ -1,6 +1,6 @@
 # 任务：已知的坑与排查顺序
 
-> 最后核对：2026-12-03（v4.0.0）
+> 最后核对：2026-12-05（v6.3.3）
 > 验证方式：人工核对物——按"排查顺序"跑对应只读命令，看期望输出
 > 用途：遇到"看着没问题但行为不对"时先查这里。改数据语义去
 > [task_data_model.md](task_data_model.md)，测试相关去 [task_testing.md](task_testing.md)。
@@ -45,10 +45,14 @@ uv run python main.py --check-config
 | 空串 / 0 / 缺失三者行为混同 | 用了 truthiness 判断"有值" | 写库走 `db._db_value`，比较走 `db._cmp_value` |
 | 字段参数报错说找不到字段 | 填了中文 label | 改填 `fields.json` 的英文 `name` |
 | `uv sync` 后手装的包消失 | `uv sync` 按锁文件修剪 `.venv` | 缺依赖改 `pyproject.toml` 再 `uv lock` |
-| `uv lock` 报"无解" | `requires-python >= 3.8` 做全区间解析，新依赖不支持 3.8 | 给该依赖加 `python_version` / `sys_platform` marker |
+| `uv lock` 报"无解" | `requires-python` 区间里某个版本不被新依赖支持 | 给该依赖加 `python_version` / `sys_platform` marker |
 | 跑完测试 `scripts/show_icon.*` 变 modified | 测试把它重写成 CRLF | `git checkout HEAD -- scripts/show_icon.ps1 scripts/show_icon.sh` |
 | `db_analysis chi2` 拒跑 | 只有一个分类字段，或行列同字段 | 加分类字段 / 换 `example/` 形态 / 用不同字段 |
-| 通知静默不弹 | 非 Windows、或 Python 3.8 上 `windows-toasts` 按 marker 未装 | 看 `notifier._load_backends()` 返回；3.8 属设计降级 |
+| 通知静默不弹 | 非 Windows，或 `windows-toasts` 未装 | 看 `notifier._load_backends()` 返回；缺库属设计降级（不影响其它功能） |
+| 单字命令"时灵时不灵"：有时读到别的目录、有时直接报错 | `bin/` 里同时有无扩展名 bash shim 与 `.cmd`（PowerShell 会选错那个并当文档运行）；或 PATH 上还有旧副本的 `bin/` | 重跑 `scripts/setup.*`（现在只保留一种形态并扫描 PATH 告警）；按告警把旧副本的 `bin` 从 PATH 移除（v6.3.2） |
+| 单字命令在数据目录里跑，却读了程序目录的 `fields.json` / `.db` | v6.3.1 之前 BASE_DIR 只看包位置，不看 cwd | 升到 v6.3.1+；或显式设 `PW_HOME=<数据目录>`。排查：看 `--selfcheck` 报的"基础目录" |
+| 打开旧库 / 换过 `fields.json` 的库时程序直接退出，提示缺字段列 | v6.2.0 起**开库不改库**：缺列抛 `NeedSetup` | 按提示跑 `python -m pm_workbench.core.db_migrate upgrade \"<库>\"`（先备份）；只想看会改什么加 `--dry-run` |
+| 库里某列还在、界面上却没有（或历史看着像丢了） | 字段改名：旧列留着、新列全空 | 改名不会搬数据；用 SQL / 导出把旧列值搬到新列，或把字段名改回去（`FIELDS-CONFIG` 10.3.1） |
 
 ## 验收
 
