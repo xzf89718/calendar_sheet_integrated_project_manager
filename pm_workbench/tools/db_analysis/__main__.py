@@ -60,6 +60,7 @@ ALGOS = {
     "health": (None, "跟进健康度：距上次跟进天数分布 + 停滞 TOP N（v6.11.0）"),
     "stats": (None, "周期统计：本周 vs 上周 + 客户 TOP + 月度趋势（v6.12.0）"),
     "funnel": (None, "阶段漏斗：各阶段项目数 / 转化率 / 平均停留（v6.13.0）"),
+    "trend": (None, "趋势：近 N 个月新增/跟进/关闭与环比（v6.15.0）"),
 }
 
 _LASTS = {"1m": 30, "6m": 183, "1y": 365}
@@ -92,6 +93,10 @@ def _build_parser() -> argparse.ArgumentParser:
                             help="停滞清单条数（缺省读 analysis.health.top）")
             sp.add_argument("--csv", default=None,
                             help="导出 csv（utf-8-sig，Excel 双击不乱码）")
+        if name == "trend":
+            sp.add_argument("--months", type=int, default=6,
+                            help="看近几个月（2~24，默认 6）")
+            sp.add_argument("--csv", default=None, help="导出 csv")
         if name == "pie":
             sp.add_argument("--field", action="append", required=True,
                             metavar="字段",
@@ -283,13 +288,13 @@ def main(argv: list[str] | None = None) -> int:
     a = _build_parser().parse_args(argv)
     from pm_workbench.ui.show_icon import tty_if_wanted
     tty_if_wanted(a.show_icon, a.no_show_icon)
-    if a.algo in ("health", "stats", "funnel"):
+    if a.algo in ("health", "stats", "funnel", "trend"):
         from pm_workbench.tools.db_analysis import (algo_health, algo_stats,
-                                                    algo_funnel)
+                                                    algo_funnel, algo_trend)
         hdb = Database(os.path.join(BASE_DIR, CFG.db_name))
         try:
             mod = {"health": algo_health, "stats": algo_stats,
-                   "funnel": algo_funnel}[a.algo]
+                   "funnel": algo_funnel, "trend": algo_trend}[a.algo]
             return mod.run(hdb, a)
         finally:
             hdb.close()

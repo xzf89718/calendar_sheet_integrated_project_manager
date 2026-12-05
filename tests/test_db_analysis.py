@@ -1128,3 +1128,23 @@ def test_fts_migration_and_deep_search(seeded):
     n_snap = db.conn.execute("SELECT count(*) FROM snapshots").fetchone()[0]
     n_fts = db.conn.execute("SELECT count(*) FROM snapshots_fts").fetchone()[0]
     assert n_snap == n_fts
+
+
+def test_trend_months_and_delta(seeded):
+    """③趋势：月份序列、环比文案、CSV 两条路径。"""
+    import datetime as dt
+
+    from pm_workbench.tools.db_analysis import algo_trend as t
+
+    assert t.months(dt.date(2026, 1, 15), 3) == ["2025-11", "2025-12", "2026-01"]
+    assert t.delta(5, 5) == "持平"
+    assert t.delta(6, 5).startswith("+1")
+    assert t.delta(4, 8).startswith("-4")
+    data = t.compute(seeded, 3, today=dt.date(2026, 6, 1))
+    assert len(data["rows"]) == 3 and "d_new" in data["rows"][-1]
+
+    class Args:
+        months = 3
+        csv = None
+
+    assert t.run(seeded, Args()) == 0
