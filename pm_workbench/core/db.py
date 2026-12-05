@@ -255,7 +255,8 @@ CREATE TABLE IF NOT EXISTS collections(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     created_at TEXT NOT NULL
-                  DEFAULT (datetime('now', 'localtime')));
+                  DEFAULT (datetime('now', 'localtime')),
+    rule TEXT);                      -- v6.5.0：空=静态收藏夹；due:* = 动态规则
 
 CREATE TABLE IF NOT EXISTS collection_items(
     collection_id INTEGER NOT NULL
@@ -265,6 +266,14 @@ CREATE TABLE IF NOT EXISTS collection_items(
     position INTEGER NOT NULL DEFAULT 0,
     UNIQUE(collection_id, project_id));
 """
+
+# 智能收藏夹的预置规则（v6.5.0）：前缀 -> 默认名。
+# 规则成员每次实时算（db.rule_members），不落 collection_items——
+# 这样"今日待跟进"永远跟着今天的日期走，不需要后台刷新。
+RULE_PRESETS = (("due:overdue", "逾期未跟进"),
+                ("due:today", "今日待跟进"),
+                ("due:week", "本周待跟进"))
+RULE_NAMES = dict(RULE_PRESETS)
 
 _DELETIONS_SQL = """
 CREATE TABLE IF NOT EXISTS deletions (
@@ -727,6 +736,26 @@ class Database:
         if not CFG.favorites_enabled:
             return
         self.conn.executescript(_FAV_SQL)
+        self._seed_rule_collections()
+
+    # 预置三条规则收藏夹（按 rule 判重：用户改名/删掉后不会自动复活）
+    def _seed_rule_collections(self) -> None:
+        try:
+            cols = {r[1] for r in self.conn.execute(
+                "PRAGMA table_info(collections)")}
+        except sqlite3.Error:
+            return
+        if "rule" not in cols:
+            return                     # 老库还没迁移：不改库，等 db_migrate
+        with self.conn:
+            for rule, name in RULE_PRESETS:
+                row = self.conn.execute(
+                    "SELECT 1 FROM collections WHERE rule=?", (rule,)).fetchone()
+                if row is None:
+                    self.conn.execute(
+                        "INSERT INTO collections(name, rule, created_at) "
+                        "VALUES(?, ?, datetime('now','localtime'))",
+                        (name, rule))
 
     def list_collections(self) -> list:
         if not CFG.favorites_enabled:
@@ -736,11 +765,41 @@ class Database:
             "LEFT JOIN collection_items i ON i.collection_id = c.id "
             "GROUP BY c.id ORDER BY c.id").fetchall()
 
-    def create_collection(self, name: str) -> int:
+    def create_collection(self, name: str, rule: "str | None" = None) -> int:
         with self.conn:
             cur = self.conn.execute(
-                "INSERT INTO collections(name) VALUES(?)", (name,))
+                "INSERT INTO collections(name, rule) VALUES(?, ?)",
+                (name, rule))
         return int(cur.lastrowid or 0)
+
+    # 一次取全部夹的规则映射（UI 列表要标注"动态"，别每个夹查一次库）
+    def collection_rules(self) -> dict:
+        return {r[0]: (r[1] or "") for r in self.conn.execute(
+            "SELECT id, rule FROM collections")}
+
+    # 这个夹是不是规则夹：返回 rule 串（'' = 静态）或 None（夹不存在）
+    def collection_rule(self, cid: int) -> "str | None":
+        row = self.conn.execute(
+            "SELECT rule FROM collections WHERE id=?", (cid,)).fetchone()
+        return (row[0] or "") if row else None
+
+    # 规则夹的成员（实时算）：due:overdue / due:today / due:week
+    def rule_members(self, rule: str, today: "str | None" = None) -> list:
+        if not rule.startswith("due:"):
+            return []
+        bucket = {"due:overdue": "overdue", "due:today": "today_items",
+                  "due:week": "week_items"}.get(rule)
+        if bucket is None:
+            return []
+        return [it["id"] for it in (self.due_projects(today).get(bucket) or [])]
+
+    # 统一入口：静态夹读索引，规则夹实时算——UI/CLI 都调它
+    def collection_members(self, cid: int,
+                           today: "str | None" = None) -> list:
+        rule = self.collection_rule(cid) or ""
+        if rule:
+            return self.rule_members(rule, today)
+        return self.collection_projects(cid)
 
     def delete_collection(self, cid: int) -> None:
         with self.conn:
@@ -771,6 +830,8 @@ class Database:
             "WHERE i.collection_id=? ORDER BY i.position, i.rowid", (cid,))]
 
     def collection_add(self, cid: int, project_ids: list[str]) -> None:
+        if self.collection_rule(cid):
+            raise ValueError("这是动态收藏夹（按规则实时计算），不能手工加入")
         with self.conn:
             for pid in project_ids:
                 self.conn.execute(
@@ -778,6 +839,8 @@ class Database:
                     "(collection_id, project_id) VALUES(?, ?)", (cid, pid))
 
     def collection_remove(self, cid: int, project_id: str) -> None:
+        if self.collection_rule(cid):
+            raise ValueError("这是动态收藏夹（按规则实时计算），不能手工移出")
         with self.conn:
             self.conn.execute(
                 "DELETE FROM collection_items WHERE collection_id=? "

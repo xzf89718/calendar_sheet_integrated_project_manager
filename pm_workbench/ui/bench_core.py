@@ -475,9 +475,19 @@ def _find_collection(db: "_db.Database", name: str) -> int:
     raise BenchError(f"收藏夹不存在：{name}")
 
 
+# 列出收藏夹：动态夹的成员实时算（detail 只为静态夹准备）
 def cmd_fav_list(db: "_db.Database") -> list[tuple]:
-    return [(name, n, [r[0] for r in db.collection_items_detail(cid)])
-            for cid, name, n in db.list_collections()]
+    rules = db.collection_rules()
+    out = []
+    for cid, name, n in db.list_collections():
+        rule = rules.get(cid) or ""
+        if rule:
+            ids = db.rule_members(rule)
+            out.append((name, len(ids), ids, rule))
+        else:
+            out.append((name, n,
+                        [r[0] for r in db.collection_items_detail(cid)], ""))
+    return out
 
 
 def cmd_fav_new(db: "_db.Database", name: str) -> int:
@@ -498,13 +508,19 @@ def cmd_fav_delete(db: "_db.Database", name: str) -> None:
 def cmd_fav_add(db: "_db.Database", name: str, ids: list[str]) -> None:
     cid = _find_collection(db, name)
     resolved = [_require_project(db, pid)[0] for pid in ids]
-    db.collection_add(cid, resolved)
+    try:
+        db.collection_add(cid, resolved)
+    except ValueError as e:
+        raise BenchError(str(e)) from None
 
 
 def cmd_fav_remove(db: "_db.Database", name: str, ids: list[str]) -> None:
     cid = _find_collection(db, name)
     for pid in ids:
-        db.collection_remove(cid, _resolve_pid(db, pid))
+        try:
+            db.collection_remove(cid, _resolve_pid(db, pid))
+        except ValueError as e:
+            raise BenchError(str(e)) from None
 
 
 # ---------- cal（只读打印） ----------

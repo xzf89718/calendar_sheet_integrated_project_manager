@@ -57,7 +57,7 @@ def test_database_defaults_to_no_migration(tmp_path):
     exc = ei.value
     assert exc.from_version == 3
     assert exc.to_version == db_migrate.CURRENT_VERSION
-    assert [v for v, _d, _f in exc.steps] == [4]
+    assert [v for v, _d, _f in exc.steps] ==         list(range(4, db_migrate.CURRENT_VERSION + 1))
     assert _sha(str(p)) == before               # 一个字节没动
     assert not list(tmp_path.glob("*.backup_*.db"))
 
@@ -94,11 +94,10 @@ def test_plan_is_readonly(tmp_path):
     try:
         version, todo = db_migrate.plan(conn)
         assert version == 2
-        assert [v for v, _d, _f in todo] == [3, 4]
-        assert db_migrate.describe_pending(conn) == [
-            "v3：新增 parent_id 父快照指针，按时间序回填历史链",
-            "v4：新增 snapshot_parents 全量父指针表（seq=0 回填自 parent_id）",
-        ]
+        assert [v for v, _d, _f in todo] ==             list(range(3, db_migrate.CURRENT_VERSION + 1))
+        pending = db_migrate.describe_pending(conn)
+        assert pending[0] == "v3：新增 parent_id 父快照指针，按时间序回填历史链"
+        assert len(pending) == db_migrate.CURRENT_VERSION - 2
     finally:
         conn.close()
     assert _sha(str(p)) == before
@@ -123,7 +122,7 @@ def test_cli_status_is_readonly(tmp_path, capsys):
     assert cli.main(["status", str(p)]) == 0
     out = capsys.readouterr().out
     assert "当前结构版本：v3" in out
-    assert "需要升 1 步" in out
+    assert f"需要升 {db_migrate.CURRENT_VERSION - 3} 步" in out
     assert "db_migrate upgrade" in out
     assert _sha(str(p)) == before
 

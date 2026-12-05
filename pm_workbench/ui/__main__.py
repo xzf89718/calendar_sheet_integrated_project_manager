@@ -260,9 +260,13 @@ def cmd_fav(a: argparse.Namespace) -> None:
             if not favs:
                 print("还没有收藏夹")
                 return
-            for name, n, ids in favs:
-                print(f"{name}（{n} 个项目）: "
-                      + " ".join(f"#{i}" for i in ids))
+            for name, n, ids, rule in favs:
+                if rule:                      # v6.5.0：动态收藏夹实时算
+                    print(f"{name}（动态，{n} 个项目）: "
+                          + " ".join(f"#{i[:8]}" for i in ids))
+                else:
+                    print(f"{name}（{n} 个项目）: "
+                          + " ".join(f"#{i}" for i in ids))
         elif sub == "new":
             cid = bc.cmd_fav_new(db, a.name)
             print(f"已创建收藏夹 #{cid}  {a.name}")

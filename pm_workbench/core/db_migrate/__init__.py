@@ -20,7 +20,7 @@ import sqlite3
 import sys
 from datetime import datetime
 
-CURRENT_VERSION = 4
+CURRENT_VERSION = 5
 
 
 class MigrationError(RuntimeError):
@@ -329,6 +329,30 @@ def _step_004_parents(conn: sqlite3.Connection, ctx: dict) -> None:
         "SELECT id, parent_id, 0 FROM snapshots WHERE parent_id IS NOT NULL")
 
 
+# v5（v6.5.0）：收藏夹支持"规则"（智能收藏夹）。rule 为空 = 老式静态收藏夹；
+# 规则目前只有 due:overdue / due:today / due:week 三种，成员按 due_projects 实时算。
+def _step_005_collection_rule(conn: sqlite3.Connection, ctx: dict) -> None:
+    if not _table_exists(conn, "collections"):
+        return                     # 没开过收藏夹的库：等开关打开时按新 schema 建
+    if "rule" not in _columns(conn, "collections"):
+        conn.execute("ALTER TABLE collections ADD COLUMN rule TEXT")
+    _seed_rule_collections(conn)
+
+
+# 预置三条规则收藏夹（幂等：按 rule 判重，用户改名/删掉后不会自动复活）
+def _seed_rule_collections(conn: sqlite3.Connection) -> None:
+    presets = (("due:overdue", "逾期未跟进"),
+               ("due:today", "今日待跟进"),
+               ("due:week", "本周待跟进"))
+    for rule, name in presets:
+        row = conn.execute("SELECT 1 FROM collections WHERE rule=?",
+                           (rule,)).fetchone()
+        if row is None:
+            conn.execute(
+                "INSERT INTO collections(name, rule, created_at) "
+                "VALUES(?, ?, datetime('now','localtime'))", (name, rule))
+
+
 MIGRATIONS = [
     (1, "整数主键 -> uuid（项目随机、快照内容寻址）", _step_001_uuid),
     (2, "新增删除墓碑表 deletions，并回填回收站里的历史删除",
@@ -336,6 +360,7 @@ MIGRATIONS = [
     (3, "新增 parent_id 父快照指针，按时间序回填历史链", _step_003_parent),
     (4, "新增 snapshot_parents 全量父指针表（seq=0 回填自 parent_id）",
      _step_004_parents),
+    (5, "收藏夹支持规则（智能收藏夹）", _step_005_collection_rule),
 ]
 
 

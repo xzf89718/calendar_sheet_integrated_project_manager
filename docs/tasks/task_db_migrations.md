@@ -37,6 +37,7 @@ python -m pm_workbench.core.db_migrate upgrade <库> [--yes] [--keep N]   # 真�
 | 2 | 2026-12-03 | 新增删除墓碑表 `deletions`，并回填回收站里的历史删除 | v5.4.0 |
 | 3 | 2026-12-03 | 快照加 `parent_id` 父指针（首条为 NULL），按 (snapshot_at, rowid) 回填历史链 | v5.7.0 |
 | 4 | 2026-12-03 | 新增 `snapshot_parents(snapshot_id, parent_id, seq)` 全量父指针表，`seq=0` 回填自 `parent_id` | v5.8.0 |
+| 5 | 2026-12-05 | 收藏夹加 `rule` 列（智能收藏夹：`due:overdue` / `due:today` / `due:week`），并预置这三条规则夹 | v6.5.0 |
 
 > 加新步骤时必须同时改这张表和 `db_migrate.MIGRATIONS`，守门测试会双向对账。
 

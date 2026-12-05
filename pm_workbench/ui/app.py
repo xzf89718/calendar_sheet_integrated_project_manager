@@ -765,12 +765,14 @@ class WorkbenchWindow(tk.Tk):
                    f"[{CFG.favorites_label}：{name}]")
 
     def _enter_favorites(self, coll_id: Any, name: Any)-> None:
-        ids = self.db.collection_projects(coll_id)
+        # v6.5.0：规则夹（今日/本周/逾期）成员实时算，静态夹读索引
+        rule = self.db.collection_rule(coll_id) or ""
+        ids = self.db.collection_members(coll_id)
         if not ids:
-            messagebox.showinfo(
-                CFG.favorites_label,
-                f"收藏夹「{name}」是空的。\n请先在弹窗里加入项目。",
-                parent=self)
+            hint = ("这个动态收藏夹现在没有匹配的项目"
+                    "（按「下一个跟进日期」实时算）。" if rule
+                    else f"收藏夹「{name}」是空的。\n请先在弹窗里加入项目。")
+            messagebox.showinfo(CFG.favorites_label, hint, parent=self)
             return
         # 进入模式时清掉已有列筛选：旧筛选可能把夹内项目全滤掉，
         # 造成"进了收藏夹却是空表"的困惑（与切换周报模式的行为一致）。
@@ -804,6 +806,13 @@ class WorkbenchWindow(tk.Tk):
                 parent=self)
             return
         cid, _name = self.fav_coll
+        rule = self.db.collection_rule(cid) or ""
+        if rule:
+            messagebox.showinfo(
+                CFG.favorites_label,
+                "这是动态收藏夹（按规则实时计算），不能手工移出；\n"
+                "改项目的「下一个跟进日期」即可。", parent=self)
+            return
         for pid in ids:
             self.db.collection_remove(cid, pid)
         self._fav_changed()
@@ -1390,9 +1399,13 @@ class FavoritesDialog(tk.Toplevel):
             if sel:
                 keep_cid = self._rows[sel[0]][0]
         self._rows: list = self.db.list_collections()
+        self._rules = self.db.collection_rules()      # v6.5.0：动态夹标注
         self.listbox.delete(0, "end")
-        for _cid, name, n in self._rows:
-            self.listbox.insert("end", f"{name}（{n} 个项目）")
+        for cid, name, n in self._rows:
+            if self._rules.get(cid):
+                self.listbox.insert("end", f"{name}（动态，实时计算）")
+            else:
+                self.listbox.insert("end", f"{name}（{n} 个项目）")
         if keep_cid is not None:
             for i, r in enumerate(self._rows):
                 if r[0] == keep_cid:
@@ -1469,6 +1482,13 @@ class FavoritesDialog(tk.Toplevel):
                 CFG.favorites_label,
                 "先在主表格里选中项目（Ctrl/Shift 可多选）再点这个按钮。",
                 parent=self)
+            return
+        rule = self.db.collection_rule(cid) or ""
+        if rule:
+            messagebox.showinfo(
+                CFG.favorites_label,
+                "这是动态收藏夹（按规则实时计算），不能手工加入；\n"
+                "改项目的「下一个跟进日期」即可。", parent=self)
             return
         self.db.collection_add(cid, ids)
         self._reload(keep_cid=cid)
