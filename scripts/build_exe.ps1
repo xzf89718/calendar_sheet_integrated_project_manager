@@ -3,7 +3,8 @@
 # Output (all flat in dist/):
 #   sales_pm.exe  db_copy.exe  db_append.exe
 #   weekreport_clean.exe  db_assign.exe  db_split.exe  db_analysis.exe
-#   quick_config.exe (read-only config self-check: check / explain)
+#   db_merge.exe (cross-database 3-way merge GUI)  db_recycled.exe (recycle bin GUI)
+#   quick_config.exe (double-click = config editor GUI; check/explain via CLI args)
 #   db_migrate.exe   (the ONLY entry that upgrades a database schema)
 #   fields.json (next to the exes, edit to take effect after restart)
 #   README.txt  (build time + selfcheck result)
@@ -60,6 +61,8 @@ try {
     Build-One 'weekreport_clean'     'pm_workbench/tools/weekreport_clean/clean_gui.py'
     Build-One 'db_assign'            'pm_workbench/tools/db_assign/assign_gui.py'
     Build-One 'db_split'             'pm_workbench/tools/db_split/split_gui.py'
+    Build-One 'db_merge'             'pm_workbench/tools/db_merge/merge_gui.py'
+    Build-One 'db_recycled'          'pm_workbench/tools/db_recycled/recycled_gui.py'
     Build-One 'quick_config'         'pm_workbench/cli/quick_config/__main__.py'
     Build-One 'db_migrate'           'pm_workbench/core/db_migrate/__main__.py'
 

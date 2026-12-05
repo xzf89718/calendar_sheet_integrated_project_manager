@@ -230,7 +230,12 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: "list[str] | None" = None) -> int:
     console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
-    args = _build_parser().parse_args(argv)
+    raw = list(sys.argv[1:] if argv is None else argv)
+    # v6.15.0：双击 exe（没有任何参数）默认开图形界面——原来打印用法就退出，
+    # 客户看到的是"窗口一闪就没了"，等于打不开。
+    if not raw:
+        raw = ["gui"]
+    args = _build_parser().parse_args(raw)
     try:
         return args.func(args)
     except BrokenPipeError:            # 管道被提前关闭，不算错
