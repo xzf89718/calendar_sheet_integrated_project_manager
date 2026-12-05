@@ -157,3 +157,32 @@ def test_image_flowable_scales_down_to_page(pdfmod, tmp_path):
                                  )[0]
     assert img.drawHeight <= 110 * 2.8347 + 0.5      # max_image_height_mm
     assert round(img.drawWidth / img.drawHeight, 2) == 0.1
+
+
+def test_doc_images_all_exist():
+    """文档里引用的图片必须真实存在（截图换名/搬目录时立刻报）。"""
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    files = [root / "README.md"]
+    files += sorted((root / "docs").glob("*.md"))
+    files += sorted((root / "pm_workbench").rglob("README.md"))
+    missing = []
+    for f in files:
+        if not f.exists():
+            continue
+        text = f.read_text(encoding="utf-8")
+        for m in re.finditer(r'<img[^>]*src="([^"]+)"', text):
+            src = m.group(1)
+            if src.startswith("http"):
+                continue
+            if not (f.parent / src).resolve().exists():
+                missing.append(f"{f.relative_to(root)}: {src}")
+        for m in re.finditer(r"!\[[^\]]*\]\(([^)\s]+)\)", text):
+            src = m.group(1)
+            if src.startswith("http"):
+                continue
+            if not (f.parent / src).resolve().exists():
+                missing.append(f"{f.relative_to(root)}: {src}")
+    assert not missing, "这些图片路径找不到：" + "；".join(missing)

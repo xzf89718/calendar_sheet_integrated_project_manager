@@ -4,6 +4,8 @@
 直接敲 `workbench_ui ...`）。库路径锚定 fields.json 同目录，与 GUI
 完全一致，**没有也不接受 `--db` 参数**。
 
+<img src="../../figure/main_window.png" alt="主窗口：上日历、中按钮行、下项目列表">
+
 > 13 个一字命令（含本包、各工具、`runmyanalysis`、`build_manual`）的用途与
 > 使用优先级见仓库的 `docs/commands.md`；先跑过一次 `scripts/setup.*` 才有短命令。
 
