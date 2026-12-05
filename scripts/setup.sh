@@ -39,7 +39,7 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
     *) WINDOWS=0 ;;
 esac
 
-MODULES="workbench_ui db_recycled db_split db_copy db_append db_assign db_analysis weekreport_clean db_merge quick_config db_migrate"
+MODULES="workbench_ui db_recycled db_split db_copy db_append db_assign db_analysis weekreport_clean db_merge quick_config db_migrate mail"
 # script name -> path relative to repo root (run with `python <script>`)
 SCRIPTS="runmyanalysis:scripts/runmyanalysis.py build_manual:scripts/build_manual_pdf.py"
 SCRIPTS_NAMES="runmyanalysis build_manual"

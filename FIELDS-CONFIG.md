@@ -379,6 +379,63 @@ fields.json 和需求发给 AI（如"加一列'竞争对手'，字符串，放�
 后面"）→ 贴回 → 重启生效；启动报错就把报错发回给 AI。本文档
 就是写给 AI 看的说明书。
 
+
+## 10.11 邮件推送（v6.9.0，**不在 fields.json 里**）
+
+邮件配置单独一份 **`mail.json`**，与 `fields.json` 同目录，已 gitignore——
+凭据不跟着配置文件走，也不进版本库。发信一律走 SMTP；`protocol` 只决定
+"用哪种收信协议 + 第三方授权码"这套口径，默认 `imap`。
+
+生成模板（不会覆盖已有配置）：
+
+```bash
+mail init
+```
+
+直接写进去（也可以先 init 再手改）：
+
+```bash
+mail config --protocol imap --user me@qq.com     --password "第三方授权码" --to me@qq.com
+```
+
+`mail.json` 长这样：
+
+```json
+{
+  "protocol": "imap",
+  "host": "imap.qq.com",
+  "port": 993,
+  "user": "me@qq.com",
+  "password": "授权码",
+  "smtp_host": "smtp.qq.com",
+  "smtp_port": 465,
+  "tls": "ssl",
+  "to": ["me@qq.com"],
+  "from": "",
+  "subject_prefix": "[项目跟进]"
+}
+```
+
+| 键 | 缺省 | 说明 |
+|---|---|---|
+| `protocol` | `imap` | `imap`(993) / `pop3`(995) / `smtp`——决定端口预设 |
+| `host` / `port` | — | 收信服务器与端口 |
+| `user` / `password` | — | 账号与**第三方授权码**（QQ/163 在网页端"设置-账户"生成，不是登录密码） |
+| `smtp_host` / `smtp_port` | 由 `host` 推 / `465` | 发信服务器 |
+| `tls` | `ssl` | `ssl`(465) / `starttls`(587) / `none` |
+| `to` | — | 收件人，数组或 `"a@x;b@x"` |
+| `from` | 同 `user` | 发件人显示地址 |
+| `subject_prefix` | `[项目跟进]` | 标题前缀 |
+
+发什么：
+
+```bash
+mail dry-run   # 只打印要发的正文，不连服务器
+mail             # 真发
+```
+
+正文是**待跟进三档**（逾期 / 今天 / 本周）摘要，与 `workbench_ui due` 同源。
+
 ## 附录：SQL 速查（贴合本框架）
 
 数据模型：`projects` + `snapshots`（一条跟进一行），平铺、ISO 日期。

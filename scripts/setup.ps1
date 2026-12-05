@@ -85,6 +85,7 @@ $Modules = [ordered]@{
     "db_merge"       = "pm_workbench.tools.db_merge"
     "quick_config"   = "pm_workbench.cli.quick_config"
     "db_migrate"     = "pm_workbench.core.db_migrate"
+    "mail"           = "pm_workbench.tools.mail"
 }
 
 foreach ($m in $Modules.Keys) {

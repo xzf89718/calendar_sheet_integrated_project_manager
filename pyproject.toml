@@ -1,6 +1,6 @@
 [project]
 name = "pm-workbench"
-version = "6.8.0"
+version = "6.9.0"
 description = "日历表格聚合项目跟进工作台：Tkinter 桌面端 + 单 SQLite 文件的数据跟进工具"
 readme = "README.md"
 license = "MIT"
@@ -31,6 +31,7 @@ db_merge = "pm_workbench.tools.db_merge.__main__:main"
 weekreport_clean = "pm_workbench.tools.weekreport_clean.__main__:main"
 quick_config = "pm_workbench.cli.quick_config.__main__:main"
 db_migrate = "pm_workbench.core.db_migrate.__main__:main"
+mail = "pm_workbench.tools.mail.__main__:main"
 
 [build-system]
 requires = ["hatchling"]

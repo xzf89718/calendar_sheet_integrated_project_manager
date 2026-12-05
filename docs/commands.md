@@ -63,6 +63,7 @@ db_merge apply  A.merge.json                   # 真正写库
 | `db_analysis` | 分布饼图 / 项目时间线 / 卡方检验（全部只读） | `db_analysis pie --field 阶段`<br>`db_analysis timeline --split`<br>`db_analysis chi2 --row city --col status` |
 | `weekreport_clean` | 周报 xlsx 清洗（去掉非真实当日跟进的行） | `weekreport_clean preview 本周.xlsx`（只看）<br>`weekreport_clean clean 本周.xlsx` |
 | `runmyanalysis` | **一键跑批**：四张任务清单（导出/周报/饼图/时间线）写在脚本头部，改完直接跑 | `runmyanalysis` |
+| `mail` | 待跟进摘要邮件（独立模块）：`init` 生成 `mail.json`、`config` 直接写、`dry-run` 只看正文、`serve` 常驻每天发 | `mail init`　`mail test`　`mail dry-run`　`mail serve --at 09:00` |
 
 `runmyanalysis` 是给"每周固定要出那几张表"准备的：参数写在
 `scripts/runmyanalysis.py` 的头部参数区，一行一个任务，支持 `@today` / `@today-1m`

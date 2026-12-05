@@ -2,6 +2,24 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.9.0**（2026-12-05，E 批第一半：运行日志 + 邮件提醒）
+  - **运行日志 `core/runlog.py`**：`logs/run-YYYYMMDD.log` 一行事件一条流水，
+    只记事实（启动耗时、项目数、发信结果），**不记业务内容**；按天分文件、
+    保留 14 天自动清理；写不进去一律静默，绝不连累主流程。主窗口启动/关闭
+    各记一笔（`mail send` 发完也记）
+  - **邮件提醒独立成 `pm_workbench/tools/mail/`**（与 db_copy 等并列，不再挂在
+    `workbench_ui` 下面）：`mail init` / `mail config ...` / `mail dry-run` /
+    `mail send` / **`mail serve --at 09:00`**（常驻，每天定点发）；配置是**独立的 `mail.json`**（与 fields.json 同目录、
+    已 gitignore，凭据不跟版本库走）；`protocol` 支持 imap（默认）/ pop3 / smtp，
+    发信一律 SMTP，密码填**第三方授权码**；`mail init` 生成模板、
+    `mail config --user/--password/--to ...` 直接写、`--dry-run` 只看正文；
+    认证失败 / 连不上 / 缺凭据都翻成「问题 + 怎么办」
+  - FIELDS-CONFIG.md 补 10.11 一节（mail.json 全字段表）
+  - 测试 +13（runlog 5：格式/空字段/换行/轮转/写失败静默；mailer 8：
+    模板生成与拒绝覆盖/改键后按协议预设端口/三类配置报错/缺授权码/
+    发信参数/网络错误转人话/正文两条路径）
+  - **未做（E 批第二半）**：计划任务（Windows 任务计划注册 + `schedule` 子命令）
+
 - **v6.8.0**（2026-12-05，D 批：健壮性收口——错误出口 / 弹窗 / 空状态 / 崩溃提示）
   - **新增 `core/errors.py`**：`UserError`（一句话 + 怎么办 + 只进日志的 detail）、
     `render()`、`translate()`（坏路径 / 没权限 / 磁盘满 / 旧库 / 缺列自动翻人话）、

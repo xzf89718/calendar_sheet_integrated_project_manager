@@ -24,6 +24,11 @@ def _app_version() -> str:
         return "未知"
 
 
+# 对外版本号（runlog 记启动时要写）
+def app_version() -> str:
+    return _app_version()
+
+
 # 日志目录（不存在就建）。建不出来返回 None，调用方自行降级
 def log_dir() -> "str | None":
     path = os.path.join(config.BASE_DIR, "logs")
