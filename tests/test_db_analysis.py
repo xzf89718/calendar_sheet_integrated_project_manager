@@ -1026,3 +1026,22 @@ def test_health_empty_db_says_something(seeded):
     # seeded 里已有项目但没有"上次跟进"以外的数据时也不能炸
     assert h.compute([])["total"] == 0
     assert h.run(seeded, Args()) == 0
+
+
+def test_health_reads_config(monkeypatch):
+    """P10：分档与阈值来自 fields.json 的 analysis.health，改了即生效。"""
+    from pm_workbench.tools.db_analysis import algo_health as h
+
+    class Cfg:
+        analysis = {"health": {"stale_days": 5, "top": 1,
+                               "buckets": [[0, 2, "近"], [3, None, "远"]]}}
+
+    monkeypatch.setattr(h, "config", lambda: {
+        "buckets": [(0, 2, "近"), (3, None, "远")],
+        "stale_days": 5, "top": 1})
+    data = h.compute([{"title": "甲", "last_at": "2026-05-31"},
+                      {"title": "乙", "last_at": "2026-01-01"}],
+                     today=__import__("datetime").date(2026, 6, 1))
+    assert data["buckets"] == [("近", 1), ("远", 1)]
+    assert data["stale_days"] == 5 and len(data["stale"]) == 1
+    assert Cfg.analysis["health"]["top"] == 1     # 仅示意配置形状

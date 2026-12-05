@@ -8,7 +8,7 @@ db_analysis health --stale-days 45 --top 20
 db_analysis health --csv health.csv
 ```
 
-分档 `0-7 / 8-30 / 31-60 / 61-90 / >90` 天；停滞清单按天数降序、带最后跟进摘要前 40 字；
+分档与阈值来自 `fields.json` 的 `analysis.health`（默认 `0-7 / 8-30 / 31-60 / 61-90 / >90` 天、阈值 30 天、TOP 10），命令行 `--stale-days/--top` 可临时覆盖；停滞清单按天数降序、带最后跟进摘要前 40 字；
 空库给一句人话。只读，不写库。
  —— 只读数据分析
 

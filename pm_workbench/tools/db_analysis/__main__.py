@@ -83,12 +83,13 @@ def _build_parser() -> argparse.ArgumentParser:
         sp = sub.add_parser(name, help=desc)
         if name == "health":
             sp.add_argument("--stale-days", dest="stale_days", type=int,
-                            default=30, help="超过多少天算停滞（默认 30）")
-            sp.add_argument("--top", type=int, default=10,
-                            help="停滞清单条数（默认 10）")
+                            default=None,
+                            help="超过多少天算停滞（缺省读 fields.json 的 "
+                                 "analysis.health.stale_days）")
+            sp.add_argument("--top", type=int, default=None,
+                            help="停滞清单条数（缺省读 analysis.health.top）")
             sp.add_argument("--csv", default=None,
                             help="导出 csv（utf-8-sig，Excel 双击不乱码）")
-            continue
         if name == "pie":
             sp.add_argument("--field", action="append", required=True,
                             metavar="字段",

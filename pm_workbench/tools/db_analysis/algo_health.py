@@ -9,6 +9,33 @@ from typing import Any
 BUCKETS = [(0, 7, "0-7 天"), (8, 30, "8-30 天"), (31, 60, "31-60 天"),
            (61, 90, "61-90 天"), (91, None, ">90 天")]
 STALE_DAYS = 30
+TOPN = 10
+
+
+# 配置来源：fields.json 的 analysis.health（改完即生效，不用迁移）。
+# 段缺失/写坏就整段回落代码默认值——分析工具不该因为配置笔误罢工。
+def config() -> dict:
+    from pm_workbench.core.config import CFG
+    sec = (getattr(CFG, "analysis", None) or {}).get("health") or {}
+    buckets = BUCKETS
+    raw = sec.get("buckets")
+    if isinstance(raw, list) and raw:
+        try:
+            parsed = [(int(a), None if b is None else int(b), str(c))
+                      for a, b, c in raw]
+            if all(parsed[i][0] <= parsed[i + 1][0]
+                   for i in range(len(parsed) - 1)):
+                buckets = parsed
+        except (TypeError, ValueError):
+            buckets = BUCKETS
+    def num(key: str, default: int) -> int:
+        try:
+            v = int(sec.get(key, default))
+            return v if v > 0 else default
+        except (TypeError, ValueError):
+            return default
+    return {"buckets": buckets, "stale_days": num("stale_days", STALE_DAYS),
+            "top": num("top", TOPN)}
 
 
 def _days(text: Any, today: date) -> "int | None":
@@ -19,10 +46,10 @@ def _days(text: Any, today: date) -> "int | None":
         return None
 
 
-def buckets(days: list) -> list:
+def buckets(days: list, ranges: "list | None" = None) -> list:
     nums: list = [int(d) for d in days if isinstance(d, int)]
     out = []
-    for low, high, label in BUCKETS:
+    for low, high, label in (ranges or BUCKETS):
         n = 0
         for d in nums:
             if d >= low and (high is None or d <= high):
@@ -32,7 +59,12 @@ def buckets(days: list) -> list:
 
 
 def compute(rows: list, today: "date | None" = None,
-            stale_days: int = STALE_DAYS, top: int = 10) -> dict:
+            stale_days: "int | None" = None, top: "int | None" = None,
+            ranges: "list | None" = None) -> dict:
+    conf = config()
+    stale_days = conf["stale_days"] if stale_days is None else stale_days
+    top = conf["top"] if top is None else top
+    ranges = conf["buckets"] if ranges is None else ranges
     today = today or date.today()
     items = []
     for r in rows:
@@ -45,7 +77,7 @@ def compute(rows: list, today: "date | None" = None,
     days = [int(i["days"]) for i in items]
     stale = sorted((i for i in items if int(i["days"]) >= stale_days),
                    key=lambda i: -int(i["days"]))[:top]
-    return {"total": len(items), "buckets": buckets(days),
+    return {"total": len(items), "buckets": buckets(days, ranges),
             "stale_days": stale_days, "stale": stale,
             "avg": round(sum(days) / len(days), 1) if days else 0.0}
 
@@ -61,8 +93,8 @@ def run(db: Any, args: Any) -> int:
     FROM projects p WHERE p.status = 'open'
     """
     data = compute(db.conn.execute(sql).fetchall(),
-                   stale_days=getattr(args, "stale_days", STALE_DAYS),
-                   top=getattr(args, "top", 10))
+                   stale_days=getattr(args, "stale_days", None),
+                   top=getattr(args, "top", None))
     if data["total"] == 0:
         print("还没有可统计的项目（库里没有带跟进记录的项目）")
         return 0
