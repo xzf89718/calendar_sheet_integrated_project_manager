@@ -379,6 +379,45 @@ fields.json 和需求发给 AI（如"加一列'竞争对手'，字符串，放�
 后面"）→ 贴回 → 重启生效；启动报错就把报错发回给 AI。本文档
 就是写给 AI 看的说明书。
 
+
+## 10.11 notify —— 邮件推送（v6.9.0，可缺省）
+
+```json
+"notify": {
+  "email": {
+    "enabled": false,
+    "host": "smtp.qq.com",
+    "port": 465,
+    "user": "me@qq.com",
+    "password_env": "PM_SMTP_PASSWORD",
+    "to": ["me@qq.com"],
+    "from": "",
+    "tls": "ssl",
+    "subject_prefix": "[项目跟进]"
+  }
+}
+```
+
+| 键 | 默认 | 效果 |
+|---|---|---|
+| `enabled` | `false` | 关着时 `workbench_ui mail` 只提示"没开"，不连服务器 |
+| `host` / `port` | — / `465` | SMTP 服务器与端口 |
+| `user` | — | 登录账号 |
+| `password_env` | — | **环境变量名**，密码/授权码放环境变量里，绝不写进这个文件 |
+| `to` | — | 收件人，数组或 `"a@x;b@x"` 都行 |
+| `from` | 同 `user` | 发件人显示地址 |
+| `tls` | `ssl` | `ssl`（465）/ `starttls`（587）/ `none` |
+| `subject_prefix` | `[项目跟进]` | 标题前缀 |
+
+用法：
+
+```bash
+workbench_ui mail --dry-run   # 只打印要发的正文，不连服务器、不读密码
+workbench_ui mail             # 真发；失败会给出"怎么办"
+```
+
+发的是**待跟进三档**（逾期 / 今天 / 本周）摘要，内容与 `workbench_ui due` 同源。
+
 ## 附录：SQL 速查（贴合本框架）
 
 数据模型：`projects` + `snapshots`（一条跟进一行），平铺、ISO 日期。

@@ -237,6 +237,23 @@ def cmd_notify(a: argparse.Namespace) -> None:
         db.close()
 
 
+def cmd_mail(a: argparse.Namespace) -> None:
+    from pm_workbench.core import mailer, runlog
+    db = bc.open_db()
+    try:
+        if a.dry_run:
+            subject, body = mailer.build_digest(db)
+            print(f"标题：{subject}")
+            print()
+            print(body)
+            return
+        subject, info = mailer.send_due_digest(db)
+    finally:
+        db.close()
+    runlog.log("发邮件", subject=subject, result=info)
+    print(f"已发送：{subject}（{info}）")
+
+
 def cmd_cal(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
@@ -354,6 +371,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("backup", help="库备份")
 
     sub.add_parser("notify", help="今日项目事项（打印到终端）")
+
+    sp = sub.add_parser("mail", help="把待跟进摘要发到邮箱（notify.email）")
+    sp.add_argument("--dry-run", dest="dry_run", action="store_true",
+                    help="只打印要发的内容，不连服务器")
 
     sp = sub.add_parser("due", help="待跟进：逾期 / 今天 / 本周 / 未排期")
     sp.add_argument("--today", default=None, metavar="YYYY-MM-DD",

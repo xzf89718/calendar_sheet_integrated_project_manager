@@ -62,6 +62,9 @@ class WorkbenchWindow(tk.Tk):
             from pm_workbench.core.config import BASE_DIR
             db_path = os.path.join(BASE_DIR, CFG.db_name)
         self.db_path = db_path
+        # 运行日志（v6.9.0）：记启动耗时与关闭时长，只记事实不记业务内容
+        import time
+        self._t0 = time.perf_counter()
         # 定时器登记表（v6.6.1）：销毁窗口时逐个 cancel，见 destroy()
         self._after_ids: dict[str, str] = {}
         # 已有 db 文件：必须能用，不能用就报错退出
@@ -165,10 +168,12 @@ class WorkbenchWindow(tk.Tk):
     def destroy(self) -> None:
         for key in list(getattr(self, "_after_ids", {})):
             self._after_drop(key)
-        # 正常关闭：盖个时间戳，下次启动据此判断"上次是不是异常退出"
-        from pm_workbench.core import diag
+        # 正常关闭：盖个时间戳（判断"上次是不是异常退出"）并记一笔运行时长
+        from pm_workbench.core import diag, runlog
         try:
             diag.mark_clean_exit()
+            import time
+            runlog.shutdown(time.perf_counter() - self._t0)
         except Exception:
             pass
         super().destroy()
@@ -372,6 +377,22 @@ class WorkbenchWindow(tk.Tk):
         self._after_keep("notify_loop", 30 * 60 * 1000, self._notify_loop)
         self._bind_hotkeys()
         self._check_last_crash()
+        self._log_startup()
+
+    # 启动那一笔：版本 / 库 / 项目数 / 视图 / 启动耗时（毫秒）
+    def _log_startup(self) -> None:
+        from pm_workbench.core import diag, runlog
+        try:
+            n = self.db.conn.execute(
+                "SELECT COUNT(*) FROM projects WHERE status='open'"
+            ).fetchone()[0]
+        except Exception:
+            n = None
+        import time
+        runlog.startup(version=diag.app_version(),
+                       db_name=os.path.basename(self.db_path),
+                       projects=n, view=self.view,
+                       elapsed_ms=int((time.perf_counter() - self._t0) * 1000))
 
     # 上次是"崩着退"的话，开窗就给一句：日志在哪、发给谁（不弹窗打扰）
     def _check_last_crash(self) -> None:
