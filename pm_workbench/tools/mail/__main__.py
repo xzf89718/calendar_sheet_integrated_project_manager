@@ -104,6 +104,13 @@ def main(argv: "list | None" = None) -> int:
     sv = sub.add_parser("serve", help="常驻：每天固定时间发一次")
     sv.add_argument("--at", default="09:00", help="发送时间 HH:MM（默认 09:00）")
 
+    sc = sub.add_parser("schedule", help="挂进系统计划任务（每天自动发）")
+    ssc = sc.add_subparsers(dest="sched")
+    si = ssc.add_parser("install", help="注册每日任务")
+    si.add_argument("--at", default="09:00", help="发送时间 HH:MM（默认 09:00）")
+    ssc.add_parser("uninstall", help="删除任务")
+    ssc.add_parser("status", help="查看任务状态 / cron 行")
+
     cf = sub.add_parser("config", help="把参数写进 mail.json")
     cf.add_argument("--force", action="store_true", help="覆盖已有配置")
     for opt, key, hint in (
@@ -145,6 +152,16 @@ def main(argv: "list | None" = None) -> int:
         return 0
     if cmd == "dry-run":
         return _send_once(dry_run=True)
+    if cmd == "schedule":
+        from pm_workbench.tools.mail import schedule_core as sched
+        action = a.sched or "status"
+        if action == "install":
+            print(sched.install(a.at))
+        elif action == "uninstall":
+            print(sched.uninstall())
+        else:
+            print(sched.status())
+        return 0
     if cmd == "serve":
         return _serve(a.at)
     return _send_once()

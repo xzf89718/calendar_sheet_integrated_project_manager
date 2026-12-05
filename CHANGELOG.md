@@ -2,6 +2,15 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.10.0**（2026-12-05，E 批第二半：邮件计划任务）
+  - `mail schedule install --at 09:00`：Windows 用 `schtasks` 注册名为
+    `pm_workbench_mail` 的每日任务，跑的是 `"<当前解释器>" -m pm_workbench.tools.mail send`
+    ——**不依赖 PATH 上的短命令**，换终端/换 shell 都能跑
+  - `mail schedule status` / `uninstall`：查状态、卸掉；任务不存在时给人话而不是报错
+  - macOS/Linux **不擅自改 crontab**：`status` 把该加的那行打出来，用户自己 `crontab -e`
+  - 失败一律「问题 + 怎么办」（权限不足 → 用管理员重开终端），不吐 traceback
+  - 测试 +4：命令行与 cron 行 / install 的 schtasks 参数 / 失败转人话 / 未注册时的 status
+
 - **v6.9.0**（2026-12-05，E 批第一半：运行日志 + 邮件提醒）
   - **运行日志 `core/runlog.py`**：`logs/run-YYYYMMDD.log` 一行事件一条流水，
     只记事实（启动耗时、项目数、发信结果），**不记业务内容**；按天分文件、

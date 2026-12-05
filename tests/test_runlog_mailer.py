@@ -227,3 +227,68 @@ def test_mail_test_message_hides_password():
     assert "测试邮件" in subject
     assert "smtp.test:465" in body and "me@test" in body
     assert "超级机密" not in body and "password" not in body.lower()
+
+
+def test_schedule_command_and_cron_line():
+    """计划任务跑的是同一个解释器 + 模块名，不依赖 PATH 上的短命令。"""
+    from pm_workbench.tools.mail import schedule_core as sched
+
+    cmd = sched.command()
+    assert "-m pm_workbench.tools.mail send" in cmd
+    line = sched.cron_line("18:30")
+    assert line.startswith("30 18 * * *")
+    assert "pm_workbench.tools.mail send" in line
+
+
+def test_schedule_install_windows(monkeypatch):
+    """install 调 schtasks：参数里有任务名、时间、命令行。"""
+    from pm_workbench.tools.mail import schedule_core as sched
+
+    seen = {}
+
+    class R:
+        returncode = 0
+        stdout = stderr = ""
+
+    def fake(args):
+        seen["args"] = args
+        return R()
+
+    monkeypatch.setattr(sched.os, "name", "nt")
+    monkeypatch.setattr(sched, "_run", fake)
+    msg = sched.install("07:05")
+    assert "07:05" in msg
+    args = seen["args"]
+    assert args[0] == "schtasks" and "pm_workbench_mail" in args
+    assert "07:05" in args and any("mail send" in x for x in args)
+
+
+def test_schedule_install_failure_is_human(monkeypatch):
+    import pytest
+
+    from pm_workbench.tools.mail import schedule_core as sched
+
+    class R:
+        returncode = 1
+        stdout = ""
+        stderr = "拒绝访问"
+
+    monkeypatch.setattr(sched.os, "name", "nt")
+    monkeypatch.setattr(sched, "_run", lambda args: R())
+    with pytest.raises(sched.UserError) as ei:
+        sched.install("09:00")
+    assert "注册计划任务失败" in ei.value.message
+    assert "管理员" in ei.value.hint
+
+
+def test_schedule_status_when_missing(monkeypatch):
+    from pm_workbench.tools.mail import schedule_core as sched
+
+    class R:
+        returncode = 1
+        stdout = ""
+        stderr = "找不到"
+
+    monkeypatch.setattr(sched.os, "name", "nt")
+    monkeypatch.setattr(sched, "_run", lambda args: R())
+    assert "还没注册" in sched.status()
