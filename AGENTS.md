@@ -127,7 +127,8 @@
 在数据目录里直接跑）；③ 冻结 = exe 目录 / 源码 = 包往上三级 = 仓库根）：
 `fields.json`、数据库、`backups/`、`exports/`、`logs/`（错误日志，已 gitignore）
 都在它下面。**计划与方案**：
-路线图 `docs/roadmap.md`，实施前评估 `docs/*-plan.md`，任务手册 `docs/tasks/`。
+路线图 `docs/roadmap.md`，**当前执行队列** `docs/plan-next.md`（按难度排好、
+一次只做一块、每块单独审批），实施前评估 `docs/*-plan.md`，任务手册 `docs/tasks/`。
 
 ## ④ 任务与技能（场景 → 该读的文件）
 
