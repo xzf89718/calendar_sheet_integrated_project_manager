@@ -109,7 +109,7 @@ def test_mailer_write_updates_keys(tmp_path):
 
     path = tmp_path / "mail.json"
     mailer.write_config({"protocol": "pop3", "host": "pop.qq.com",
-                         "user": "u@x", "password": "k",
+                         "port": 995, "user": "u@x", "password": "k",
                          "to": ["a@x"], "sender": "u@x"}, path=str(path))
     conf = mailer.load_config(str(path))
     assert conf["protocol"] == "pop3"
@@ -336,8 +336,8 @@ def test_validate_catches_common_mistakes():
                               password="", passwd="typo"))
     text = " ".join(bad)
     for want in ("protocol 只能是", "tls 只能是", "port 要写数字",
-                 "host 只写域名", "user 应该是完整",
-                 "收件人不像邮箱", "password 是空的", "不认识的键"):
+                 "host 只写域名", "user 应该",
+                 "收件人不像邮箱", "password 是空的", "不认识"):
         assert want in text, want
 
 

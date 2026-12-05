@@ -209,6 +209,9 @@ def write_config(updates: "dict | None" = None, path: "str | None" = None,
     from pm_workbench.core.errors import UserError
 
     target = path or config_path()
+    updates = dict(updates or {})
+    if "sender" in updates:              # 调用方可能用内部名，落盘统一成 from
+        updates["from"] = updates.pop("sender")
     data = dict(TEMPLATE)
     if os.path.exists(target):
         if not force and not updates:
