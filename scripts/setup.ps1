@@ -68,6 +68,8 @@ function Show-StalePathHits([string[]]$names) {
             Write-Host ("  an old copy of this project looks like a flaky command.")
             Write-Host ("  fix: keep ONE copy - run scripts\setup.ps1 there, and")
             Write-Host ("       remove the other folders from PATH (or just delete them).")
+            Write-Host ("       after cleaning PATH, RESTART this terminal: an open shell")
+            Write-Host ("       keeps the env it was started with, so it still sees them.")
         }
     }
 }
