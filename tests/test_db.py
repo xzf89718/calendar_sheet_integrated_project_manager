@@ -725,3 +725,59 @@ def test_fresh_database_has_every_configured_column(cfg, tmp_path):
         assert set(CFG.names) <= cols
     finally:
         d.close()
+
+
+# ---------- v6.6.0：日历取数下沉 SQL ----------
+
+def test_calendar_entries_filter_by_month_in_sql(cfg, tmp_path):
+    """只返回当月有日期的项目；跨月项目出现在各自月份。"""
+    from pm_workbench.core import db as _dbm
+    d = _dbm.Database(str(tmp_path / "cal.db"))
+    try:
+        a = d.create_project(customer="一月")
+        d.add_snapshot(a, customer="一月", start_date="2026-01-05")
+        b = d.create_project(customer="二月")
+        d.add_snapshot(b, customer="二月", start_date="2026-02-10",
+                       next_followup="2026-01-20")
+        jan = d.calendar_entries(2026, 1)
+        feb = d.calendar_entries(2026, 2)
+        assert {e["project_id"] for e in jan} == {a, b}   # b 的一月在 1 月
+        assert {e["project_id"] for e in feb} == {b}
+        assert all(e["date"].startswith("2026-01") for e in jan)
+    finally:
+        d.close()
+
+
+def test_calendar_entries_filtered_applies_filters_and_keywords(cfg, tmp_path):
+    """筛选后的日历走同一条 SQL：列筛选、搜索词与月份同时生效。"""
+    from pm_workbench.core import db as _dbm
+    d = _dbm.Database(str(tmp_path / "cal2.db"))
+    try:
+        a = d.create_project(customer="甲")
+        d.add_snapshot(a, customer="甲", start_date="2026-03-05")
+        b = d.create_project(customer="乙")
+        d.add_snapshot(b, customer="乙", start_date="2026-03-06")
+        only_a = d.calendar_entries_filtered(
+            2026, 3, filters={"customer": ["甲"]})
+        assert [e["project_id"] for e in only_a] == [a]
+        kw = d.calendar_entries_filtered(2026, 3, keywords=["乙"])
+        assert [e["project_id"] for e in kw] == [b]
+        assert d.calendar_entries_filtered(2026, 4) == []
+    finally:
+        d.close()
+
+
+def test_calendar_entries_for_still_works(cfg, tmp_path):
+    """老接口 calendar_entries_for 保持不变（合并/收藏夹历史调用点还在用）。"""
+    from pm_workbench.core import db as _dbm
+    d = _dbm.Database(str(tmp_path / "cal3.db"))
+    try:
+        a = d.create_project(customer="甲")
+        d.add_snapshot(a, customer="甲", start_date="2026-05-05")
+        b = d.create_project(customer="乙")
+        d.add_snapshot(b, customer="乙", start_date="2026-05-06")
+        got = d.calendar_entries_for([a], 2026, 5)
+        assert [e["project_id"] for e in got] == [a]
+        assert d.calendar_entries_for([], 2026, 5) == []
+    finally:
+        d.close()

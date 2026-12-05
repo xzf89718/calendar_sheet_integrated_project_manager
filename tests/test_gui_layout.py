@@ -406,3 +406,24 @@ def test_escape_exits_favorites_mode(app_fav):
     assert a.fav_ids is not None
     a._hot_escape()
     assert a.fav_ids is None
+
+
+def test_calendar_widget_has_no_sql_or_business_logic():
+    """v6.6.0：日历组件只画界面——不许出现 SQL 或直接摸库。"""
+    import pathlib
+    src = pathlib.Path(__file__).resolve().parent.parent / \
+        "pm_workbench" / "ui" / "calendar_gui.py"
+    text = src.read_text(encoding="utf-8")
+    for bad in ("sqlite3", "SELECT ", "conn.execute", "from pm_workbench.core.db"):
+        assert bad not in text, f"calendar_gui.py 不该出现 {bad!r}"
+
+
+def test_alt_digit_binds_dynamic_collections(app):
+    """动态规则夹 = Alt+数字（v6.6.0，不再是 Ctrl+Alt+数字）。"""
+    assert app.bind("<Alt-KeyPress>")
+    assert not app.bind("<Control-Alt-KeyPress>")
+
+
+def test_render_limit_defaults_to_300(cfg):
+    """首屏每页默认 300 行（v6.6.0 从 600 降下来，启动更快）。"""
+    assert cfg.render_limit == 300
