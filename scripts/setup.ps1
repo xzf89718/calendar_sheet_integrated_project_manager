@@ -11,7 +11,7 @@
 # What it does:
 #   1. Creates a "bin" folder in the repo root.
 #   2. Writes one small .cmd shim per command into that folder.
-#   3. Adds the folder to your user PATH (persistent) and to the
+#   3. Updates PATH for THIS session only (-Persist appends to user PATH) and
 #      current session, so the commands work right away.
 #
 # Usage (run once):
@@ -136,17 +136,23 @@ $lines = @(
 Remove-LegacyShim "build_exe"
 Write-Host ("created " + $shim)
 
-# Persistent user PATH update
-$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
-if (-not $UserPath) { $UserPath = "" }
-$entries = $UserPath -split ";" | Where-Object { $_ -ne "" }
-if ($entries -notcontains $Bin) {
-    $newPath = $Bin
-    if ($UserPath) { $newPath = $Bin + ";" + $UserPath }
-    [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
-    Write-Host ("added to user PATH: " + $Bin)
-} else {
-    Write-Host ("already on user PATH: " + $Bin)
+# v6.15.0: by default we do NOT touch the user's persistent PATH (it used to
+# accumulate one entry per copy of this project - eleven of them in one real
+# report). Shims live in this repo's bin/; we only update the CURRENT session
+# and print the one line to add if you really want it permanent.
+#   -Persist : opt into the old behavior (appends bin/ to the user PATH).
+if ($Persist) {
+    $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if (-not $UserPath) { $UserPath = "" }
+    $entries = $UserPath -split ";" | Where-Object { $_ -ne "" }
+    if ($entries -notcontains $Bin) {
+        $newPath = $Bin
+        if ($UserPath) { $newPath = $Bin + ";" + $UserPath }
+        [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+        Write-Host ("added to user PATH (because -Persist): " + $Bin)
+    } else {
+        Write-Host ("already on user PATH: " + $Bin)
+    }
 }
 
 # Current session PATH update
@@ -198,3 +204,8 @@ foreach ($m in $Modules.Keys) {
 Write-Host ("    runmyanalysis    (edits scripts\runmyanalysis.py to configure)")
 Write-Host ("    build_manual     (compile README/manuals into docs/manual.pdf)")
 Write-Host ("    build_exe        (needs: uv sync --group exe)")
+
+Write-Host ""
+Write-Host "This affects the CURRENT session only. To make it permanent yourself, run:"
+Write-Host ('    [Environment]::SetEnvironmentVariable("Path", "' + $Bin + ';" + [Environment]::GetEnvironmentVariable("Path","User"), "User")')
+Write-Host "or re-run this script with -Persist."
