@@ -2,6 +2,29 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.8.0**（2026-12-05，D 批：健壮性收口——错误出口 / 弹窗 / 空状态 / 崩溃提示）
+  - **新增 `core/errors.py`**：`UserError`（一句话 + 怎么办 + 只进日志的 detail）、
+    `render()`、`translate()`（坏路径 / 没权限 / 磁盘满 / 旧库 / 缺列自动翻人话）、
+    `run_main()` 统一兜底。11 个命令行入口（`workbench_ui`、`db_*`、`quick_config`、
+    `db_migrate`）尾部那堆重复的 `try/except NeedMigration` 全换成
+    `sys.exit(errors.run_main(main))`——**用户再也看不到 traceback**
+  - **所有错误都落日志，带类型可检索**：文件名 `error-<时间>-expected.log` /
+    `error-<时间>-unexpected.log`，首行写"类型：可预期（配置/路径/环境问题）"
+    或"类型：未预期（程序缺陷，请报给作者）"；可预期错误把"怎么办"也记进去，
+    未预期才把 traceback 写全。日志目录里 `ls logs/*-unexpected.log` 一眼看出
+    是不是程序缺陷，`*-expected.log` 用来回看"他到底怎么点的" 
+  - **新增 `ui/dialogs.py`**：`error()`（问题 / 怎么办 / **复制详情**一键拷走）、
+    `info()`、`confirm_destructive()`（默认焦点在"取消"，红字标不可恢复）。
+    主窗口 `report_callback_exception` 改用它；回收站的「永久删除 / 清空」改用
+    `confirm_destructive`
+  - **空状态文案**：列表 0 条时按情形说清原因与下一步（还没有项目 / 这个收藏夹还
+    没有项目 / 没有匹配的项目，清筛选 Ctrl+L）
+  - **崩溃可追溯**：正常关窗口写 `logs/last_exit.txt`；启动时若最近的
+    `error-*.log` 比它新，主界面的提示行标红显示"上次异常退出过，日志：…"
+  - 测试 +14：`test_errors.py` 11 条（两行文案 / 5 类异常翻译 / 兜底不吐 traceback /
+    SystemExit 透传 / Ctrl-C / 崩溃标记往返）；`test_gui_layout` +3（弹窗可复制详情 /
+    空状态文案 / 干净退出戳）
+
 - **v6.7.0**（2026-12-05，手册 PDF 汇编器 + 定时器泄漏修复 + 性能复测报告）
   - **新增 `scripts/build_manual_pdf.py` + `scripts/manual_pdf.json`**：把根 README、
     用户手册、功能总览、fields 配置、各子包 README 按清单汇编成**一本 PDF**

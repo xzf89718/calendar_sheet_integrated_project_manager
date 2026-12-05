@@ -49,6 +49,7 @@ from . import algo_pie
 from . import algo_chi2
 import pm_workbench.core.console_io as console_io
 import pm_workbench.core.db_migrate as db_migrate
+import pm_workbench.core.errors as errors
 # 算法表：子命令名 → (内核函数, 一句话说明)。GUI 预留数据源。
 ALGOS = {
     "pie": (algo_pie.cmd_pies, "选定字段取值分布饼图 + 计数（可多字段）"),
@@ -462,4 +463,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(errors.run_main(main))

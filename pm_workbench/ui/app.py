@@ -165,21 +165,40 @@ class WorkbenchWindow(tk.Tk):
     def destroy(self) -> None:
         for key in list(getattr(self, "_after_ids", {})):
             self._after_drop(key)
+        # 正常关闭：盖个时间戳，下次启动据此判断"上次是不是异常退出"
+        from pm_workbench.core import diag
+        try:
+            diag.mark_clean_exit()
+        except Exception:
+            pass
         super().destroy()
 
     # Tk 默认把回调异常打到 stderr——GUI 双击启动时那里没人看得见。
-    # 覆盖它：写 logs/error-*.log，再弹一句"日志在哪"（客户报障只发文件）
+    # 覆盖它：写 logs/error-*.log，再用 dialogs.error 弹"问题 / 怎么办"，
+    # 详情可一键复制（客户报障直接粘贴，不用截图）。
     def report_callback_exception(self, exc: Any, val: Any,
                                   tb: Any) -> None:
-        from pm_workbench.core import diag
-        path = diag.write_exception_log(exc, val, tb,
-                                        context={"数据库": self.db_path})
-        messagebox.showerror(
-            "出错了",
-            "操作失败，已把详细信息写进日志："
-            + (path or "（日志目录不可写）")
-            + "。把这个文件发给作者即可定位问题。",
-            parent=self)
+        from pm_workbench.core import diag, errors
+        from pm_workbench.ui import dialogs
+        # 可预期（路径写错之类）也进日志，但文件名带 -expected，文案直接给"怎么办"
+        known = errors.translate(val)
+        kind = "expected" if known is not None else "unexpected"
+        path = diag.write_exception_log(
+            exc, val, tb,
+            context={"数据库": self.db_path,
+                     "怎么办": known.hint if known is not None else ""},
+            kind=kind)
+        if known is not None:
+            message, hint = known.message, known.hint
+        else:
+            message = f"{type(val).__name__}: {val}"
+            hint = "数据没有被改动。先重试一次；还不行就把「复制详情」的内容发给作者"
+        if path:
+            hint += f"（日志：{os.path.relpath(path)}）"
+        else:
+            hint += "（日志目录写不出去）"
+        dialogs.error(self, "出错了", message, hint=hint,
+                      detail=f"{exc.__name__}\n{val}\n\n{tb}")
 
     def _build_buttons(self) -> None:
         # ---- 按钮行：先于列表打包，保证任何情况下底部按钮都在 ----
@@ -352,6 +371,18 @@ class WorkbenchWindow(tk.Tk):
         self._after_keep("notify_once", 1500, self._notify_today)
         self._after_keep("notify_loop", 30 * 60 * 1000, self._notify_loop)
         self._bind_hotkeys()
+        self._check_last_crash()
+
+    # 上次是"崩着退"的话，开窗就给一句：日志在哪、发给谁（不弹窗打扰）
+    def _check_last_crash(self) -> None:
+        from pm_workbench.core import diag
+        path = diag.crash_since_last_exit()
+        label = getattr(self, "hint_lbl", None)
+        if not path or label is None:
+            return
+        label.config(
+            text=f"上次异常退出过，日志：{os.path.relpath(path)}"
+                 "（发给作者即可定位）", fg="#b00020")
 
     # ---------- 主窗口快捷键（v6.5.2） ----------
     # 设计口径：能用键盘做完"每天的常规动作"，且不和收藏夹的 Ctrl+数字 /
@@ -1156,6 +1187,18 @@ class WorkbenchWindow(tk.Tk):
             self.limit_lbl.config(
                 text=f"第 {start} ~ {end} 条 / 共 {total} 条"
                      f"（筛选和导出仍基于全量）")
+        elif total == 0:
+            # 空状态说清"为什么空、怎么办"，别只显示"共 0 条"
+            if self.fav_ids is not None:
+                self.limit_lbl.config(
+                    text="这个收藏夹还没有项目：在列表里选中后加入")
+            elif self.search_var.get().strip() or any(
+                    v is not None for v in self.col_filters.values()):
+                self.limit_lbl.config(
+                    text="没有匹配的项目：清掉筛选与搜索词（Ctrl+L）再试")
+            else:
+                self.limit_lbl.config(
+                    text="还没有项目：点「新建项目」开始，或从表格导入")
         else:
             self.limit_lbl.config(text=f"共 {total} 条")
         self.prev_btn.config(state="normal" if self.render_offset > 0
