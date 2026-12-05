@@ -1,14 +1,18 @@
 # -*- coding: utf-8 -*-
-# 待跟进摘要邮件的独立模块（v6.9.0）。配置在 mail.json，能一次性发，也能当服务跑。
+# 待跟进摘要邮件的命令行入口（v6.10.0）。配置在 mail.json，能一次性发、能体检、
+# 也能交给系统计划任务每天跑。
 #
-# 用法：
-# python -m pm_workbench.tools.mail init                 生成 mail.json 模板
-# python -m pm_workbench.tools.mail config --user ...     直接写配置
-# python -m pm_workbench.tools.mail --dry-run             只看要发的正文
-# python -m pm_workbench.tools.mail send                  发一次
-# python -m pm_workbench.tools.mail serve --at 09:00      常驻：每天这个点发一次
+# 用法（子命令式；不带子命令 = send）：
+# python -m pm_workbench.tools.mail init                    生成 mail.json 模板
+# python -m pm_workbench.tools.mail config --user ...        把参数写进 mail.json
+# python -m pm_workbench.tools.mail check [--connect]        体检配置；--connect 试连不发信
+# python -m pm_workbench.tools.mail test [--to ...]          发一封测试邮件（只报配置摘要）
+# python -m pm_workbench.tools.mail dry-run                  只看要发的正文
+# python -m pm_workbench.tools.mail send                     发一次
+# python -m pm_workbench.tools.mail serve --at 09:00         常驻：每天这个点发一次
+# python -m pm_workbench.tools.mail schedule install|status|pause|resume|uninstall
 #
-# 只读库、只发信；不碰任何业务数据。
+# 只读库、只发信；不碰任何业务数据。失败一律「问题 + 怎么办」，不吐 traceback。
 
 import argparse
 import sys

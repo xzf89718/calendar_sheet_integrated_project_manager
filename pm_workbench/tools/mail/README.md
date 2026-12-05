@@ -24,11 +24,22 @@ mail schedule uninstall             # 卸掉
 - 每次发送都记一笔到 `logs/run-YYYYMMDD.log`；失败转成「问题 + 怎么办」，
   并写 `logs/error-*-expected.log`
 
+## 事后怎么改
+
+```bash
+mail config --subject-prefix "[周跟进]"   # 只改某一项，其余保持
+mail init --force                        # 推倒重来（会覆盖凭据）
+mail check --connect                     # 改完先体检，再等下一次定时发送
+```
+
 ## 计划任务
 
 `mail schedule install --at 09:00` 在 Windows 上注册名为 `pm_workbench_mail` 的每日任务，
 跑的是 `"<当前解释器>" -m pm_workbench.tools.mail send`（不依赖 PATH 上的短命令）。
 macOS/Linux 不擅自改 crontab，`mail schedule status` 会把该加的那行打出来，自己 `crontab -e` 粘进去。
+
+事后调整：改时间就重跑一次 `install --at 18:30`（同名覆盖）；临时不想发用 `pause`，
+第二天 `resume`；彻底不要用 `uninstall`。
 
 ## 风险与边界（装之前先看一眼）
 

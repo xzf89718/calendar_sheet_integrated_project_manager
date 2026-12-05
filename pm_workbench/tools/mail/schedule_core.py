@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 # 职责：把"每天发一次待跟进摘要"挂进系统的计划任务——Windows 用 schtasks，
 #   macOS/Linux 给一行 crontab（不擅自改用户的 crontab）。
-# 对外入口：TASK_NAME、command()、install()、uninstall()、status()、cron_line()。
+# 对外入口：TASK_NAME、command()、cron_line()、install()、uninstall()、
+#   status()、pause()、resume()。
 # 依赖：标准库 subprocess/sys/os；Windows 的 schtasks 命令。
-# 约束：只增删**自己那一条**任务（名字固定 pm_workbench_mail），不碰别人的；
+# 约束：只增删/启停**自己那一条**任务（名字固定 pm_workbench_mail），不碰别人的；
 #   失败翻成 UserError（带"怎么办"），不抛 traceback。
 import os
 import subprocess

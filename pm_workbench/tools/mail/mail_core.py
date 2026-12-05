@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 # 职责：每日待跟进摘要的邮件推送。配置是**独立的一份 `mail.json`**（与 fields.json
 #   同目录，已 gitignore），不进版本库、也不塞进 fields.json——凭据单独一处好管。
-# 对外入口：CONFIG_NAME、config_path()、load_config()、write_config()、
-#   preset()、build_digest()、send()、send_due_digest()。
+# 对外入口：CONFIG_NAME、TEMPLATE、PRESETS、config_path()、preset()、validate()、
+#   load_config()、write_config()、build_digest()、build_test_message()、send()、
+#   send_due_digest()、check_connection()。
 # 依赖：标准库 json/smtplib/ssl/email；core.config（BASE_DIR）、core.notifier、
 #   core.errors。
 # 约束：发信一律走 SMTP；`protocol`（imap/pop3/smtp，默认 imap）只决定预设端口与
 #   "用邮箱第三方授权码"这套口径。密码就存在 mail.json 里——该文件已 gitignore，
-#   POSIX 下写盘时顺带 chmod 600。发送失败抛 UserError（带"怎么办"）。
+#   POSIX 下写盘时顺带 chmod 600。配置先过 validate()（一次报全所有问题），
+#   发送/连接失败一律抛 UserError（带"怎么办"）。
 import os
 import re
 import smtplib
