@@ -23,6 +23,15 @@
     新增 `test_manual_pdf.py` 13 条（清单校验 4 / 块解析 3 / 内联 3 / 端到端出 PDF 1 /
     默认清单与真实文件对账 1）
   - setup：`setup.ps1` / `setup.sh` 增 `build_manual` 短命令
+  - **文档重排：命令提到前台**。新增 [`docs/commands.md`](docs/commands.md)——13 个
+    一字命令按"每天都用 / 整理数据 / 出报告 / 出文档 / 改配置 / 打包"分优先级，
+    每条给典型用法与例子；根 README 的安装改成**四步**（装 uv → `uv sync` →
+    启动 → **跑一次 setup**），装完给一张带优先级的命令表；`scripts/README.md`
+    不再自称"开发者脚本 / 普通用户别碰"，改口径为"每天都会用到的那几条命令的落点"；
+    `docs/user-guide.md` 的源码路线、`docs/features.md` 的分析示例、
+    `pm_workbench/ui/README.md` 都改成短命令并链到命令速查
+  - 手册 PDF 版式：章首用 `PageBreakIfNotEmpty`（不再留空白页）、图与图注统一居中、
+    紧跟图片的粗体短行按图注居中；清单加进 `docs/commands.md`（共 17 篇 / 56 页）
 
 - **v6.6.0**（2026-12-05，C 批：日历 SQL 下沉 + GUI 启动优化 + README 拆分）
   - **日历取数下沉 SQL**：`db._calendar_rows` 把月份条件写进 `WHERE`

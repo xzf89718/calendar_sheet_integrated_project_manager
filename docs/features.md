@@ -86,9 +86,14 @@ JSON 就是另一个软件——三个现成形态的新建表单：
 ## 分析：分布饼图与时间线
 
 ```bash
-uv run python -m pm_workbench.tools.db_analysis pie --field 阶段        # 分布饼图（PNG + 数据 CSV）
-uv run python -m pm_workbench.tools.db_analysis timeline --split        # 项目时间线（HTML，可缩放）
+# 跑过 scripts/setup.* 之后就是这样敲；没跑就换成 uv run python -m pm_workbench.tools.db_analysis
+db_analysis pie --field 阶段        # 分布饼图（PNG + 数据 CSV）
+db_analysis timeline --split        # 项目时间线（HTML，可缩放）
+db_analysis chi2 --row city --col status   # 两分类变量卡方检验
 ```
+
+全部命令（含复制/追加/分拆/赋值/合并/周报清洗/一键跑批/拼手册 PDF）见
+[commands.md](commands.md)。
 
 <img src="../figure/pie.png" alt="分布饼图" width="420">
 <img src="../figure/timeline.png" alt="项目时间线图" width="700">

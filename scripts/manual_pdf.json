@@ -13,6 +13,7 @@
   "include_images": true,
   "documents": [
     { "path": "README.md", "title": "总览" },
+    { "path": "docs/commands.md", "title": "命令速查：装一次 setup，之后打一个字就能用" },
     { "path": "docs/user-guide.md", "title": "用户手册：安装、备份、升级、排障" },
     { "path": "docs/features.md", "title": "功能总览" },
     { "path": "FIELDS-CONFIG.md", "title": "fields.json 配置详解" },
@@ -27,6 +28,6 @@
     { "path": "pm_workbench/tools/weekreport_clean/README.md", "title": "工具：周报清洗 weekreport_clean" },
     { "path": "pm_workbench/tools/db_analysis/README.md", "title": "工具：分析 db_analysis" },
     { "path": "pm_workbench/tools/db_recycled/README.md", "title": "工具：回收站 db_recycled" },
-    { "path": "scripts/README.md", "title": "附录：开发者脚本" }
+    { "path": "scripts/README.md", "title": "附录：setup 装了什么" }
   ]
 }

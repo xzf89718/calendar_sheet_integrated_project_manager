@@ -20,8 +20,12 @@
   找数据：在数据目录里打开命令行再跑，它就用这个目录的 `fields.json` 与 `.db`；
   这个目录里没有 `fields.json` 才会去用程序目录那份。想固定指定：设 `PW_HOME`。
 
-**源码方式（开发者/自己改配置的人）**：见 `README.md` 第一节，
-`uv sync` 后 `uv run python main.py`。
+**源码方式（自己改配置 / 用命令行工具的人）**：见 `README.md` 第一节——
+`uv sync` 装依赖 → `uv run python main.py` 启动 → **再跑一次 `scripts/setup.ps1`
+（Windows）或 `scripts/setup.sh`（macOS/Linux）**，把 13 个工具装成一字命令。
+装完就能直接敲 `workbench_ui` / `db_migrate upgrade 库.db` / `db_merge check ...`
+这些命令，不用再记 `uv run python -m ...`。每条命令干什么、什么时候用，
+见 `docs/commands.md`。
 
 ## 2. 我的东西都在哪
 

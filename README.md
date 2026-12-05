@@ -39,20 +39,47 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
 ```bash
-# 2. 解压后进入文件夹，按 pyproject.toml + uv.lock 建 .venv 并装依赖
+# 2. 解压后进入这个文件夹，按 pyproject.toml + uv.lock 建 .venv 并装依赖
 uv sync
 
 # 3. 启动
 uv run python main.py
-
-# 通配：任何子命令都走 uv run
-uv run python -m pm_workbench.tools.db_analysis pie --field city
 ```
 
-数据文件首次启动自动创建，与程序同目录。单字命令（`setup.*` 生成的
-`db_copy` / `workbench_ui` 等）按"当前目录优先"找配置：在哪个目录里跑，
-就用那个目录的 `fields.json` 与 `.db`；当前目录没有 `fields.json` 才回退
-到仓库根。想强制指定数据目录，设环境变量 `PW_HOME`。
+**4. 再跑一次 setup，把 13 个命令装成一字命令**（Windows 另有 `build_exe`）（强烈建议，别跳过——
+往后文档里的命令都按这个写法；不做也能用，就是每条前面得补
+`uv run python -m ...`）：
+
+```powershell
+# Windows（PowerShell）
+powershell -ExecutionPolicy ByPass -File scripts/setup.ps1
+```
+
+```bash
+# macOS / Linux（bash）
+bash scripts/setup.sh
+```
+
+重开一个终端，然后就能直接敲：
+
+| 优先级 | 命令 | 干什么 |
+|---|---|---|
+| **每天** | `workbench_ui` | 打开主界面 |
+| **每天** | `workbench_ui due` | 今天/本周/逾期该跟进谁 |
+| **每天** | `db_migrate upgrade 库.db` | 新版提示旧库要升级时跑它（先备份再动） |
+| 整理数据 | `db_copy` / `db_append` / `db_split` / `db_assign` / `db_recycled` | 复制、追加、分拆、批量赋值、回收站 |
+| 整理数据 | `db_merge check/plan/approve/apply` | 跨库三方合并：先出中间文件人审，批准才写库 |
+| 出报告 | `db_analysis` / `weekreport_clean` / `runmyanalysis` | 饼图·时间线·卡方 / 周报清洗 / 一键跑批 |
+| 出文档 | `build_manual` | 把仓库里所有 README 汇编成一本 PDF |
+| 改配置 | `quick_config check/gui/init/explain` | fields.json 体检与图形化编辑 |
+| 打包 | `build_exe` | PyInstaller 出 `dist/`（仅 Windows，先 `uv sync --group exe`） |
+
+每条命令的用法、典型场景和例子见 **[docs/commands.md](docs/commands.md)**；
+命令自带的 `--help` 里有全部开关。
+
+数据文件首次启动自动创建，与程序同目录。这些命令按"当前目录优先"找配置：
+在哪个目录里跑，就用那个目录的 `fields.json` 与 `.db`；当前目录没有
+`fields.json` 才回退到仓库根。想强制指定数据目录，设环境变量 `PW_HOME`。
 
 出问题先跑自检；更省事的办法是打一个**诊断包**（自检 + 最近 3 个错误日志 +
 配置摘要 + 库结构，只含计数与结构、不含业务内容）：
@@ -62,11 +89,11 @@ uv run python main.py --selfcheck     # 打包版：sales_pm.exe --selfcheck
 uv run python main.py --doctor        # 打包版：sales_pm.exe --doctor
 ```
 
-看当天/本周该跟进谁：
+看当天/本周该跟进谁（跑过 setup 就直接 `workbench_ui due`）：
 
 ```bash
-uv run python -m pm_workbench.ui due          # 逾期 / 今天 / 本周 / 未排期
-uv run python -m pm_workbench.ui due --json   # 给脚本或手机端用
+workbench_ui due          # 逾期 / 今天 / 本周 / 未排期
+workbench_ui due --json   # 给脚本或手机端用
 ```
 
 安装、备份、升级、排障的完整说明见 **[docs/user-guide.md](docs/user-guide.md)**。
@@ -98,13 +125,14 @@ uv run python -m pm_workbench.ui due --json   # 给脚本或手机端用
 | 想看什么 | 去哪看 |
 |----------|--------|
 | **拿到就能用**：装 / 备份 / 升级 / 出问题怎么办 / 常见问题 | [docs/user-guide.md](docs/user-guide.md) |
+| **全部命令速查**：13 个一字命令的用途、场景、例子（装完就该看这页） | [docs/commands.md](docs/commands.md) |
 | **功能总览**：主窗口、快捷键、新建与跟进、追溯、周报、分析、七个工具 | [docs/features.md](docs/features.md) |
 | 三个产品形态（销售/求职/实验，换形态教程） | [example/README.md](example/README.md) |
 | fields.json 逐条配置详解 + SQL 速查 | [FIELDS-CONFIG.md](FIELDS-CONFIG.md) |
 | 命令行工作台（全部 GUI 功能的 CLI 版）+ 界面/日历/列表操作详解 | [pm_workbench/ui/README.md](pm_workbench/ui/README.md) |
 | 表单配置工具（`quick_config`） | [pm_workbench/cli/quick_config/README.md](pm_workbench/cli/quick_config/README.md) |
 | 复制 / 追加 / 分拆 / 赋值 / 跨库合并 / 周报清洗 / 分析 / 回收站 | `pm_workbench/tools/<模块>/README.md` |
-| 开发者脚本（setup / 打包 exe / 一键分析 / 大文件体检 / 汇编手册 PDF） | [scripts/README.md](scripts/README.md) |
+| 脚本本体（setup 装了什么、手册 PDF 清单怎么写、大文件体检） | [scripts/README.md](scripts/README.md) |
 | 想一次读完所有文档 | 跑 `uv run python scripts/build_manual_pdf.py` → 生成 `docs/manual.pdf`（清单见 [scripts/manual_pdf.json](scripts/manual_pdf.json)） |
 | 开发计划与路线图 | [docs/plan-next.md](docs/plan-next.md)、[docs/roadmap.md](docs/roadmap.md) |
 | 全部版本更新历史 | [CHANGELOG.md](CHANGELOG.md) |
