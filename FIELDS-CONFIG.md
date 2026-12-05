@@ -339,7 +339,7 @@ python -m pm_workbench.cli.quick_config init                      # 生成一份
 | `calendar.max_per_day_view` | 5 | 纯日历视图（`--view calendar`）每格最多显示几条；可配 1~5，缺本键按 5 处理（v3.4.2） |
 | `calendar_labels.start / followup / close` | 开始/跟进/关闭 | **兼容项**：Windows 通知文案仍读它；日历上的显示名与颜色以 calendar_dates 段为准（求职版可改"投递/检查点/结项"） |
 | `editor.width / height / entry_width / text_width` | 840/940/52/50 | 编辑器窗口与输入框尺寸 |
-| `render_limit` | 600 | **每页渲染行数**（翻页式；30万条与600条翻页同速） |
+| `render_limit` | 300 | **每页渲染行数**（翻页式；30万条与300条翻页同速） |
 | `default_view` | 无（=aggregate） | 启动视图缺省：`aggregate`（聚合）/ `calendar`（仅日历）/ `table`（仅表格）；被 `--view` 覆盖（v3.2.0） |
 | `show_icon` | false | 品牌闪屏：启动主界面前屏幕中央显示图标 3 秒（512px 无边框透明底）；被 `--show-icon` / `--no-show-icon` 覆盖（v3.7.1） |
 | `io.import_format / export_format / weekly_format` | excel | GUI 导入/导出/周报的格式只按此配置：`excel` / `csv` 之一；不回写，要改格式改这里（v3.9.0 引入，v3.9.1 定案不回写）。CLI 不走此配置，用 `--csv` 开关 |

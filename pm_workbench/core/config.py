@@ -231,7 +231,7 @@ class Config:
         self.date_check_bounds = (bound.get("start"), bound.get("close"))
         # 表格渲染上限（v2.0 懒渲染）：筛选+排序全量进行，仅显示前 N 条，
         # 数据层（导出/日历/周报/备份/写入）不受影响
-        self.render_limit = int(self.ui.get("render_limit", 600))
+        self.render_limit = int(self.ui.get("render_limit", 300))
         # 默认排序（跟进表模式）：JSON 配置；读取不到或列名有误时
         # 退路 = 按 id 倒序（最新的在最上面），保证不报错
         ds = data.get("default_sort")

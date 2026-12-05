@@ -275,7 +275,7 @@ def test_config_defaults_and_derived(cfg):
     assert cfg.name_fields == ["manufacturer", "customer", "product"]
     assert cfg.status_field == "status"
     assert cfg.calendar_mode == "all"
-    assert cfg.render_limit == 600
+    assert cfg.render_limit == 300      # v6.6.0：默认 600 -> 300
     assert cfg.default_sort == {"column": "id", "desc": True}
 
 

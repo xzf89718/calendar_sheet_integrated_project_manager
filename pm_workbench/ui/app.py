@@ -37,7 +37,7 @@ VIEWS = ("aggregate", "calendar", "table")
 
 # 收藏夹快捷键的目标解析（v6.5.1，纯函数便于单测）：
 #   Ctrl+N        -> 第 N 个**静态**收藏夹（跳过动态规则夹，保持老手感）
-#   Ctrl+Alt+N    -> 第 N 个**动态规则夹**（顺序同收藏夹列表：逾期/今日/本周）
+#   Alt+N         -> 第 N 个**动态规则夹**（顺序同收藏夹列表：逾期/今日/本周）
 #   Ctrl+0        -> 退出收藏夹模式
 # 返回 ("exit" | "rule" | "static" | "none", cid)
 def fav_hotkey_target(n: int, alt: bool, rows: list, rules: dict) -> tuple:
@@ -119,6 +119,9 @@ class WorkbenchWindow(tk.Tk):
                              if self.view == "calendar"
                              else CFG.cal_ui.get("max_per_day", 1)),
                 colors=_kind_colors(),           # 类别颜色：calendar_dates 配置
+                # v6.6.0：构造期不自动刷新——紧接着 _build_list 的 reload
+                # 会刷一次；两次全表扫描是 30k 项目启动慢的主因之一
+                autorefresh=False,
             )
         if self.view == "calendar":
             # 仅日历模式（v3.2.0）：表格 + 按钮行整体移除，日历吃满窗口；
@@ -186,7 +189,7 @@ class WorkbenchWindow(tk.Tk):
             # "共 N 条"同一行（v2.7.2）：小窗口下不会像独立一行那样
             # 被挤出可视区。默认不打包，进入模式时显示
             self.bind("<Control-KeyPress>", self._fav_hotkey)
-        self.bind("<Control-Alt-KeyPress>", self._fav_rule_hotkey)
+        self.bind("<Alt-KeyPress>", self._fav_rule_hotkey)
         tk.Button(btns, text="今日推送",
                   command=self._notify_now).pack(side="left", padx=4)
         tk.Button(btns, text="刷新",
@@ -332,7 +335,7 @@ class WorkbenchWindow(tk.Tk):
 
     # ---------- 主窗口快捷键（v6.5.2） ----------
     # 设计口径：能用键盘做完"每天的常规动作"，且不和收藏夹的 Ctrl+数字 /
-    # Ctrl+Alt+数字 冲突。所有键在输入框里打字时自动让路。
+    # Alt+数字 冲突。所有键在输入框里打字时自动让路。
     def _bind_hotkeys(self) -> None:
         binds = [
             ("<Control-n>", lambda e: self._hot_new()),
@@ -659,14 +662,16 @@ class WorkbenchWindow(tk.Tk):
             if not getattr(self, "cols", None):
                 return []
             if self.mode == "weekly":
-                ids = [r["project_id"] for r in self._filtered_rows()]
-            else:
-                ids = self.db.query_project_ids(
-                    **self._query_kwargs(),
-                    include_closed=self.show_closed)
-            if not ids:
-                return []
-            return self.db.calendar_entries_for(ids, year, month)
+                ids = {r["project_id"] for r in self._filtered_rows()}
+                if not ids:
+                    return []
+                return [e for e in self.db.calendar_snapshots(year, month)
+                        if e["project_id"] in ids]
+            # v6.6.0：列筛选/搜索/月份条件全在一条 SQL 里（db.calendar_entries_filtered），
+            # 不再"先查 id 列表再查日历"——30k 项目时少一次全表扫描
+            kw = self._query_kwargs()
+            return self.db.calendar_entries_filtered(
+                year, month, include_closed=self.show_closed, **kw)
         return self.db.calendar_entries(year, month)
 
     # ---------- 周报导出 ----------
@@ -960,7 +965,7 @@ class WorkbenchWindow(tk.Tk):
         elif kind in ("rule", "static") and cid is not None:
             self._enter_favorites(cid, self.db.collection_name(cid))
 
-    # Ctrl+Alt+数字 是另一条绑定（Tk 的事件模式要分开写）
+    # Alt+数字是另一条绑定（v6.6.0 取代 Ctrl+Alt+数字，避开 Ctrl+数字静态夹）
     def _fav_rule_hotkey(self, ev: tk.Event) -> None:
         self._fav_hotkey(ev, alt=True)
 
@@ -1187,7 +1192,7 @@ SHORTCUTS = (
     ("F5", "刷新列表"),
     ("Ctrl+0", "退出收藏夹模式"),
     ("Ctrl+1~9", "进入第 N 个静态收藏夹"),
-    ("Ctrl+Alt+1/2/3", "动态收藏夹：逾期 / 今日 / 本周"),
+    ("Alt+1/2/3", "动态收藏夹：逾期 / 今日 / 本周"),
     ("Esc", "退出收藏夹模式"),
     ("F1", "这个窗口"),
 )
@@ -1495,7 +1500,7 @@ class FavoritesDialog(tk.Toplevel):
         self.resizable(False, False)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.bind("<Control-KeyPress>", self._hotkey)
-        self.bind("<Control-Alt-KeyPress>", self._rule_hotkey)
+        self.bind("<Alt-KeyPress>", self._rule_hotkey)
 
         # 定位：收藏夹按钮正下方（挡住表格没关系，表格此刻正是
         # 取数/多选的对象；不挡日历）
@@ -1555,7 +1560,7 @@ class FavoritesDialog(tk.Toplevel):
         for cid, name, n in self._rows:
             if self._rules.get(cid):
                 rule_no += 1
-                hint = (f"Ctrl+Alt+{rule_no}" if rule_no <= 9 else "")
+                hint = (f"Alt+{rule_no}" if rule_no <= 9 else "")
                 self.listbox.insert(
                     "end", f"{name}（动态，实时计算）{hint}".rstrip())
             else:

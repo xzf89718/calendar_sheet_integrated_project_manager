@@ -450,7 +450,7 @@
    "entry_width": 52,
    "text_width": 50
   },
-  "render_limit": 600
+  "render_limit": 300
  },
  "calendar_mode": "filtered",
  "_calendar_mode说明": "日历渲染模式：all=当月全部(默认)；filtered=跟随表格筛选。",

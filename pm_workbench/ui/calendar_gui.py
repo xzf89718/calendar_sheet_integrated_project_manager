@@ -32,13 +32,17 @@ class CalendarWidget(tk.Frame):
                  on_entry_click: "Callable[[object], None] | None" = None,
                  on_day_click: "Callable[[str], None] | None" = None,
                  colors: dict | None = None,
-                 max_per_day: int = 1) -> None:
+                 max_per_day: int = 1,
+                 autorefresh: bool = True) -> None:
         super().__init__(master)
         self.get_entries = get_entries
         self.on_entry_click = on_entry_click
         self.on_day_click = on_day_click
         self.colors = dict(KIND_COLORS, **(colors or {}))
         self.max_per_day = max_per_day
+        # v6.6.0：构造期是否立即拉一次数据（默认 True；主窗口传 False，
+        # 由随后的 reload 统一刷新，避免 30k 项目时启动扫两遍全表）
+        self._autorefresh = autorefresh
         today = date.today()
         self.year, self.month = today.year, today.month
         self._build()
@@ -73,7 +77,8 @@ class CalendarWidget(tk.Frame):
                 cell = tk.Frame(grid, bd=1, relief="solid", bg="white")
                 cell.grid(row=r + 1, column=c, sticky="nsew", padx=1, pady=1)
                 self._cells.append(cell)
-        self.refresh()
+        if self._autorefresh:
+            self.refresh()
 
     def _shift(self, delta: int) -> None:
         m = self.month + delta

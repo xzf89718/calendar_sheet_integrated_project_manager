@@ -908,34 +908,9 @@ class Database:
                              month: int) -> list[dict]:
         if not project_ids:
             return []
-        # show_calendar=false 的类别不上日历（v2.6.0 显示开关）
-        date_items = [(k, f) for k, f, _l, _c in CFG.calendar_dates
-                      if f and CFG.calendar_show.get(k, True)]
-        cal_names = [f for _k, f in date_items]
-        name_cols = [c for c in CFG.name_fields if c in SNAPSHOT_FIELDS]
-        select_cols = ", ".join(f"s.{c}" for c in cal_names + name_cols)
-        ph = ",".join("?" * len(project_ids))
-        prefix = f"{year:04d}-{month:02d}"
-        kind_tag = {k: l for k, _f, l, _c in CFG.calendar_dates}
-        rows = self.conn.execute(
-            f"""SELECT p.id AS pid, p.title, {select_cols}
-                FROM projects p
-                JOIN snapshots s ON s.id = p.current_id
-                WHERE p.status='open' AND p.id IN ({ph})""",
-            list(project_ids)).fetchall()
-        entries = []
-        for r in rows:
-            name = "-".join(x for x in (r[c] for c in name_cols) if x) \
-                or r["title"]
-            for kind, col in date_items:
-                d = r[col]
-                if d and d.startswith(prefix):
-                    entries.append({
-                        "date": d, "kind": kind,
-                        "text": f"[{kind_tag.get(kind, kind)}] {name}",
-                        "project_id": r["pid"],
-                    })
-        return entries
+        return self.calendar_entries_filtered(
+            year, month, filters={"id": list(project_ids)},
+            include_closed=True)
 
     def calendar_snapshots(self, year: int, month: int) -> list[dict]:
         prefix = f"{year:04d}-{month:02d}"
@@ -1070,22 +1045,50 @@ class Database:
         return chain
 
     # ---------- 日历供给 ----------
-    def calendar_entries(self, year: int, month: int) -> list[dict]:
+    # ---------- 日历取数（v6.6.0：月份条件下推 SQL） ----------
+    # 老实现把"所有在用项目的当前快照"全取回 Python 再按 YYYY-MM 前缀过滤，
+    # 项目一多就线性变慢（30000 项目单月 276ms）。现在月份条件直接进 WHERE，
+    # 只取当月有日期的行；三档日历（全部 / 筛选后 / 收藏夹）共用同一个入口。
+    def _calendar_rows(self, year: int, month: int,
+                       filters: "dict | None" = None,
+                       keywords: "list | None" = None,
+                       search_fields: "list | None" = None,
+                       include_closed: bool = False) -> tuple:
         prefix = f"{year:04d}-{month:02d}"
-        # 日历类别全配置化（v2.5.0 calendar_dates）：字段/显示名/颜色
+        # 日历类别全配置化（v2.5.0 calendar_dates）：
         # show_calendar=false 的类别不上日历（v2.6.0 显示开关）
         date_items = [(k, f) for k, f, _l, _c in CFG.calendar_dates
                       if f and CFG.calendar_show.get(k, True)]
-        cal_names = [f for _k, f in date_items]
-        # 项目名组合字段由 JSON 的 name_fields 配置（空值跳过）
-        name_cols = [c for c in CFG.name_fields if c in SNAPSHOT_FIELDS]
-        select_cols = ", ".join(f"s.{c}" for c in cal_names + name_cols)
+        if not date_items:
+            return [], [], prefix
+        # 有关键词但没指定字段时，按配置的搜索字段范围搜（GUI 走的就是这条）；
+        # 不兜底会让"只给 keywords"的调用静默不过滤
+        if keywords and not search_fields:
+            search_fields = [f for f in CFG.search_fields
+                             if f in SNAPSHOT_FIELDS]
+        where, args = self._build_where(filters, keywords, search_fields)
+        if not include_closed:
+            where.append("p.status='open'")
+        where.append("(" + " OR ".join(
+            f"substr(cur.{f}, 1, 7) = ?" for _k, f in date_items) + ")")
+        args += [prefix] * len(date_items)
         rows = self.conn.execute(
-            f"""SELECT p.id AS pid, p.title, {select_cols}
+            f"""SELECT p.id AS pid, p.title,
+                       {', '.join(f'cur.{f}' for _k, f in date_items)},
+                       {', '.join(f'cur.{c}' for c in
+                                  (x for x in CFG.name_fields
+                                   if x in SNAPSHOT_FIELDS)) or 'p.id AS _x'}
                 FROM projects p
-                JOIN snapshots s ON s.id = p.current_id
-                WHERE p.status='open'""").fetchall()
+                JOIN snapshots cur ON cur.id = p.current_id
+                WHERE {' AND '.join(where)}""", args).fetchall()
+        return rows, date_items, prefix
+
+    # 行级月份条件只能保证"这个项目某列落在当月"，所以逐值还要按前缀筛一次：
+    # 否则一个项目 2 月的开始日会因为它的 1 月跟进日把整行带进 1 月日历
+    def _entries_from_rows(self, rows: list, date_items: list,
+                           prefix: str) -> list[dict]:
         label_of = {k: l for k, _f, l, _c in CFG.calendar_dates}
+        name_cols = [c for c in CFG.name_fields if c in SNAPSHOT_FIELDS]
         entries = []
         for r in rows:
             name = "-".join(x for x in (r[c] for c in name_cols) if x) \
@@ -1099,6 +1102,21 @@ class Database:
                         "project_id": r["pid"],
                     })
         return entries
+
+    def calendar_entries(self, year: int, month: int) -> list[dict]:
+        rows, date_items, prefix = self._calendar_rows(year, month)
+        return self._entries_from_rows(rows, date_items, prefix)
+
+    # 跟随表格筛选/搜索的日历（GUI 的 filtered 模式与收藏夹模式走这里）：
+    # 一条 SQL 同时套用列筛选、搜索词与月份条件，不再"先查 id 再查日历"
+    def calendar_entries_filtered(self, year: int, month: int,
+                                  filters: "dict | None" = None,
+                                  keywords: "list | None" = None,
+                                  search_fields: "list | None" = None,
+                                  include_closed: bool = False) -> list[dict]:
+        rows, date_items, prefix = self._calendar_rows(
+            year, month, filters, keywords, search_fields, include_closed)
+        return self._entries_from_rows(rows, date_items, prefix)
 
     def close(self) -> None:
         self.conn.close()

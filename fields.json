@@ -345,7 +345,7 @@
    "entry_width": 52,
    "text_width": 50
   },
-  "render_limit": 600,
+  "render_limit": 300,
   "_show_icon说明": "品牌闪屏开关（v3.7.1）：启动主界面前屏幕中央显示图标 3 秒；缺省 false。命令行 --show-icon / --no-show-icon 覆盖此值。",
   "show_icon": false,
   "io": {
