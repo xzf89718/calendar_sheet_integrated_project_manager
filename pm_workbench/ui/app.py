@@ -302,6 +302,8 @@ class WorkbenchWindow(tk.Tk):
         ysb.pack(side="right", fill="y")
         self.tree.pack(side="left", fill="both", expand=True)
         self.tree.bind("<Double-1>", lambda e: self._open_selected())
+        # v6.5.2：回车 = 打开详情（键盘走查列表）
+        self.tree.bind("<Return>", lambda e: self._open_selected())
         self.tree.bind("<Button-3>", self._header_menu)  # 右键表头=筛选
         self.next_btn = tk.Button(lrow, text="下一页 ▼", state="disabled",
                                   command=self._load_more)
@@ -326,6 +328,85 @@ class WorkbenchWindow(tk.Tk):
         self.after(60 * 1000, self._date_watch_loop)
         self.after(1500, self._notify_today)
         self.after(30 * 60 * 1000, self._notify_loop)
+        self._bind_hotkeys()
+
+    # ---------- 主窗口快捷键（v6.5.2） ----------
+    # 设计口径：能用键盘做完"每天的常规动作"，且不和收藏夹的 Ctrl+数字 /
+    # Ctrl+Alt+数字 冲突。所有键在输入框里打字时自动让路。
+    def _bind_hotkeys(self) -> None:
+        binds = [
+            ("<Control-n>", lambda e: self._hot_new()),
+            ("<Control-f>", lambda e: self._hot_search()),
+            ("<Control-l>", lambda e: self._hot_clear()),
+            ("<Control-b>", lambda e: self._hot_backup()),
+            ("<Control-i>", lambda e: self._hot_import()),
+            ("<Control-s>", lambda e: self._hot_export()),
+            ("<Control-t>", lambda e: self._hot_today()),
+            ("<F5>", lambda e: self._hot_refresh()),
+            ("<F1>", lambda e: self._hot_help()),
+            ("<Escape>", lambda e: self._hot_escape()),
+        ]
+        for seq, fn in binds:
+            self.bind(seq, fn)
+
+    # 正在输入框里打字就不抢键（搜索框 / 编辑器 / 大文本框）
+    def _typing(self) -> bool:
+        w = self.focus_get()
+        return w is not None and w.winfo_class() in (
+            "Entry", "TEntry", "Text", "Spinbox", "TSpinbox")
+
+    def _hot_new(self) -> None:
+        if not self._typing():
+            self._new_project()
+
+    def _hot_search(self) -> None:
+        if self._typing():
+            return
+        self._open_search()
+        # 打开弹窗后把光标放进输入框，直接打字即可
+        popup = self._search_popup
+        if popup is not None and hasattr(popup, "_entry"):
+            popup._entry.focus_set()
+
+    def _hot_clear(self) -> None:
+        if self._typing():
+            return
+        self.search_var.set("")
+        self._clear_filters()
+        self._update_search_btn()
+
+    def _hot_backup(self) -> None:
+        if not self._typing():
+            self._backup()
+
+    def _hot_import(self) -> None:
+        if not self._typing():
+            self._import()
+
+    def _hot_export(self) -> None:
+        if not self._typing():
+            self._export()
+
+    # 日历回今天（只读模式下也能用）
+    def _hot_today(self) -> None:
+        if self._typing() or self.cal is None:
+            return
+        self.cal._today()
+
+    def _hot_refresh(self) -> None:
+        if not self._typing():
+            self.reload()
+
+    def _hot_escape(self) -> None:
+        if self._typing():
+            return
+        if self.fav_ids is not None:
+            self._exit_favorites()
+
+    def _hot_help(self) -> None:
+        if self._typing():
+            return
+        ShortcutHelp(self)
 
     # ---------- 通知 ----------
     # v6.4.0：通知内容从"今天的日历节点"改成"待跟进三档"（逾期/今天/本周），
@@ -1092,6 +1173,47 @@ class WorkbenchWindow(tk.Tk):
 #
 # 关掉弹框搜索条件保留（按钮上会显示当前关键词）；
 # 点"清空"恢复全部并关闭。
+# 快捷键速查（F1）：只读列表，不阻塞主窗口；数据就是下面这张表
+SHORTCUTS = (
+    ("Ctrl+N", "新建项目"),
+    ("Ctrl+E", "编辑 / 添加跟进（在项目详情里）"),
+    ("Enter / 双击", "打开选中的项目详情"),
+    ("Ctrl+F", "搜索（打开搜索框并聚焦）"),
+    ("Ctrl+L", "清除所有列筛选与搜索词"),
+    ("Ctrl+B", "备份数据库"),
+    ("Ctrl+I", "导入表格"),
+    ("Ctrl+S", "导出（格式按 fields.json 配置）"),
+    ("Ctrl+T", "日历回到今天"),
+    ("F5", "刷新列表"),
+    ("Ctrl+0", "退出收藏夹模式"),
+    ("Ctrl+1~9", "进入第 N 个静态收藏夹"),
+    ("Ctrl+Alt+1/2/3", "动态收藏夹：逾期 / 今日 / 本周"),
+    ("Esc", "退出收藏夹模式"),
+    ("F1", "这个窗口"),
+)
+
+
+class ShortcutHelp(tk.Toplevel):
+    def __init__(self, app: Any)-> None:
+        super().__init__(app)
+        self.title("快捷键")
+        self.resizable(False, False)
+        self.transient(app)
+        tk.Label(self, text="快捷键速查", font=("", 12, "bold")).grid(
+            row=0, column=0, columnspan=2, padx=12, pady=(10, 6), sticky="w")
+        for i, (key, what) in enumerate(SHORTCUTS, start=1):
+            tk.Label(self, text=key, anchor="w", fg="#0b5c9c").grid(
+                row=i, column=0, padx=(12, 18), sticky="w")
+            tk.Label(self, text=what, anchor="w").grid(
+                row=i, column=1, padx=(0, 12), sticky="w")
+        tk.Button(self, text="关闭", command=self.destroy).grid(
+            row=len(SHORTCUTS) + 1, column=0, columnspan=2, pady=8)
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.bind("<F1>", lambda e: self.destroy())
+        self.update_idletasks()
+        self.geometry(f"+{app.winfo_rootx() + 80}+{app.winfo_rooty() + 80}")
+
+
 class SearchPopup(tk.Toplevel):
     def __init__(self, master: Any, anchor_btn: Any, var: Any)-> None:
         super().__init__(master)
