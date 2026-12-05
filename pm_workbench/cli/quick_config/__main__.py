@@ -225,7 +225,23 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", help="输出路径（默认程序目录下 template_fields.json）")
     p.add_argument("--force", action="store_true", help="覆盖已存在的文件")
     p.set_defaults(func=cmd_init)
+
+    up = sub.add_parser("upgrade",
+                        help="给已有配置补全缺的段落（只加不改，先备份）")
+    up.add_argument("--path", help="配置文件（默认程序目录下的 fields.json）")
+    up.add_argument("--dry-run", dest="dry_run", action="store_true",
+                    help="只打印会补哪些段落，不写盘")
+    up.set_defaults(func=cmd_upgrade)
     return ap
+
+
+def cmd_upgrade(args: argparse.Namespace) -> int:
+    from pm_workbench.cli.quick_config import upgrade_core
+    target, lines = upgrade_core.upgrade_file(args.path, args.dry_run)
+    print(f"配置：{target}")
+    for line in lines:
+        print("  " + line)
+    return 0
 
 
 def main(argv: "list[str] | None" = None) -> int:

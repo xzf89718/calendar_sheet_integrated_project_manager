@@ -89,7 +89,7 @@ db_merge apply  A.merge.json                   # 真正写库
 
 | 命令 | 干什么 | 例子 |
 |---|---|---|
-| `quick_config` | `fields.json` 的检查器与图形编辑器 | `quick_config check`<br>`quick_config gui`<br>`quick_config init`<br>`quick_config explain city` |
+| `quick_config` | `fields.json` 的检查器与图形编辑器 | `quick_config check`<br>`quick_config gui`<br>`quick_config init`<br>`quick_config explain city`<br>`quick_config upgrade`（老配置补全） |
 
 它做的四件事：`check` 体检（带行号，指出哪个键坏了，还能顺带预检库列）、
 `explain` 解释某个字段或顶层键、`gui` 图形化改字段（多行、必填、列宽这些属性都能改，

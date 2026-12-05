@@ -2,7 +2,7 @@
 
 <img src="../../../figure/gui/quick_config.png" alt="quick_config 图形编辑器：只改值，保存前校验并自动备份">
 
-改配置不用改代码，但改错了要能看懂错在哪。这个子包做四件事：**校验报错带行号**、
+改配置不用改代码，但改错了要能看懂错在哪。这个子包做五件事：**校验报错带行号**、
 **字段/键能查说明**、**图形编辑器（只改值）**、**生成配置模板**。配置格式没动——
 还是纯 JSON，`_` 开头的键照旧当注释。
 
@@ -107,3 +107,18 @@ python -m pm_workbench.cli.quick_config init --out template_fields.json --force
 配置格式维持纯 JSON + `_` 键注释（用户 2026-12-03 定的口径）。JSONC 要自写解析器、
 要容忍尾逗号，收益只是"注释能写成 `//`"；而客户真正踩的坑是**改错了不知道错在哪**，
 所以只做行号级报错。方案见 [docs/quick-config-plan.md](../docs/quick-config-plan.md)。
+
+## 补全 / 升级配置（v6.15.0）
+
+老配置只有表格名和字段，缺 `display_mainsheet` / `calendar_dates` / `search` /
+`templates` / `status` 这些段落时，不用手写：
+
+```bash
+quick_config upgrade --dry-run     # 只看会补哪些段落，不写盘
+quick_config upgrade               # 补上（先备份 fields.json.bak_<时间>）
+```
+
+- **只加不改**：已存在的键一个都不覆盖，你调过的 alias / 开关原样保留
+- 补全规则：列 = 全部字段（alias 取 label）；日历 = 所有 date 字段；
+  搜索 = 所有 text/longtext；status 段取第一个 status 字段的 choices
+- 产出必须过 `lint` 才落盘；校验不过就一行不写

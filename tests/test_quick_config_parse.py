@@ -116,3 +116,52 @@ def test_valid_file_roundtrip_matches_json_loads():
         text = path.read_text(encoding="utf-8")
         data, _pos = pc.load_text(text, path.name)
         assert data == json.loads(text)
+
+
+def test_upgrade_fills_missing_sections(tmp_path):
+    """upgrade：只补缺的段落，已有值一个都不改。"""
+    import json
+
+    from pm_workbench.cli.quick_config import upgrade_core
+
+    minimal = {"fields": [
+        {"name": "start_date", "label": "开始日期", "type": "date"},
+        {"name": "customer", "label": "客户", "type": "text"},
+        {"name": "stage", "label": "阶段", "type": "status",
+         "choices": ["跟进中", "成单"]}],
+        "db_name": "mine.db"}
+    new, changes = upgrade_core.plan(minimal)
+    assert any("display_mainsheet" in c for c in changes)
+    assert new["db_name"] == "mine.db"                     # 已有值不改
+    assert [d["name"] for d in new["display_mainsheet"]] == \
+        ["start_date", "customer", "stage"]
+    assert new["calendar_dates"][0]["field"] == "start_date"
+    assert new["search"]["fields"] == ["customer"]
+    assert new["status"]["field"] == "stage"
+    assert new["status"]["options"] == ["跟进中", "成单"]
+    assert new["default_sort"]["column"] == "start_date"
+
+    # 再跑一次：已经没有可补的
+    again, changes2 = upgrade_core.plan(new)
+    assert changes2 == []
+
+
+def test_upgrade_file_dry_run_and_backup(tmp_path):
+    import json
+
+    from pm_workbench.cli.quick_config import upgrade_core
+
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps({"fields": [
+        {"name": "customer", "label": "客户", "type": "text"}]},
+        ensure_ascii=False), encoding="utf-8")
+    before = p.read_text(encoding="utf-8")
+    _, lines = upgrade_core.upgrade_file(str(p), dry_run=True)
+    assert any("补全" in x for x in lines)
+    assert p.read_text(encoding="utf-8") == before          # dry-run 不写盘
+
+    _, lines = upgrade_core.upgrade_file(str(p))
+    assert any("已写入" in x for x in lines)
+    assert json.loads(p.read_text(encoding="utf-8"))["db_name"]
+    backups = list(tmp_path.glob("fields.json.bak_*"))
+    assert len(backups) == 1
