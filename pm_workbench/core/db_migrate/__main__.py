@@ -18,6 +18,7 @@ import sys
 
 from pm_workbench.core import console_io
 from pm_workbench.core import db_migrate
+import pm_workbench.core.errors as errors
 
 
 def _open_readonly(path: str) -> sqlite3.Connection:
@@ -169,4 +170,4 @@ def main(argv: "list[str] | None" = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(errors.run_main(main))

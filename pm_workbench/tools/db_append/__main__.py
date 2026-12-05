@@ -17,6 +17,7 @@ import pm_workbench.core.db_migrate as db_migrate
 from pm_workbench.core.db import Database
 import pm_workbench.tools.db_append.append_core as core
 import pm_workbench.core.console_io as console_io
+import pm_workbench.core.errors as errors
 def main(argv: list[str] | None = None) -> int:
     console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     ap = argparse.ArgumentParser(
@@ -66,12 +67,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except db_migrate.NeedMigration as e:
-        # v5.20.0：本模块只提示、不迁移——告诉用户去哪儿升级，库一个字节不动
-        print(db_migrate.hint(e), file=sys.stderr)
-        sys.exit(1)
-    except db_migrate.MigrationError as e:
-        print(f"数据库升级失败：{e}", file=sys.stderr)
-        sys.exit(1)
+    sys.exit(errors.run_main(main))

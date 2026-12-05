@@ -31,6 +31,7 @@ from typing import Callable
 import os
 import sys
 import pm_workbench.core.console_io as console_io
+import pm_workbench.core.errors as errors
 # 冻结绑定坑：bench_core 与 __main__ 都以包内绝对导入进入，
 # conftest 对 config/db 等模块量的 patch 才能生效。
 try:
@@ -431,4 +432,4 @@ def main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(errors.run_main(main))

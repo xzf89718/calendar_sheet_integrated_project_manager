@@ -261,3 +261,59 @@ def write_doctor_bundle(out: "str | None" = None) -> "str | None":
     except (OSError, zipfile.BadZipFile):
         return None
     return path
+
+
+# ---------- 异常退出标记（v6.8.0） ----------
+# 正常关窗口时写一个时间戳；下次启动若发现"最近的 error-*.log 比它新"，
+# 说明上次是崩着退的，提示一句"日志在哪"，别让崩溃悄无声息。
+_CLEAN_MARK = "last_exit.txt"
+
+
+def mark_clean_exit() -> None:
+    folder = log_dir()
+    if folder is None:
+        return
+    try:
+        with open(os.path.join(folder, _CLEAN_MARK), "w",
+                  encoding="utf-8") as f:
+            f.write(datetime.now().isoformat(sep=" ", timespec="seconds"))
+    except OSError:
+        pass
+
+
+def last_clean_exit() -> "float | None":
+    folder = log_dir()
+    if folder is None:
+        return None
+    try:
+        return os.path.getmtime(os.path.join(folder, _CLEAN_MARK))
+    except OSError:
+        return None
+
+
+# 上次异常退出返回那条日志的路径（没有就返回 None）
+def crash_since_last_exit() -> "str | None":
+    folder = log_dir()
+    if folder is None:
+        return None
+    clean = last_clean_exit()
+    newest, newest_mtime = None, 0.0
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return None
+    for name in names:
+        if not (name.startswith("error-") and name.endswith(".log")):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            continue
+        if mtime > newest_mtime:
+            newest, newest_mtime = path, mtime
+    if newest is None:
+        return None
+    if clean is not None and newest_mtime <= clean:
+        return None
+    return newest

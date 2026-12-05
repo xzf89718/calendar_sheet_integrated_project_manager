@@ -28,6 +28,7 @@ from .clean_core import (
     clean_rows, find_note_idx, load_rows, weekly_note_label)
 
 import pm_workbench.core.console_io as console_io
+import pm_workbench.core.errors as errors
 # 业务错误：消息直接给用户看，不带 traceback。
 class CliError(Exception):
     pass
@@ -159,4 +160,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(errors.run_main(main))

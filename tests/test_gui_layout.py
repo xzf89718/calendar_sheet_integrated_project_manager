@@ -455,3 +455,80 @@ def test_after_drop_is_idempotent(seeded, tmp_path):
         assert "probe" not in a._after_ids
     finally:
         a.destroy()
+
+
+def test_error_dialog_offers_copy(seeded, tmp_path):
+    """统一错误弹窗：有「问题/怎么办」，点「复制详情」能把全文拷走。"""
+    from pm_workbench.ui import app as _gui
+    from pm_workbench.ui import dialogs
+
+    a = _gui.WorkbenchWindow(db_path=str(tmp_path / "dlg.db"))
+    a.update()
+    try:
+        dialogs.error(a, "出错了", "打不开库", hint="换个目录试试",
+                      detail="Traceback...")
+        a.update()
+        wins = [w for w in a.winfo_children()
+                if w.winfo_class() == "Toplevel"]
+        assert len(wins) == 1
+        win = wins[0]
+        assert win.title() == "出错了"
+        text = "".join(w.cget("text") for w in _labels(win))
+        assert "打不开库" in text and "换个目录试试" in text
+        btn = _find_button(win, "复制详情")
+        assert btn is not None
+        btn.invoke()
+        a.update()
+        copied = a.clipboard_get()
+        assert "打不开库" in copied and "Traceback..." in copied
+        win.destroy()
+    finally:
+        a.destroy()
+
+
+def _labels(widget):
+    out = []
+    for child in widget.winfo_children():
+        if child.winfo_class() == "Label":
+            out.append(child)
+        out.extend(_labels(child))
+    return out
+
+
+def _find_button(widget, text):
+    for child in widget.winfo_children():
+        if child.winfo_class() == "Button" and child.cget("text") == text:
+            return child
+        hit = _find_button(child, text)
+        if hit is not None:
+            return hit
+    return None
+
+
+def test_empty_state_says_what_to_do(seeded, tmp_path):
+    """0 条时不能只写"共 0 条"：要告诉用户为什么空、下一步做什么。"""
+    from pm_workbench.ui import app as _gui
+
+    a = _gui.WorkbenchWindow(db_path=str(tmp_path / "empty.db"))
+    a.update()
+    try:
+        assert "还没有项目" in a.limit_lbl.cget("text")
+        a.search_var.set("根本搜不到的词")
+        a._do_search()          # 搜索是 300ms 防抖，这里直接触发重绘
+        a.update()
+        assert "没有匹配的项目" in a.limit_lbl.cget("text")
+    finally:
+        a.destroy()
+
+
+def test_clean_exit_marker_written(seeded, tmp_path, monkeypatch):
+    """关窗口要盖"干净退出"戳，下次启动才分得清是不是崩着退的。"""
+    from pm_workbench.core import diag
+
+    monkeypatch.setattr(diag, "log_dir", lambda: str(tmp_path))
+    from pm_workbench.ui import app as _gui
+
+    a = _gui.WorkbenchWindow(db_path=str(tmp_path / "mark.db"))
+    a.update()
+    a.destroy()
+    assert (tmp_path / diag._CLEAN_MARK).exists()

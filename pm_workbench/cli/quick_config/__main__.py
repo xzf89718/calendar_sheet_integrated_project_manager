@@ -22,6 +22,7 @@ import sys
 
 from pm_workbench.cli.quick_config import edit_core, init_core, lint_core
 import pm_workbench.core.console_io as console_io
+import pm_workbench.core.errors as errors
 # 库里的快照表除了业务字段还有这些自有列，不参与"字段 vs 列"的比对
 _SYS_COLS = {"id", "project_id", "snapshot_at", "parent_id", "changed_by",
              "change_summary"}
@@ -237,4 +238,4 @@ def main(argv: "list[str] | None" = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(errors.run_main(main))

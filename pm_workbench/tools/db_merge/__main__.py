@@ -31,6 +31,7 @@ import pm_workbench.core.db as _db
 import pm_workbench.core.db_migrate as db_migrate
 from pm_workbench.tools.db_merge import merge_core as core
 import pm_workbench.core.console_io as console_io
+import pm_workbench.core.errors as errors
 RULE = """\
 !! 合并规则（务必先读）
   1. 先看快照的父子关系：一边落后就"快进"，不产生合并快照；
@@ -240,11 +241,4 @@ def main(argv: "list[str] | None" = None) -> int:
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except db_migrate.NeedMigration as e:
-        print(db_migrate.hint(e), file=sys.stderr)
-        sys.exit(1)
-    except db_migrate.MigrationError as e:
-        print(f"数据库升级失败：{e}", file=sys.stderr)
-        sys.exit(1)
+    sys.exit(errors.run_main(main))
