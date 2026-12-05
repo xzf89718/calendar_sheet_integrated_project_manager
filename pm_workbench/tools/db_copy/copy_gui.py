@@ -42,9 +42,15 @@ COLS = _build_cols()
 
 
 def rowdict(r: Any) -> dict:
-    d = {c: ("" if r[c] is None else str(r[c])) for c, _h, _w in COLS}
+    # COLS 里有两个虚拟列（snaps / last_at）：前者库里叫 snap_count，
+    # 直接按键名取会 IndexError，所以虚拟列单独填。
+    d: dict = {}
+    for c, _h, _w in COLS:
+        if c == "snaps":
+            d[c] = r["snap_count"]
+        else:
+            d[c] = "" if r[c] is None else str(r[c])
     d["id"] = r["id"]
-    d["snaps"] = r["snap_count"]
     return d
 
 

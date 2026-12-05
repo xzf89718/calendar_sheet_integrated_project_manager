@@ -1,6 +1,6 @@
 # 日历表格聚合项目跟进工作台 v6.7.0
 
-<img src="icon/pm_workbench_icon.png" width="300" alt="日历·表格·分析">
+<img src="icon/pm_workbench_icon.png" width="300" alt="日历、表格、分析">
 
 **面向大量并行项目的轻量级跟进工作台。** 所有项目数据存在**一个
 SQLite 数据库 .db 文件**里——复制即备份，任何 SQLite 工具可打开，
@@ -69,7 +69,7 @@ bash scripts/setup.sh
 | **每天** | `db_migrate upgrade 库.db` | 新版提示旧库要升级时跑它（先备份再动） |
 | 整理数据 | `db_copy` / `db_append` / `db_split` / `db_assign` / `db_recycled` | 复制、追加、分拆、批量赋值、回收站 |
 | 整理数据 | `db_merge check/plan/approve/apply` | 跨库三方合并：先出中间文件人审，批准才写库 |
-| 出报告 | `db_analysis` / `weekreport_clean` / `runmyanalysis` | 饼图·时间线·卡方 / 周报清洗 / 一键跑批 |
+| 出报告 | `db_analysis` / `weekreport_clean` / `runmyanalysis` | 饼图 / 时间线 / 卡方 / 周报清洗 / 一键跑批 |
 | 出文档 | `build_manual` | 把仓库里所有 README 汇编成一本 PDF |
 | 改配置 | `quick_config check/gui/init/explain` | fields.json 体检与图形化编辑 |
 | 打包 | `build_exe` | PyInstaller 出 `dist/`（仅 Windows，先 `uv sync --group exe`） |

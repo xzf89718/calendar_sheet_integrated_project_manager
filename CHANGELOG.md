@@ -37,6 +37,25 @@
     缩放；上限走配置项 `max_image_height_mm`（默认 110mm）。实测 7 张图缩放后比例与
     原图一致（1.701 / 1.711 / 1.579 / 1.400 / 0.859 / 0.842）
   - 测试 +2：带 width 的图仍保持比例 / 超版心与超高只缩放不拉伸（共 15 条）
+  - **每个子包 README 补上自己的 GUI 截图**（`figure/gui/` 8 张：db_copy / db_append /
+    db_split / db_assign / db_merge / db_recycled / weekreport_clean / quick_config，
+    外加主窗口那张挂到 `pm_workbench/ui/README.md`）。截图由新增的
+    `scripts/shoot_gui.py` 生成：进程内起窗口、塞合成库、PrintWindow 抓窗口自身像素，
+    不受遮挡影响；合成数据与临时配置全在 `.tmp/gui/`，不读仓库外任何文件
+  - 修 **db_copy 图形界面加载即崩**：`rowdict()` 取 `r["snaps"]`，而库里那列叫
+    `snap_count`，`sqlite3.Row` 直接抛 `IndexError: No item with that key`——打开两库
+    就报错。改成虚拟列单独填
+  - 测试 +1：文档里所有 `<img src>` / `![]()` 引用的图片必须真实存在（截图改名或搬目录
+    时立刻报）
+  - 修**手册 PDF 里剩下的乱码**：
+    - 字形：`STSong-Light`（Adobe-GB1）没有 emoji 与部分符号，🔽/🔴 会映射到错误的
+      CID 变成别的汉字，▸/▶/− 直接空白。文档里一律换成 GB1 有的 `▼` `●` `-`，
+      `⚠️` 改成写"注意"；`·` 这类间隔号改成顿号或斜杠
+    - 表格里的 `<br>`：reportlab 只认 `<br/>`，之前原样印出来；现在统一转换
+    - `FIELDS-CONFIG.md` 有个列表项在 " + " 处折行，被当成新列表项，后半句的 `**`
+      就露出来了；改成在 "+" 前折行
+  - 测试 +1：汇编进 PDF 的文档不许出现 CID 字体没有的字形（emoji 与已知空白符号），
+    共 17 条
 
 - **v6.6.0**（2026-12-05，C 批：日历 SQL 下沉 + GUI 启动优化 + README 拆分）
   - **日历取数下沉 SQL**：`db._calendar_rows` 把月份条件写进 `WHERE`

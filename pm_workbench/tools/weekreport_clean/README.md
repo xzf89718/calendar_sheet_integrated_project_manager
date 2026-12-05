@@ -1,5 +1,7 @@
 # weekreport_clean —— 周报清洗
 
+<img src="../../../figure/gui/weekreport_clean.png" alt="weekreport_clean 图形界面：原始内容、清洗预览、清洗结果三块">
+
 清洗**周报模式导出的周报 xlsx**，去掉不属于"当周真实跟进"的行。
 GUI / CLI 双入口，功能一一对应（v3.6.1 起 CLI 化，启动接口与
 workbench_ui 统一：`python -m pm_workbench.tools.weekreport_clean gui`）。

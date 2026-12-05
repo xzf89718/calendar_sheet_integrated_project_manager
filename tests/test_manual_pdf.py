@@ -157,3 +157,64 @@ def test_image_flowable_scales_down_to_page(pdfmod, tmp_path):
                                  )[0]
     assert img.drawHeight <= 110 * 2.8347 + 0.5      # max_image_height_mm
     assert round(img.drawWidth / img.drawHeight, 2) == 0.1
+
+
+def test_doc_images_all_exist():
+    """文档里引用的图片必须真实存在（截图换名/搬目录时立刻报）。"""
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    files = [root / "README.md"]
+    files += sorted((root / "docs").glob("*.md"))
+    files += sorted((root / "pm_workbench").rglob("README.md"))
+    missing = []
+    for f in files:
+        if not f.exists():
+            continue
+        text = f.read_text(encoding="utf-8")
+        for m in re.finditer(r'<img[^>]*src="([^"]+)"', text):
+            src = m.group(1)
+            if src.startswith("http"):
+                continue
+            if not (f.parent / src).resolve().exists():
+                missing.append(f"{f.relative_to(root)}: {src}")
+        for m in re.finditer(r"!\[[^\]]*\]\(([^)\s]+)\)", text):
+            src = m.group(1)
+            if src.startswith("http"):
+                continue
+            if not (f.parent / src).resolve().exists():
+                missing.append(f"{f.relative_to(root)}: {src}")
+    assert not missing, "这些图片路径找不到：" + "；".join(missing)
+
+
+# STSong-Light（Adobe-GB1）里没有这些字形：在 PDF 里会变空白或错字（实测渲染过）。
+# 文档要表达"三角/圆点/注意"，用 ▼ ● 或直接写字，别用 emoji。
+BAD_GLYPHS = {
+    "\u25b8": "▸（右向小三角）",
+    "\u25b6": "▶（右向三角）",
+    "\u2212": "−（减号）",
+    "\u26a0": "⚠（警告）",
+    "\u00b7": "·（间隔号）",
+    "\ufe0f": "变体选择符",
+}
+
+
+def test_manual_docs_use_renderable_glyphs(pdfmod):
+    """汇编进 PDF 的文档不许出现 CID 字体没有的字形（否则就是乱码/空白）。"""
+    import pathlib
+
+    cfg = pdfmod.load_config(pdfmod.resolve(pdfmod.DEFAULT_CONFIG))
+    bad = []
+    for item in cfg["documents"]:
+        path = pathlib.Path(pdfmod.resolve(item["path"]))
+        for lineno, line in enumerate(
+                path.read_text(encoding="utf-8").splitlines(), 1):
+            for ch, name in BAD_GLYPHS.items():
+                if ch in line:
+                    bad.append(f"{item['path']}:{lineno} 含 {name}")
+            for ch in line:
+                if 0x1F000 <= ord(ch) <= 0x1FAFF:
+                    bad.append(f"{item['path']}:{lineno} 含 emoji "
+                               f"U+{ord(ch):04X}")
+    assert not bad, "这些字形 PDF 字体没有，会变空白/错字：" + "；".join(bad[:12])

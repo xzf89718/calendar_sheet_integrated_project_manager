@@ -117,7 +117,7 @@ md 恒写出为文件（`--path` 缺省 `db_analysis/timeline/`，只接受目�
 | `--add-col 字段` | 额外 date 字段列 + 图行，可多次 |
 | `--add-plot line\|spot` | 额外列画法：line=从开始连线（默认）/ spot=单日期画点 |
 | `--add-colors #RRGGBB` | 额外列配色，可多次，个数须与 --add-col 一致 |
-| `--sort 字段\|diff` | 章内排序：任意库字段名或 `diff`（日差 = 下一个跟进 − 今天）；缺省 diff 升序，无日差排最后 |
+| `--sort 字段\|diff` | 章内排序：任意库字段名或 `diff`（日差 = 下一个跟进 - 今天）；缺省 diff 升序，无日差排最后 |
 | `--desc` | 降序 |
 | `--split` | 分章：逾期未跟进 → 待跟进 → 未排跟进 → 已关闭；文首给章导航超链接；文件名记 `split` |
 | `--where 字段=值` | 同 pie |
