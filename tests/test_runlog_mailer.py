@@ -108,7 +108,8 @@ def test_mailer_write_updates_keys(tmp_path):
     from pm_workbench.tools.mail import mail_core as mailer
 
     path = tmp_path / "mail.json"
-    mailer.write_config({"protocol": "pop3", "user": "u@x", "password": "k",
+    mailer.write_config({"protocol": "pop3", "host": "pop.qq.com",
+                         "port": 995, "user": "u@x", "password": "k",
                          "to": ["a@x"], "sender": "u@x"}, path=str(path))
     conf = mailer.load_config(str(path))
     assert conf["protocol"] == "pop3"
@@ -139,7 +140,8 @@ def test_mailer_config_errors_are_human(tmp_path):
                        encoding="utf-8")
     with pytest.raises(mailer.UserError) as ei:
         mailer.load_config(str(partial))
-    assert "是空的" in ei.value.message and "password" in ei.value.message
+    assert "处要改" in ei.value.message and "mail check" in ei.value.hint
+    assert "user" in ei.value.hint or "to" in ei.value.hint
 
 
 def test_mailer_requires_password(tmp_path):
@@ -227,3 +229,190 @@ def test_mail_test_message_hides_password():
     assert "测试邮件" in subject
     assert "smtp.test:465" in body and "me@test" in body
     assert "超级机密" not in body and "password" not in body.lower()
+
+
+def test_schedule_command_and_cron_line():
+    """计划任务跑的是同一个解释器 + 模块名，不依赖 PATH 上的短命令。"""
+    from pm_workbench.tools.mail import schedule_core as sched
+
+    cmd = sched.command()
+    assert "-m pm_workbench.tools.mail send" in cmd
+    line = sched.cron_line("18:30")
+    assert line.startswith("30 18 * * *")
+    assert "pm_workbench.tools.mail send" in line
+
+
+def test_schedule_install_windows(monkeypatch):
+    """install 调 schtasks：参数里有任务名、时间、命令行。"""
+    from pm_workbench.tools.mail import schedule_core as sched
+
+    seen = {}
+
+    class R:
+        returncode = 0
+        stdout = stderr = ""
+
+    def fake(args):
+        seen["args"] = args
+        return R()
+
+    monkeypatch.setattr(sched.os, "name", "nt")
+    monkeypatch.setattr(sched, "_run", fake)
+    msg = sched.install("07:05")
+    assert "07:05" in msg
+    args = seen["args"]
+    assert args[0] == "schtasks" and "pm_workbench_mail" in args
+    assert "07:05" in args and any("mail send" in x for x in args)
+
+
+def test_schedule_install_failure_is_human(monkeypatch):
+    import pytest
+
+    from pm_workbench.tools.mail import schedule_core as sched
+
+    class R:
+        returncode = 1
+        stdout = ""
+        stderr = "拒绝访问"
+
+    monkeypatch.setattr(sched.os, "name", "nt")
+    monkeypatch.setattr(sched, "_run", lambda args: R())
+    with pytest.raises(sched.UserError) as ei:
+        sched.install("09:00")
+    assert "注册计划任务失败" in ei.value.message
+    assert "管理员" in ei.value.hint
+
+
+def test_schedule_status_when_missing(monkeypatch):
+    from pm_workbench.tools.mail import schedule_core as sched
+
+    class R:
+        returncode = 1
+        stdout = ""
+        stderr = "找不到"
+
+    monkeypatch.setattr(sched.os, "name", "nt")
+    monkeypatch.setattr(sched, "_run", lambda args: R())
+    assert "还没注册" in sched.status()
+
+
+def test_schedule_pause_resume(monkeypatch):
+    from pm_workbench.tools.mail import schedule_core as sched
+
+    calls = []
+
+    class R:
+        returncode = 0
+        stdout = stderr = ""
+
+    def fake(args):
+        calls.append(args[1])
+        return R()
+
+    monkeypatch.setattr(sched.os, "name", "nt")
+    monkeypatch.setattr(sched, "_run", fake)
+    assert "已暂停" in sched.pause()
+    assert "已恢复" in sched.resume()
+    assert calls == ["/Change", "/Change"]
+
+
+def _cfgdata(**kw):
+    base = {"protocol": "imap", "host": "imap.qq.com", "port": 993,
+            "user": "me@qq.com", "password": "授权码",
+            "smtp_host": "smtp.qq.com", "smtp_port": 465, "tls": "ssl",
+            "to": ["me@qq.com"]}
+    base.update(kw)
+    return base
+
+
+def test_validate_catches_common_mistakes():
+    from pm_workbench.tools.mail import mail_core as m
+
+    assert m.validate(_cfgdata()) == []
+
+    bad = m.validate(_cfgdata(protocol="imaap", tls="tsl", port="abc",
+                              host="http://imap.qq.com",
+                              user="me", to=["a@x", "b"],
+                              password="", passwd="typo"))
+    text = " ".join(bad)
+    for want in ("protocol 只能是", "tls 只能是", "port 要写数字",
+                 "host 只写域名", "user 应该",
+                 "收件人不像邮箱", "password 是空的", "不认识"):
+        assert want in text, want
+
+
+def test_validate_flags_port_tls_mismatch():
+    from pm_workbench.tools.mail import mail_core as m
+
+    problems = m.validate(_cfgdata(smtp_port=587, tls="ssl"))
+    assert any("587 一般配 tls=starttls" in p for p in problems)
+    problems = m.validate(_cfgdata(port=70000))
+    assert any("65535" in p for p in problems)
+
+
+def test_validate_flags_protocol_host_mismatch():
+    from pm_workbench.tools.mail import mail_core as m
+
+    problems = m.validate(_cfgdata(host="smtp.qq.com", protocol="imap"))
+    assert any("收信" in p for p in problems)
+
+
+def test_load_config_reports_all_problems(tmp_path):
+    import json
+
+    import pytest
+
+    from pm_workbench.tools.mail import mail_core as m
+
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps({"host": "imap.x", "user": "u"}), encoding="utf-8")
+    with pytest.raises(m.UserError) as ei:
+        m.load_config(str(p))
+    assert "有" in ei.value.message and "处要改" in ei.value.message
+    assert "mail check" in ei.value.hint
+
+
+def test_check_connection_ok(monkeypatch):
+    from pm_workbench.tools.mail import mail_core as m
+
+    class OK:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def login(self, u, pw):
+            assert pw == "授权码"
+
+    monkeypatch.setattr(m.smtplib, "SMTP_SSL", OK)
+    assert "正常" in m.check_connection(_conf())
+
+
+def test_check_connection_auth_error(monkeypatch):
+    import smtplib
+
+    import pytest
+
+    from pm_workbench.tools.mail import mail_core as m
+
+    class Bad:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def login(self, u, pw):
+            raise smtplib.SMTPAuthenticationError(535, b"bad")
+
+    monkeypatch.setattr(m.smtplib, "SMTP_SSL", Bad)
+    with pytest.raises(m.UserError) as ei:
+        m.check_connection(_conf())
+    assert "授权码不对" in ei.value.message

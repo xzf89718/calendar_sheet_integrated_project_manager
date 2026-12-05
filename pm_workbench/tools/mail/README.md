@@ -7,10 +7,15 @@
 mail init                  # 生成 mail.json 模板
 mail config --protocol imap --host imap.qq.com \
      --user me@qq.com --password "第三方授权码" --to me@qq.com
+mail check [--connect]     # 体检配置；--connect 顺带试连一次（不发信）
 mail test                  # 先发一封测试邮件，确认配置与网络通
 mail dry-run               # 只打印要发的正文
 mail send                  # 发一次
 mail serve --at 09:00      # 常驻：每天 09:00 发一次（Ctrl+C 退出）
+mail schedule install --at 09:00   # 挂进系统计划任务（Windows schtasks）
+mail schedule status                # 看状态（未注册会告诉你怎么装）
+mail schedule pause / resume        # 暂停 / 恢复（只想跳过今天：今天 pause、明天 resume）
+mail schedule uninstall             # 卸掉
 ```
 
 - `protocol` 支持 `imap`（默认 993）/ `pop3`（995）/ `smtp`（465），发信一律走 SMTP；
@@ -18,3 +23,34 @@ mail serve --at 09:00      # 常驻：每天 09:00 发一次（Ctrl+C 退出）
 - `password` 填**邮箱第三方授权码**（QQ/163 在网页端"设置-账户"生成），不是登录密码
 - 每次发送都记一笔到 `logs/run-YYYYMMDD.log`；失败转成「问题 + 怎么办」，
   并写 `logs/error-*-expected.log`
+
+## 事后怎么改
+
+```bash
+mail config --subject-prefix "[周跟进]"   # 只改某一项，其余保持
+mail init --force                        # 推倒重来（会覆盖凭据）
+mail check --connect                     # 改完先体检，再等下一次定时发送
+```
+
+## 计划任务
+
+`mail schedule install --at 09:00` 在 Windows 上注册名为 `pm_workbench_mail` 的每日任务，
+跑的是 `"<当前解释器>" -m pm_workbench.tools.mail send`（不依赖 PATH 上的短命令）。
+macOS/Linux 不擅自改 crontab，`mail schedule status` 会把该加的那行打出来，自己 `crontab -e` 粘进去。
+
+事后调整：改时间就重跑一次 `install --at 18:30`（同名覆盖）；临时不想发用 `pause`，
+第二天 `resume`；彻底不要用 `uninstall`。
+
+## 风险与边界（装之前先看一眼）
+
+- **只在登录时跑**：默认是"当前用户登录才执行"，没人登录的那天不会发。
+  要无人值守得用 `/RU` + `/RP` 存密码，本工具没做（存密码风险更高，等你需要再说）
+- **任务跟着这台机器**：项目文件夹挪位置或换 Python 环境后，任务里的解释器路径就失效，
+  不会报错、只是不再发信。换环境后重跑一次 `mail schedule install` 即可
+- **失败是静默的**：计划任务不会弹窗。查 `logs/run-*.log`（有没有那天的"发邮件"）
+  和 `logs/error-*-expected.log`
+- **`install` 会覆盖同名任务**（schtasks `/F`）：只有 `pm_workbench_mail` 这一个名字，
+  不会动别人的任务；`uninstall` 同理只删它
+- **别同时开 `mail serve` 和计划任务**：两个都在跑就会一天发两封
+- **凭据在 `mail.json`**：任务以你的身份运行，能读到它；`mail.json` 已 gitignore，
+  POSIX 下 chmod 600，Windows 上靠用户目录权限

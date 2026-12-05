@@ -2,6 +2,22 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.10.0**（2026-12-05，E 批第二半：邮件计划任务）
+  - `mail schedule install --at 09:00`：Windows 用 `schtasks` 注册名为
+    `pm_workbench_mail` 的每日任务，跑的是 `"<当前解释器>" -m pm_workbench.tools.mail send`
+    ——**不依赖 PATH 上的短命令**，换终端/换 shell 都能跑
+  - `mail schedule status` / `uninstall`：查状态、卸掉；任务不存在时给人话而不是报错
+  - macOS/Linux **不擅自改 crontab**：`status` 把该加的那行打出来，用户自己 `crontab -e`
+  - 失败一律「问题 + 怎么办」（权限不足 → 用管理员重开终端），不吐 traceback
+  - `mail schedule pause` / `resume`：临时停一天（今天 pause、明天 resume），无需卸掉重装
+  - cron 行去掉引号（cron 不认引号，会照字面解析）
+  - **配置体检 `mail check [--connect]`**：一次报全所有问题（不是遇到第一个就停）——
+    协议/tls 取值、端口范围、host 带协议或空格、协议与收信 host 不匹配、
+    邮箱格式、授权码为空、拼错的键名；`--connect` 真连 SMTP 登录但不发信
+  - `serve --at` 也校验 HH:MM（原来是裸 `int()`，写错会抛 traceback）
+  - 测试 +5：命令行与 cron 行 / install 的 schtasks 参数 / 失败转人话 / 未注册时的 status /
+    pause 与 resume 各调一次 /Change
+
 - **v6.9.0**（2026-12-05，E 批第一半：运行日志 + 邮件提醒）
   - **运行日志 `core/runlog.py`**：`logs/run-YYYYMMDD.log` 一行事件一条流水，
     只记事实（启动耗时、项目数、发信结果），**不记业务内容**；按天分文件、

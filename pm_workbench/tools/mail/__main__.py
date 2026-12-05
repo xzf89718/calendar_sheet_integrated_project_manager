@@ -1,14 +1,18 @@
 # -*- coding: utf-8 -*-
-# 待跟进摘要邮件的独立模块（v6.9.0）。配置在 mail.json，能一次性发，也能当服务跑。
+# 待跟进摘要邮件的命令行入口（v6.10.0）。配置在 mail.json，能一次性发、能体检、
+# 也能交给系统计划任务每天跑。
 #
-# 用法：
-# python -m pm_workbench.tools.mail init                 生成 mail.json 模板
-# python -m pm_workbench.tools.mail config --user ...     直接写配置
-# python -m pm_workbench.tools.mail --dry-run             只看要发的正文
-# python -m pm_workbench.tools.mail send                  发一次
-# python -m pm_workbench.tools.mail serve --at 09:00      常驻：每天这个点发一次
+# 用法（子命令式；不带子命令 = send）：
+# python -m pm_workbench.tools.mail init                    生成 mail.json 模板
+# python -m pm_workbench.tools.mail config --user ...        把参数写进 mail.json
+# python -m pm_workbench.tools.mail check [--connect]        体检配置；--connect 试连不发信
+# python -m pm_workbench.tools.mail test [--to ...]          发一封测试邮件（只报配置摘要）
+# python -m pm_workbench.tools.mail dry-run                  只看要发的正文
+# python -m pm_workbench.tools.mail send                     发一次
+# python -m pm_workbench.tools.mail serve --at 09:00         常驻：每天这个点发一次
+# python -m pm_workbench.tools.mail schedule install|status|pause|resume|uninstall
 #
-# 只读库、只发信；不碰任何业务数据。
+# 只读库、只发信；不碰任何业务数据。失败一律「问题 + 怎么办」，不吐 traceback。
 
 import argparse
 import sys
@@ -71,9 +75,19 @@ def _send_once(dry_run: bool = False) -> int:
     return 0
 
 
+def _parse_at(at: str) -> tuple:
+    hour, _, minute = str(at).partition(":")
+    try:
+        h, m = int(hour), int(minute or 0)
+    except ValueError:
+        raise SystemExit(f"--at 要写成 HH:MM：{at}") from None
+    if not (0 <= h < 24 and 0 <= m < 60):
+        raise SystemExit(f"--at 超出范围：{at}")
+    return h, m
+
+
 def _serve(at: str) -> int:
-    hour, _, minute = at.partition(":")
-    target = (int(hour), int(minute or 0))
+    target = _parse_at(at)
     print(f"常驻中：每天 {target[0]:02d}:{target[1]:02d} 发一次，Ctrl+C 退出")
     runlog.log("邮件服务启动", at=at)
     while True:
@@ -98,11 +112,23 @@ def main(argv: "list | None" = None) -> int:
 
     sub.add_parser("init", help="生成 mail.json 模板（不覆盖已有）")
     sub.add_parser("dry-run", help="只打印要发的正文，不连服务器")
+    ck = sub.add_parser("check", help="体检 mail.json（--connect 连一次不发信）")
+    ck.add_argument("--connect", action="store_true",
+                    help="真连 SMTP 并登录（不发信），验证端口/tls/授权码")
     sub.add_parser("send", help="发一次")
     ts = sub.add_parser("test", help="发一封测试邮件，确认配置与网络通")
     ts.add_argument("--to", default=None, help="只发到这个地址（缺省=配置里的收件人）")
     sv = sub.add_parser("serve", help="常驻：每天固定时间发一次")
     sv.add_argument("--at", default="09:00", help="发送时间 HH:MM（默认 09:00）")
+
+    sc = sub.add_parser("schedule", help="挂进系统计划任务（每天自动发）")
+    ssc = sc.add_subparsers(dest="sched")
+    si = ssc.add_parser("install", help="注册每日任务")
+    si.add_argument("--at", default="09:00", help="发送时间 HH:MM（默认 09:00）")
+    ssc.add_parser("uninstall", help="删除任务")
+    ssc.add_parser("status", help="查看任务状态 / cron 行")
+    ssc.add_parser("pause", help="暂停（不想跳过就 resume）")
+    ssc.add_parser("resume", help="恢复暂停的任务")
 
     cf = sub.add_parser("config", help="把参数写进 mail.json")
     cf.add_argument("--force", action="store_true", help="覆盖已有配置")
@@ -143,8 +169,32 @@ def main(argv: "list | None" = None) -> int:
         print(f"测试邮件已发出：{subject}（{info}）")
         print("没收到就看：垃圾箱 / 授权码是否过期 / 端口与 tls 是否匹配")
         return 0
+    if cmd == "check":
+        conf = core.load_config()
+        print("配置没问题：" + f"{conf['protocol']} / "
+              f"{conf['smtp_host']}:{conf['smtp_port']} / "
+              f"收件人 {len(conf['to'])} 个")
+        if a.connect:
+            print(core.check_connection(conf))
+        else:
+            print("（加 --connect 可以顺便试连一次，不发信）")
+        return 0
     if cmd == "dry-run":
         return _send_once(dry_run=True)
+    if cmd == "schedule":
+        from pm_workbench.tools.mail import schedule_core as sched
+        action = a.sched or "status"
+        if action == "install":
+            print(sched.install(a.at))
+        elif action == "uninstall":
+            print(sched.uninstall())
+        elif action == "pause":
+            print(sched.pause())
+        elif action == "resume":
+            print(sched.resume())
+        else:
+            print(sched.status())
+        return 0
     if cmd == "serve":
         return _serve(a.at)
     return _send_once()
