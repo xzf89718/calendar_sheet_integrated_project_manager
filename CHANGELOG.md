@@ -15,6 +15,9 @@
     `--deep` 退回 `LIKE`（库不增大、搜索变慢）；`quick_config gui` 的字段页可改，
     FIELDS-CONFIG 补 10.13；改完要重跑一次 `db_migrate upgrade` 才生效
   - 测试 +1（迁移后索引条数一致、跨历史命中、未索引列走 LIKE、新库自带索引）
+  - 文档写清索引范围：只索引 `followup_note` + `brief`；短字段（客户/城市/产品/状态）
+    不进索引（重复度高、体积换不来收益）；并注明 trigram 查询词需 ≥3 字符，
+    1~2 字自动回落 `LIKE`
 
 - **v6.13.1**（2026-12-05，mail：只在工作日推送）
   - `mail.json` 新增 `weekdays_only`（默认 `true`）：周六周日不推送
