@@ -237,51 +237,6 @@ def cmd_notify(a: argparse.Namespace) -> None:
         db.close()
 
 
-MAIL_KEYS = ("protocol", "host", "port", "user", "password", "smtp_host",
-             "smtp_port", "tls", "to", "sender", "prefix")
-
-
-def cmd_mail(a: argparse.Namespace) -> None:
-    from pm_workbench.core import mailer, runlog
-    updates: dict = {}
-    for key in MAIL_KEYS:
-        value = getattr(a, "cfg_" + key, None)
-        if value is None:
-            continue
-        if key in ("port", "smtp_port"):
-            try:
-                value = int(value)
-            except ValueError:
-                raise SystemExit(f"--{key.replace('_', '-')} 要写数字") from None
-        if key == "to":
-            value = [x.strip() for x in str(value).replace(";", ",").split(",")
-                     if x.strip()]
-        if key == "sender":
-            key = "from"
-        updates[key] = value
-    if a.init or a.action in ("init", "config") or updates:
-        path = mailer.write_config(updates, force=a.force)
-        print(f"已写入邮件配置：{os.path.relpath(path)}")
-        print("（这个文件含凭据，已 gitignore；别提交）")
-        if not updates and not a.force:
-            print("模板已生成，填好 password（第三方授权码）就能 "
-                  "workbench_ui mail --dry-run 看一眼")
-        return
-    db = bc.open_db()
-    try:
-        if a.dry_run:
-            subject, body = mailer.build_digest(db)
-            print(f"标题：{subject}")
-            print()
-            print(body)
-            return
-        subject, info = mailer.send_due_digest(db)
-    finally:
-        db.close()
-    runlog.log("发邮件", subject=subject, result=info)
-    print(f"已发送：{subject}（{info}）")
-
-
 def cmd_cal(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
@@ -399,30 +354,6 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("backup", help="库备份")
 
     sub.add_parser("notify", help="今日项目事项（打印到终端）")
-
-    sp = sub.add_parser("mail", help="待跟进摘要邮件（配置在 mail.json）")
-    sp.add_argument("--dry-run", dest="dry_run", action="store_true",
-                    help="只打印要发的内容，不连服务器")
-    sp.add_argument("action", nargs="?", default=None,
-                    choices=["init", "config"],
-                    help="init=生成 mail.json 模板；config=把下面的参数写进去；"
-                         "不给=按配置发送")
-    sp.add_argument("--init", action="store_true",
-                    help="在当前目录生成 mail.json 模板（不覆盖已有，除非 --force）")
-    sp.add_argument("--force", action="store_true", help="配合 --init：覆盖已有配置")
-    for opt, key, hint in (
-            ("--protocol", "protocol", "imap / pop3 / smtp（默认 imap）"),
-            ("--host", "host", "收信服务器，如 imap.qq.com"),
-            ("--port", "port", "收信端口（缺省按协议预设）"),
-            ("--user", "user", "登录账号（邮箱地址）"),
-            ("--password", "password", "第三方授权码（不是登录密码）"),
-            ("--smtp-host", "smtp_host", "发信服务器（缺省按 host 推）"),
-            ("--smtp-port", "smtp_port", "发信端口（缺省 465）"),
-            ("--tls", "tls", "ssl / starttls / none"),
-            ("--to", "to", "收件人，多个用逗号分隔"),
-            ("--from", "sender", "发件人显示地址（缺省同 user）"),
-            ("--subject-prefix", "prefix", "标题前缀")):
-        sp.add_argument(opt, dest="cfg_" + key, default=None, help=hint)
 
     sp = sub.add_parser("due", help="待跟进：逾期 / 今天 / 本周 / 未排期")
     sp.add_argument("--today", default=None, metavar="YYYY-MM-DD",

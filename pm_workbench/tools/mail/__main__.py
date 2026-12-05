@@ -1,0 +1,142 @@
+# -*- coding: utf-8 -*-
+# 待跟进摘要邮件的独立模块（v6.9.0）。配置在 mail.json，能一次性发，也能当服务跑。
+#
+# 用法：
+# python -m pm_workbench.tools.mail init                 生成 mail.json 模板
+# python -m pm_workbench.tools.mail config --user ...     直接写配置
+# python -m pm_workbench.tools.mail --dry-run             只看要发的正文
+# python -m pm_workbench.tools.mail send                  发一次
+# python -m pm_workbench.tools.mail serve --at 09:00      常驻：每天这个点发一次
+#
+# 只读库、只发信；不碰任何业务数据。
+
+import argparse
+import sys
+import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pm_workbench.core.db import Database
+
+import pm_workbench.core.console_io as console_io
+from pm_workbench.core import errors, runlog
+from pm_workbench.tools.mail import mail_core as core
+
+CONFIG_KEYS = ("protocol", "host", "port", "user", "password", "smtp_host",
+               "smtp_port", "tls", "to", "sender", "prefix")
+
+
+def _open_db() -> "Database":
+    import os
+
+    from pm_workbench.core.config import BASE_DIR, CFG
+    from pm_workbench.core.db import Database
+    return Database(os.path.join(BASE_DIR, CFG.db_name))
+
+
+def _updates(a: argparse.Namespace) -> dict:
+    out = {}
+    for key in CONFIG_KEYS:
+        value = getattr(a, "cfg_" + key, None)
+        if value is None:
+            continue
+        if key in ("port", "smtp_port"):
+            try:
+                value = int(value)
+            except ValueError:
+                raise SystemExit(f"--{key.replace('_', '-')} 要写数字") from None
+        if key == "to":
+            value = [x.strip() for x in str(value).replace(";", ",").split(",")
+                     if x.strip()]
+        if key == "sender":
+            key = "from"
+        out[key] = value
+    return out
+
+
+def _send_once(dry_run: bool = False) -> int:
+    db = _open_db()
+    try:
+        if dry_run:
+            subject, body = core.build_digest(db)
+            print(f"标题：{subject}")
+            print()
+            print(body)
+            return 0
+        subject, info = core.send_due_digest(db)
+    finally:
+        db.close()
+    runlog.log("发邮件", subject=subject, result=info)
+    print(f"已发送：{subject}（{info}）")
+    return 0
+
+
+def _serve(at: str) -> int:
+    hour, _, minute = at.partition(":")
+    target = (int(hour), int(minute or 0))
+    print(f"常驻中：每天 {target[0]:02d}:{target[1]:02d} 发一次，Ctrl+C 退出")
+    runlog.log("邮件服务启动", at=at)
+    while True:
+        now = time.localtime()
+        wait = (target[0] - now.tm_hour) * 3600 + \
+            (target[1] - now.tm_min) * 60 - now.tm_sec
+        if wait <= 0:
+            wait += 24 * 3600
+        time.sleep(wait)
+        try:
+            _send_once()
+        except errors.UserError as e:
+            runlog.log("发邮件失败", level="ERROR", reason=e.message)
+            print(errors.render(e), file=sys.stderr)
+
+
+def main(argv: "list | None" = None) -> int:
+    console_io.enable_utf8()
+    ap = argparse.ArgumentParser(
+        prog="mail", description="待跟进摘要邮件（配置在 mail.json）")
+    sub = ap.add_subparsers(dest="cmd")
+
+    sub.add_parser("init", help="生成 mail.json 模板（不覆盖已有）")
+    sub.add_parser("dry-run", help="只打印要发的正文，不连服务器")
+    sub.add_parser("send", help="发一次")
+    sv = sub.add_parser("serve", help="常驻：每天固定时间发一次")
+    sv.add_argument("--at", default="09:00", help="发送时间 HH:MM（默认 09:00）")
+
+    cf = sub.add_parser("config", help="把参数写进 mail.json")
+    cf.add_argument("--force", action="store_true", help="覆盖已有配置")
+    for opt, key, hint in (
+            ("--protocol", "protocol", "imap（默认）/ pop3 / smtp"),
+            ("--host", "host", "收信服务器，如 imap.qq.com"),
+            ("--port", "port", "收信端口（缺省按协议预设）"),
+            ("--user", "user", "登录账号（邮箱地址）"),
+            ("--password", "password", "第三方授权码（不是登录密码）"),
+            ("--smtp-host", "smtp_host", "发信服务器（缺省按 host 推）"),
+            ("--smtp-port", "smtp_port", "发信端口（缺省 465）"),
+            ("--tls", "tls", "ssl / starttls / none"),
+            ("--to", "to", "收件人，多个用逗号分隔"),
+            ("--from", "sender", "发件人显示地址"),
+            ("--subject-prefix", "prefix", "标题前缀")):
+        cf.add_argument(opt, dest="cfg_" + key, default=None, help=hint)
+
+    a = ap.parse_args(list(sys.argv[1:] if argv is None else argv))
+    cmd = a.cmd or "send"
+    if cmd == "init":
+        path = core.write_config()
+        print(f"已写入邮件配置：{path}")
+        print("填好 password（第三方授权码）后：mail dry-run 看一眼，"
+              "mail send 真发")
+        return 0
+    if cmd == "config":
+        path = core.write_config(_updates(a), force=a.force)
+        print(f"已写入邮件配置：{path}")
+        print("这个文件含凭据，已 gitignore；别提交")
+        return 0
+    if cmd == "dry-run":
+        return _send_once(dry_run=True)
+    if cmd == "serve":
+        return _serve(a.at)
+    return _send_once()
+
+
+if __name__ == "__main__":
+    sys.exit(errors.run_main(main))

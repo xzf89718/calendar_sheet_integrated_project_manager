@@ -131,13 +131,15 @@
   `pm_workbench.tools.db_copy` / `pm_workbench.tools.db_append` /
   `pm_workbench.tools.db_split` / `pm_workbench.tools.db_assign` /
   `pm_workbench.tools.db_recycled` / `pm_workbench.tools.db_merge` /
-  `pm_workbench.tools.weekreport_clean`
+  `pm_workbench.tools.weekreport_clean` /
+  `pm_workbench.tools.mail`
 - 可执行子包（同时有 `__init__.py` 与 `__main__.py`）：`pm_workbench` /
   `pm_workbench.ui` / `pm_workbench.core.db_migrate` / `pm_workbench.cli.quick_config` /
   `pm_workbench.tools.db_analysis` / `pm_workbench.tools.db_copy` /
   `pm_workbench.tools.db_append` / `pm_workbench.tools.db_split` /
   `pm_workbench.tools.db_assign` / `pm_workbench.tools.db_recycled` /
-  `pm_workbench.tools.db_merge` / `pm_workbench.tools.weekreport_clean`
+  `pm_workbench.tools.db_merge` / `pm_workbench.tools.weekreport_clean` /
+  `pm_workbench.tools.mail`
   （这张清单有守门测试 `tests/test_code_style.py` 对账，加子包要一起改）。
 运行期目录锚定 `BASE_DIR`（`config.resolve_base_dir()`，v6.3.1 定的顺序：
 ① 环境变量 `PW_HOME`；② **当前目录里有 `fields.json` 就用当前目录**（单字命令

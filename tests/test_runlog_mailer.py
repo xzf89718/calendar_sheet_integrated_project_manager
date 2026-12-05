@@ -90,7 +90,7 @@ def _conf(**kw):
 
 
 def test_mailer_template_and_write(tmp_path):
-    from pm_workbench.core import mailer
+    from pm_workbench.tools.mail import mail_core as mailer
 
     path = tmp_path / "mail.json"
     assert not path.exists()
@@ -105,7 +105,7 @@ def test_mailer_template_and_write(tmp_path):
 
 
 def test_mailer_write_updates_keys(tmp_path):
-    from pm_workbench.core import mailer
+    from pm_workbench.tools.mail import mail_core as mailer
 
     path = tmp_path / "mail.json"
     mailer.write_config({"protocol": "pop3", "user": "u@x", "password": "k",
@@ -122,7 +122,7 @@ def test_mailer_config_errors_are_human(tmp_path):
 
     import pytest
 
-    from pm_workbench.core import mailer
+    from pm_workbench.tools.mail import mail_core as mailer
 
     missing = tmp_path / "mail.json"
     with pytest.raises(mailer.UserError) as ei:
@@ -147,7 +147,7 @@ def test_mailer_requires_password(tmp_path):
 
     import pytest
 
-    from pm_workbench.core import mailer
+    from pm_workbench.tools.mail import mail_core as mailer
 
     path = tmp_path / "mail.json"
     path.write_text(json.dumps({"host": "imap.x", "user": "u", "to": ["a@x"],
@@ -158,7 +158,7 @@ def test_mailer_requires_password(tmp_path):
 
 
 def test_mailer_send_uses_smtp(monkeypatch):
-    from pm_workbench.core import mailer
+    from pm_workbench.tools.mail import mail_core as mailer
 
     sent = {}
 
@@ -192,7 +192,7 @@ def test_mailer_send_uses_smtp(monkeypatch):
 def test_mailer_smtp_error_becomes_user_error(monkeypatch):
     import pytest
 
-    from pm_workbench.core import mailer
+    from pm_workbench.tools.mail import mail_core as mailer
 
     class BadSMTP:
         def __init__(self, *a, **k):
@@ -205,7 +205,7 @@ def test_mailer_smtp_error_becomes_user_error(monkeypatch):
 
 
 def test_mailer_digest_from_db(seeded):
-    from pm_workbench.core import mailer
+    from pm_workbench.tools.mail import mail_core as mailer
 
     subject, body = mailer.build_digest(seeded)
     assert "逾期" in subject and "今天" in subject
@@ -213,7 +213,7 @@ def test_mailer_digest_from_db(seeded):
 
 
 def test_mailer_digest_without_db():
-    from pm_workbench.core import mailer
+    from pm_workbench.tools.mail import mail_core as mailer
 
     subject, body = mailer.build_digest(None)
     assert "没有打开数据库" in subject and body

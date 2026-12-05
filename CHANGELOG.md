@@ -7,7 +7,9 @@
     只记事实（启动耗时、项目数、发信结果），**不记业务内容**；按天分文件、
     保留 14 天自动清理；写不进去一律静默，绝不连累主流程。主窗口启动/关闭
     各记一笔（`workbench_ui mail` 发完也记）
-  - **邮件提醒 `core/mailer.py`**：配置是**独立的 `mail.json`**（与 fields.json 同目录、
+  - **邮件提醒独立成 `pm_workbench/tools/mail/`**（与 db_copy 等并列，不再挂在
+    `workbench_ui` 下面）：`mail init` / `mail config ...` / `mail dry-run` /
+    `mail send` / **`mail serve --at 09:00`**（常驻，每天定点发）；配置是**独立的 `mail.json`**（与 fields.json 同目录、
     已 gitignore，凭据不跟版本库走）；`protocol` 支持 imap（默认）/ pop3 / smtp，
     发信一律 SMTP，密码填**第三方授权码**；`workbench_ui mail init` 生成模板、
     `mail config --user/--password/--to ...` 直接写、`--dry-run` 只看正文；
