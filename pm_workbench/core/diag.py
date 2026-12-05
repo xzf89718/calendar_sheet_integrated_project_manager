@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # 职责：诊断——把异常写成可直接发给作者的日志文件，并提供自检用的目录/依赖探测。
 #   客户报障时只需要 `logs/error-*.log` 一个文件，比截图强。
-# 对外入口：log_dir()、write_exception_log()、selfcheck()。
+# 对外入口：log_dir()、write_exception_log()、selfcheck()、write_doctor_bundle()（--doctor 的诊断包）。
 # 依赖：core.config（BASE_DIR / CFG）、core.db_migrate（版本探测）、标准库。
 # 约束：只写 `BASE_DIR/logs/`，不碰库文件；写日志本身失败绝不掩盖原始异常。
 import os
@@ -157,3 +157,107 @@ def selfcheck(db_name: str = "") -> tuple:
             notes.append(f"依赖就绪：{mod}")
 
     return problems, notes
+
+
+# ---------- 诊断包（--doctor） ----------
+# 客户报障时最省事的办法：把自检、日志、配置摘要、库结构打成一个 zip，
+# 发一个文件就够。**只放计数与结构，不放任何业务行内容**（配置也只放
+# 字段名/类型/label 摘要，模板正文与 ui 细节不进去）。
+def _fields_summary() -> str:
+    import json
+    cfg = config.CFG
+    data = {
+        "product_name": cfg.product_name,
+        "db_name": cfg.db_name,
+        "fields": [{"name": f["name"], "label": cfg.labels.get(f["name"], ""),
+                    "type": f["type"]} for f in cfg.fields],
+        "calendar_dates": [{"key": k, "field": f, "label": lb}
+                           for k, f, lb, _c in cfg.calendar_dates],
+        "name_fields": list(cfg.name_fields),
+        "favorites_enabled": cfg.favorites_enabled,
+        "recycle_bin_enabled": cfg.recycle_bin_enabled,
+        "default_view": cfg.default_view,
+    }
+    return json.dumps(data, ensure_ascii=False, indent=2)
+
+
+def _db_schema_summary() -> str:
+    import sqlite3
+    target = os.path.join(config.BASE_DIR, config.CFG.db_name)
+    lines = [f"数据库：{target}"]
+    if not os.path.exists(target):
+        lines.append("（还没有建库）")
+        return "\n".join(lines)
+    conn = sqlite3.connect(target)
+    conn.row_factory = sqlite3.Row
+    try:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        lines.append(f"user_version：{version}（程序支持到 "
+                     f"{db_migrate.CURRENT_VERSION}）")
+        tables = [r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+        lines.append("表与行数：")
+        for t in tables:
+            cnt = conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+            lines.append(f"  {t}: {cnt}")
+        cols = [(r[1], (r[2] or "").upper()) for r in conn.execute(
+            "PRAGMA table_info(snapshots)")]
+        lines.append("snapshots 列：" + "、".join(f"{n} {t}".strip()
+                                                 for n, t in cols))
+        ctx = {
+            "fields_with_types": [(f["name"], f["type"])
+                                  for f in config.CFG.fields],
+            "base_columns": _base_columns(),
+        }
+        gaps = db_migrate.missing_columns(conn, ctx)
+        extras = db_migrate.extra_columns(conn, ctx)
+        lines.append("缺列：" + ("、".join(f for _t, f, _s in gaps) or "无"))
+        lines.append("多余列：" + ("、".join(extras) or "无"))
+    except sqlite3.Error as e:
+        lines.append(f"（读库出错：{e}）")
+    finally:
+        conn.close()
+    backups = sorted(n for n in os.listdir(config.BASE_DIR)
+                     if ".backup_" in n and n.endswith(".db"))
+    lines.append("备份文件数：" + str(len(backups)))
+    for n in backups[-5:]:
+        lines.append(f"  {n}")
+    return "\n".join(lines)
+
+
+def _base_columns() -> list:
+    from pm_workbench.core import db as db_mod
+    return list(db_mod.BASE_SNAPSHOT_COLUMNS)
+
+
+# 把所有诊断信息打成 zip，返回路径；写不出去返回 None
+def write_doctor_bundle(out: "str | None" = None) -> "str | None":
+    import zipfile
+    folder = log_dir()
+    if folder is None:
+        return None
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    path = out or os.path.join(folder, f"doctor-{stamp}.zip")
+    problems, notes = selfcheck()
+    report = ["# 自检", f"版本：{_app_version()}",
+              f"系统：{platform.platform()}",
+              f"解释器：{sys.version.split()[0]}（{sys.executable}）",
+              f"基础目录：{config.BASE_DIR}",
+              f"冻结运行：{bool(getattr(sys, 'frozen', False))}", "",
+              "## 结论"]
+    report += [f"  ! {p}" for p in problems] or ["  自检通过：没有发现问题"]
+    report += ["", "## 明细"] + [f"  · {n}" for n in notes]
+    try:
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("selfcheck.txt", "\n".join(report) + "\n")
+            z.writestr("fields-summary.json", _fields_summary())
+            z.writestr("db-schema.txt", _db_schema_summary())
+            logs = sorted((n for n in os.listdir(folder)
+                           if n.startswith("error-") and n.endswith(".log")),
+                          reverse=True)[:3]
+            for n in logs:
+                z.write(os.path.join(folder, n), f"logs/{n}")
+    except (OSError, zipfile.BadZipFile):
+        return None
+    return path

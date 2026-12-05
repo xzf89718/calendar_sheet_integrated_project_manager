@@ -435,18 +435,38 @@ def backup_database(db: "_db.Database", db_path: str) -> tuple[str, str | None]:
     return str(target), (str(json_target) if json_target else None)
 
 
+# 待跟进（v6.4.0）：逾期 / 今天 / 本周 / 未排期。today 可注入便于测试。
+def cmd_due(db: "_db.Database", today: "str | None" = None) -> dict:
+    return db.due_projects(today)
+
+
+# 终端打印用的纯文本：三档各列明细，末尾补"未排期"计数
+def due_text(due: dict) -> str:
+    if not due.get("field"):
+        return "这个产品的配置里没有「下一个跟进日期」字段，无法统计待跟进。"
+    lines = [f"待跟进（{due['field']}，今天 {due['today']}，本周到 "
+             f"{due['week_end']}）"]
+    for key, head in (("overdue", "逾期"), ("today_items", "今天"),
+                      ("week_items", "本周")):
+        items = due.get(key) or []
+        lines.append(f"\n[{head}] {len(items)} 个")
+        for it in items[:20]:
+            extra = (f"（逾期 {it['days_overdue']} 天）"
+                     if key == "overdue" else "")
+            lines.append(f"- {short_id(it['id'])}  {it['title']}  "
+                         f"{it['due']}{extra}")
+        if len(items) > 20:
+            lines.append(f"  …另有 {len(items) - 20} 个")
+    if due.get("unscheduled"):
+        lines.append(f"\n[未排期] {due['unscheduled']} 个（没填下一个跟进日期）")
+    return "\n".join(lines)
+
+
 def today_notify_text(db: "_db.Database") -> str:
-    t = date.today()
-    entries = [e for e in db.calendar_entries(t.year, t.month)
-               if e["date"] == t.isoformat()]
     import pm_workbench.core.notifier as notifier
-    if not entries:
-        return "今日项目事项\n- 今天没有项目时间节点"
-    title, lines = notifier.build_today_message(entries)
+    title, lines = notifier.build_due_message(db.due_projects())
     return title + "\n" + "\n".join("- " + ln for ln in lines)
 
-
-# ---------- 收藏夹 ----------
 
 def _find_collection(db: "_db.Database", name: str) -> int:
     for cid, cname, _n in db.list_collections():

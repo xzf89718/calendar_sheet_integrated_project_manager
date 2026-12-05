@@ -171,7 +171,8 @@
 - **装依赖**：`uv sync` → 仓库根 `.venv`。非默认组按需：`uv sync --group exe`
   （PyInstaller）、`uv sync --extra plot`（matplotlib）。
 - **自检**：`uv run python main.py --selfcheck`（目录可写 / 日志目录 / 库版本 /
-  可选依赖；退出码 0=没问题）。客户报障先让他跑这个。
+  可选依赖；退出码 0=没问题）；`--doctor [--out zip]` 打成诊断包（自检 + 最近 3 个
+  错误日志 + 配置摘要 + 库结构，**只含计数与结构**）。客户报障先让他跑这两个。
 - **启动 / 校验**：`uv run python main.py`（三行壳）或
   `uv run python -m pm_workbench`；`uv run python main.py --check-config`
   （期望退出码 `0`）。

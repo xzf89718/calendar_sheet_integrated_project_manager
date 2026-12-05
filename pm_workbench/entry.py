@@ -120,6 +120,20 @@ def _run_selfcheck(out: Any = None) -> Any:
     return 0
 
 
+# --doctor：把诊断信息打包成 zip，打印路径（客户发一个文件就够）
+def _run_doctor(out: Any = None) -> Any:
+    from pm_workbench.core import diag
+    path = diag.write_doctor_bundle(out)
+    if path is None:
+        print("诊断包生成失败：日志目录不可写", file=sys.stderr)
+        return 1
+    print("诊断包已生成：")
+    print(f"  {path}")
+    print(f"（里面有自检、最近 3 个错误日志、配置摘要、库结构；"
+          f"只含计数与结构，不含业务行内容）")
+    return 0
+
+
 def main(argv: Any = None)-> None:
     console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     import argparse
@@ -143,6 +157,13 @@ def main(argv: Any = None)-> None:
         help="只校验 fields.json，不建库、不启动 GUI；"
              "退出码 0=通过 1=有错误（警告打印不计）")
     parser.add_argument(
+        "--doctor", action="store_true",
+        help="把自检、日志、配置摘要、库结构打成一个 zip（发给作者最省事）；"
+             "不建库、不启动 GUI；退出码 0=已生成 1=生成失败")
+    parser.add_argument(
+        "--out", default=None, metavar="ZIP",
+        help="配合 --doctor：指定输出 zip 路径（缺省 logs/doctor-<时间>.zip）")
+    parser.add_argument(
         "--selfcheck", action="store_true",
         help="自检：目录可写 / 日志目录 / 数据库版本 / 可选依赖，"
              "不建库、不启动 GUI；退出码 0=没发现问题 1=有问题")
@@ -157,6 +178,8 @@ def main(argv: Any = None)-> None:
         except ValueError:
             pass
         raise SystemExit(_run_check_config())
+    if args.doctor:
+        raise SystemExit(_run_doctor(args.out))
     if args.selfcheck:
         raise SystemExit(_run_selfcheck())
     if CFG is None:

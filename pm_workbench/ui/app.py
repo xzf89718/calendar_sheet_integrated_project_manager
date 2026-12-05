@@ -308,21 +308,15 @@ class WorkbenchWindow(tk.Tk):
         self.after(30 * 60 * 1000, self._notify_loop)
 
     # ---------- 通知 ----------
-    def _today_entries(self)-> Any:
-        from datetime import date
-        t = date.today()
-        return [e for e in self.db.calendar_entries(t.year, t.month)
-                if e["date"] == t.isoformat()]
-
-    def _push(self, entries: Any)-> Any:
+    # v6.4.0：通知内容从"今天的日历节点"改成"待跟进三档"（逾期/今天/本周），
+    # 逾期才是真痛点——原来的文案只会说"今天没有项目时间节点"
+    def _push(self)-> Any:
         import pm_workbench.core.notifier as notifier
-        if not entries:
-            return notifier.notify("今日项目事项", ["今天没有项目时间节点"])
-        title, lines = notifier.build_today_message(entries)
+        title, lines = notifier.build_due_message(self.db.due_projects())
         return notifier.notify(title, lines)
 
     def _notify_today(self)-> None:
-        self._push(self._today_entries())
+        self._push()
         from datetime import date
         self._last_notify_date = date.today()
 
@@ -345,8 +339,7 @@ class WorkbenchWindow(tk.Tk):
         self.after(60 * 1000, self._date_watch_loop)
 
     def _notify_now(self)-> None:
-        import pm_workbench.core.notifier as notifier
-        if not self._push(self._today_entries()):
+        if not self._push():
             messagebox.showinfo(
                 "通知未送达",
                 "推送需要 Windows 通知库，请安装一次：\n\n"

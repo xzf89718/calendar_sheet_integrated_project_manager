@@ -1,4 +1,4 @@
-# 日历表格聚合项目跟进工作台 v6.3.4
+# 日历表格聚合项目跟进工作台 v6.4.0
 
 <img src="icon/pm_workbench_icon.png" width="300" alt="日历·表格·分析">
 
@@ -68,6 +68,20 @@ uv run python main.py --selfcheck     # 打包版：sales_pm.exe --selfcheck
 
 界面崩溃或启动失败会自动写 `logs/error-*.log`（带版本、系统、解释器、库路径），
 把这个文件发给作者就能定位问题，不用截图。
+
+更省事的办法是打一个**诊断包**（自检 + 最近 3 个错误日志 + 配置摘要 + 库结构，
+只含计数与结构、不含业务内容）：
+
+```bash
+uv run python main.py --doctor            # 打包版：sales_pm.exe --doctor
+```
+
+看当天/本周该跟进谁：
+
+```bash
+uv run python -m pm_workbench.ui due               # 逾期 / 今天 / 本周 / 未排期
+uv run python -m pm_workbench.ui due --json        # 给脚本或手机端用
+```
 
 排障：装依赖报 `Failed building wheel for winrt-runtime` = Python 太新
 （如 3.15）没有预编译 wheel，改用 3.9~3.14（`.python-version` 或

@@ -215,6 +215,19 @@ def cmd_backup(a: argparse.Namespace) -> None:
         db.close()
 
 
+def cmd_due(a: argparse.Namespace) -> None:
+    db = bc.open_db()
+    try:
+        due = bc.cmd_due(db, a.today)
+    finally:
+        db.close()
+    if a.json:
+        import json
+        print(json.dumps(due, ensure_ascii=False, indent=2))
+        return
+    print(bc.due_text(due))
+
+
 def cmd_notify(a: argparse.Namespace) -> None:
     db = bc.open_db()
     try:
@@ -336,6 +349,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("backup", help="库备份")
 
     sub.add_parser("notify", help="今日项目事项（打印到终端）")
+
+    sp = sub.add_parser("due", help="待跟进：逾期 / 今天 / 本周 / 未排期")
+    sp.add_argument("--today", default=None, metavar="YYYY-MM-DD",
+                    help="以哪天为今天（缺省=真实今天，便于脚本复现）")
+    sp.add_argument("--json", action="store_true",
+                    help="输出 JSON（给脚本/邮件/手机端复用）")
 
     sp = sub.add_parser("cal", help="日历时间节点（只读）")
     sp.add_argument("year", type=int, help="年，如 2026")
