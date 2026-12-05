@@ -2,6 +2,31 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.6.0**（2026-12-05，C 批：日历 SQL 下沉 + GUI 启动优化 + README 拆分）
+  - **日历取数下沉 SQL**：`db._calendar_rows` 把月份条件写进 `WHERE`
+    （`substr(cur.<日期列>,1,7)=?`），不再整表取回再用 Python 过滤；
+    `_entries_from_rows` 逐值再按 prefix 兜一遍（行级月份条件会让跨月项目的
+    其它日期串月，实测抓到的 bug）。`calendar_entries_for(ids,y,m)` 变成
+    `calendar_entries_filtered` 的三行委托，`query_project_ids → 取数` 两步并作一步
+  - **关键词兜底**：`keywords` 有、`search_fields` 空时用
+    `CFG.search_fields ∩ SNAPSHOT_FIELDS`（原来静默不过滤）
+  - **GUI 启动不再重复扫表**：`CalendarWidget(autorefresh=False)`，构造期
+    不再自己刷一遍（30k 项目原来启动扫两遍全表）
+  - **实测（仓库内合成库，3k / 30k 项目）**：切月 11.6→3.6ms / 276→**120ms**；
+    全年 140→39ms / 4097→**1436ms**；GUI 构造 118→52~109ms / 1384→**379ms**；
+    启动合计 296→267~313ms / 1603→**565ms**。
+    **未达原目标的两项**：30k 切月 120ms（目标 60ms，`substr()` 用不上索引，
+    要再加日期列索引得走一次迁移）、30k 启动 565ms（目标 500ms，接近）
+  - **动态收藏夹快捷键 `Ctrl+Alt+1/2/3` → `Alt+1/2/3`**：与 `Ctrl+1..9`
+    静态夹、`Ctrl+0` 退出彻底分开，两套键各自独立
+  - **`render_limit` 默认 600 → 300 行/页**（`fields.json` 与 example 同步）
+  - **README 拆分**：根 README 只留入口（安装三步 + 文档地图 + 设计哲学），
+    「基本使用」「分析」搬进新的 [docs/features.md](docs/features.md)；
+    顺手修掉 `db_analysis/README.md`、`db_recycled/README.md` 等随重构失效的链接
+  - 测试：`test_db` +3（月份条件进 SQL / filtered 生效 / `calendar_entries_for`
+    不回归）、`test_gui_layout` +3（calendar_gui 无 SQL 守门 / `Alt+数字` 已绑且
+    `Ctrl+Alt` 已解绑 / `render_limit == 300`）
+
 - **v6.5.2**（2026-12-05，主窗口必要快捷键）
   - 用户定："至少要给主程序 GUI 一系列必要快捷键"。按"每天常规动作都能键盘完成"
     设计，**不碰**已有的收藏夹 `Ctrl+数字` / `Ctrl+Alt+数字`
