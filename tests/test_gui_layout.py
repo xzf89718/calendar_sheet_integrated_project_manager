@@ -427,3 +427,31 @@ def test_alt_digit_binds_dynamic_collections(app):
 def test_render_limit_defaults_to_300(cfg):
     """首屏每页默认 300 行（v6.6.0 从 600 降下来，启动更快）。"""
     assert cfg.render_limit == 300
+
+
+def test_timers_cancelled_on_destroy(seeded, tmp_path):
+    """v6.6.1：窗口销毁要 cancel 全部 after，否则 Tk 报
+    "invalid command name ..._notify_today" 这类噪声。"""
+    from pm_workbench.ui import app as _gui
+
+    a = _gui.WorkbenchWindow(db_path=str(tmp_path / "timer.db"))
+    a.update()
+    keys = set(a._after_ids)
+    assert {"date_watch", "notify_once", "notify_loop"} <= keys, keys
+    a.destroy()
+    assert a._after_ids == {}
+
+
+def test_after_drop_is_idempotent(seeded, tmp_path):
+    """同一个 key 反复 drop / 不存在时 drop 都不能抛。"""
+    from pm_workbench.ui import app as _gui
+
+    a = _gui.WorkbenchWindow(db_path=str(tmp_path / "drop.db"))
+    try:
+        a._after_drop("search")
+        a._after_keep("probe", 5000, lambda: None)
+        a._after_drop("probe")
+        a._after_drop("probe")
+        assert "probe" not in a._after_ids
+    finally:
+        a.destroy()
