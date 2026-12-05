@@ -965,7 +965,7 @@ class WorkbenchWindow(tk.Tk):
         elif kind in ("rule", "static") and cid is not None:
             self._enter_favorites(cid, self.db.collection_name(cid))
 
-    # Alt+数字（v6.6.0，取代 Alt+数字）是另一条绑定；Tk 的事件模式要分开写
+    # Alt+数字是另一条绑定（v6.6.0 取代 Ctrl+Alt+数字，避开 Ctrl+数字静态夹）
     def _fav_rule_hotkey(self, ev: tk.Event) -> None:
         self._fav_hotkey(ev, alt=True)
 

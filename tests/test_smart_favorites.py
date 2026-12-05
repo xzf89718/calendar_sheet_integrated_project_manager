@@ -136,8 +136,8 @@ def test_hotkey_static_numbers_skip_dynamic():
     assert fav_hotkey_target(0, False, rows, rules) == ("exit", None)
 
 
-def test_hotkey_ctrl_alt_numbers_target_rules():
-    """Ctrl+Alt+1/2/3 进入三条动态规则夹（顺序同列表：逾期/今日/本周）。"""
+def test_hotkey_alt_numbers_target_rules():
+    """Alt+1/2/3 进入三条动态规则夹（顺序同列表：逾期/今日/本周）。"""
     from pm_workbench.ui.app import fav_hotkey_target
 
     rows = [(1, "逾期未跟进", 0), (2, "今日待跟进", 0), (3, "本周待跟进", 0),
@@ -147,5 +147,5 @@ def test_hotkey_ctrl_alt_numbers_target_rules():
     assert fav_hotkey_target(2, True, rows, rules) == ("rule", 2)
     assert fav_hotkey_target(3, True, rows, rules) == ("rule", 3)
     assert fav_hotkey_target(4, True, rows, rules) == ("none", None)
-    # Ctrl+Alt+0 不接管"退出"（退出只留给 Ctrl+0）
+    # Alt+0 不接管"退出"（退出只留给 Ctrl+0）
     assert fav_hotkey_target(0, True, rows, rules) == ("none", None)
