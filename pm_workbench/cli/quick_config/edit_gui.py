@@ -95,6 +95,10 @@ class EditorApp(tk.Tk):
             side="left")
         tk.Button(bar, text="生成模板…", command=self._make_template).pack(
             side="right", padx=(6, 0))
+        # v6.15.0：给老配置补全缺的段落（只加不改）。改完仍是走"保存"那一套
+        # （先校验、再弹 diff），所以这里只改内存里的数据并刷新界面。
+        tk.Button(bar, text="补全配置…", command=self._upgrade).pack(
+            side="right", padx=(6, 0))
         tk.Button(bar, text="重新载入", command=self._load).pack(side="right")
         # 底部条先 pack 到下方，再让 Notebook 填剩余空间——顺序反过来会把
         # "保存"按钮挤出可见区（跨库合并 GUI 就栽在这，见 test_merge_gui_layout）
@@ -375,6 +379,32 @@ class EditorApp(tk.Tk):
         return changes
 
     # ---------- 保存：校验 -> diff 确认 -> 备份 -> 写入 ----------
+    # 补全缺的段落：先给预览，确认后直接写盘（upgrade_file 自带备份 + lint）
+    def _upgrade(self) -> None:
+        from pm_workbench.cli.quick_config import upgrade_core
+        try:
+            with open(self.cfg_path, encoding="utf-8") as f:
+                import json
+                data = json.load(f)
+        except (OSError, ValueError) as e:
+            messagebox.showerror("读不了配置", str(e), parent=self)
+            return
+        _, changes = upgrade_core.plan(data)
+        if not changes:
+            messagebox.showinfo("不用补", "配置已经完整，没有缺的段落。",
+                                parent=self)
+            return
+        preview = chr(10).join("  " + c for c in changes[:12])
+        if not messagebox.askyesno(
+                "补全配置",
+                "会补上这些段落（已有的值一个都不改）：" + chr(10) * 2 +
+                preview + chr(10) * 2 + "确认后立即写盘（自动备份）。",
+                parent=self):
+            return
+        target, lines = upgrade_core.upgrade_file(self.cfg_path)
+        self._load()
+        self.status.config(text="；".join(lines[-2:])[:160])
+
     def _save(self) -> None:
         changes = self._collect()
         if not any((changes["top"], changes["switch"], changes["field"],

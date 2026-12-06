@@ -2,7 +2,19 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
-- **v6.15.0**（2026-12-05，下一阶段三件：FTS 收口 + 趋势分析 + 打包）
+- **v6.16.0**（2026-12-05，配置补全升级版：新功能检测 + 统一格式化）
+  - `quick_config upgrade` 现在会**检测新功能的配置段**：`KNOWN_FEATURES` 记录历次
+    版本新增过的段（`search.fts` / `analysis.health` / `favorites` / `recycle_bin` /
+    `ui` / `date_check` …），缺哪段补哪段并在结果显示里点名
+  - **统一格式化**：键按 `KEY_ORDER` 排列（产品名最前、analysis 最后），两格缩进、
+    行尾 LF；**幂等**——第二次跑一字不变
+  - 测试 +3，并用三种真实形态的 fields.json（只有 fields / 半成品 / 完整）实测
+  - 版本 6.16.0
+- **v6.15.0**（2026-12-05，FTS 收口 + 趋势分析 + 打包分发 + 配置补全）
+  - **`quick_config upgrade`**：老配置只有表格名/字段时，一条命令补全
+    `display_mainsheet` / `calendar_dates` / `search` / `templates` / `status` /
+    `default_sort` / `backup` / `favorites` / `recycle_bin`——**只加不改**，
+    先备份、过 lint 才落盘，`--dry-run` 可预览
   - **FTS 收口**：主窗口按钮行加「索引搜正文」勾选框（走 FTS5 ∪ LIKE 并集，仍只看当前快照），
     `search.fts=false` 时置灰；`diag.fts_status()` 与 `--check-config` 报索引状态
   - **趋势分析 `db_analysis trend [--months 6] [--csv]`**：近 N 个月的新增 / 跟进 / 关闭，
