@@ -115,7 +115,15 @@ def _column_problems(path: str) -> list:
 
 # 自检：把"装完能不能正常用"要看的都过一遍，返回 (问题清单, 提示清单)。
 # 只读，不动任何文件（日志目录会尝试创建，建不出来也算一条问题）
-# 全文索引状态（v6.15.0）：有/无、是否被配置关掉、占多大
+# 全文索引状态与体积估算（v6.17.2）。没有 DBSTAT 虚拟表（Python 自带 SQLite 通常没编），
+# 用 FTS5 影子表 snapshots_fts_data 里 blob 的总字节数估算，量级够用、零依赖。
+# 体积人话：<1 MB 用 KB，避免小库显示"0.0 MB"
+def fmt_size(n: int) -> str:
+    if n >= 1048576:
+        return f"{n / 1048576:.1f} MB"
+    return f"{max(1, n // 1024)} KB"
+
+
 def fts_status(db_name: str = "") -> str:
     import sqlite3
     path = os.path.join(config.BASE_DIR, db_name or config.CFG.db_name)
@@ -132,11 +140,23 @@ def fts_status(db_name: str = "") -> str:
             if not has:
                 return "未建（跑一次 db_migrate upgrade）"
             n = conn.execute("SELECT count(*) FROM snapshots_fts").fetchone()[0]
+            blob = 0
+            try:
+                blob = conn.execute(
+                    "SELECT COALESCE(SUM(length(block)), 0) "
+                    "FROM snapshots_fts_data").fetchone()[0] or 0
+            except sqlite3.Error:
+                blob = 0
         finally:
             conn.close()
     except sqlite3.Error as e:
         return f"读不出来：{e}"
-    return f"已建，索引 {n} 条"
+    total = os.path.getsize(path)
+    if not blob or not total:
+        return f"已建，索引 {n} 条"
+    pct = 100.0 * blob / total
+    return (f"已建，索引 {n} 条，约 {fmt_size(blob)}（占库 {pct:.0f}%；"
+            f"关掉 search.fts 可省这部分，搜索会慢 60 倍）")
 
 
 def selfcheck(db_name: str = "") -> tuple:
