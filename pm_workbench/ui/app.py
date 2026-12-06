@@ -109,6 +109,8 @@ class WorkbenchWindow(tk.Tk):
         # 只是 _query_kwargs 给现有筛选接口多传一组 id。
         self.fav_ids: set[str] | None = None
         self.fav_coll: tuple | None = None   # (collection_id, name)
+        # F1 速查窗（v6.19.1）：留着引用才能"再按一次就关"；None = 没开着
+        self._help_win: "ShortcutHelp | None" = None
         # ---- 上半：通用日历（v3.2.0 仅表格模式不创建） ----
         self.cal: CalendarWidget | None = None
         if self.view != "table":
@@ -485,8 +487,16 @@ class WorkbenchWindow(tk.Tk):
         if self.fav_ids is not None:
             self._exit_favorites()
 
+    # F1 是开关键：开着就关（焦点还在主窗口上，不拦一下再按会又开一个）
     def _hot_help(self) -> None:
         if self._typing():
+            return
+        win = self._help_win
+        if win is not None:
+            try:
+                win.close()
+            except tk.TclError:      # 已被别处销毁：清掉引用，下次重新开
+                self._help_win = None
             return
         ShortcutHelp(self)
 
@@ -1299,13 +1309,14 @@ SHORTCUTS = (
     ("Ctrl+1~9", "进入第 N 个静态收藏夹"),
     ("Alt+1/2/3", "动态收藏夹：逾期 / 今日 / 本周"),
     ("Esc", "退出收藏夹模式"),
-    ("F1", "这个窗口"),
+    ("F1", "这个窗口（再按一次关掉）"),
 )
 
 
 class ShortcutHelp(tk.Toplevel):
     def __init__(self, app: Any)-> None:
         super().__init__(app)
+        self.app = app
         self.title("快捷键")
         self.resizable(False, False)
         self.transient(app)
@@ -1316,12 +1327,20 @@ class ShortcutHelp(tk.Toplevel):
                 row=i, column=0, padx=(12, 18), sticky="w")
             tk.Label(self, text=what, anchor="w").grid(
                 row=i, column=1, padx=(0, 12), sticky="w")
-        tk.Button(self, text="关闭", command=self.destroy).grid(
+        tk.Button(self, text="关闭", command=self.close).grid(
             row=len(SHORTCUTS) + 1, column=0, columnspan=2, pady=8)
-        self.bind("<Escape>", lambda e: self.destroy())
-        self.bind("<F1>", lambda e: self.destroy())
+        self.bind("<Escape>", lambda e: self.close())
+        self.bind("<F1>", lambda e: self.close())
+        self.protocol("WM_DELETE_WINDOW", self.close)
         self.update_idletasks()
         self.geometry(f"+{app.winfo_rootx() + 80}+{app.winfo_rooty() + 80}")
+        app._help_win = self
+
+    # 关窗统一走这里：解掉主窗口的引用，否则再按 F1 会去碰已销毁的窗
+    def close(self) -> None:
+        if getattr(self.app, "_help_win", None) is self:
+            self.app._help_win = None
+        self.destroy()
 
 
 class SearchPopup(tk.Toplevel):
