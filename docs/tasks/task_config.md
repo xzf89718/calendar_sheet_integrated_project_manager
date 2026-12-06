@@ -64,7 +64,20 @@
 1. `upgrade_core.FEATURE_DEFAULTS`（或 `DERIVED`）
 2. `config_rules.validate_config_issues`（能指出错在哪个键）
 
-## 5. 验收（每次改 upgrade 都要跑）
+## 5. 校验归属：只许 quick_config 说了算（v6.18.2 准则）
+
+| 要求 | 落地位置 | 守门 |
+|---|---|---|
+| 规则只有一份 | `core/config_rules.validate_config_issues()` | `config.py` 与 `lint_core` 都调它 |
+| 读文件只有一个入口 | `quick_config/lint_core.load(path)` | `test_fields_json_only_read_through_one_gate` |
+| 合法读取方只有两个 | `core/config.py`（启动）+ `lint_core.load()`（工具） | 同上 |
+| 写盘前必须校验 | `upgrade` / `init` / `gui` 保存前跑 lint | 不通过不写盘 |
+| 坏文件给人话 | 行号 + 列号 + 片段 + 怎么办 | `lint_core.format_issue` |
+
+新增一条配置规则时：**只改 `config_rules`**，然后跑
+`quick_config check` 与 `pytest tests/test_config.py`，两处看到的文案应当一致。
+
+## 6. 验收（每次改 upgrade 都要跑）
 
 ```bash
 uv run python -m pm_workbench.tools.quick_config check

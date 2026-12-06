@@ -3,6 +3,9 @@
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
 - **v6.18.2**（2026-12-06，配置读取收口）
+  - 准则写进 `quick_config/README` 与 `docs/tasks/task_config.md`：**校验 fields.json
+    是 quick_config 的职责**（规则一份、读入口一个、写盘前必校验）
+  - `.gitignore` 加 `fields.json.err`（排障时留底的坏配置副本，不入库）
   - 读 `fields.json` 只留两个入口：`core/config.py`（启动）与
     `quick_config/lint_core.py`（工具）；`lint_core.load()` 统一语法错与规则错
   - `edit_gui._upgrade`、`config.py` 的 open 失败都改走这套人话文案

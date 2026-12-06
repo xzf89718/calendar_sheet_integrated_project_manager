@@ -144,3 +144,16 @@ quick_config upgrade               # 补上（先备份 fields.json.bak_<时间>
 
 **为什么要有约定名**：它是"同一个字段在不同产品形态里都叫这个名字"的最小成本约定——
 不必再引入一层 `roles` 配置，客户看得懂自己的字段该叫什么。
+
+## 准则：**校验 fields.json 是 quick_config 的职责**
+
+- **规则只有一份**：`core/config_rules.validate_config_issues()`。
+  `quick_config` 侧（`lint_core`）与启动侧（`core/config.py`）都调它，文案逐字一致；
+  **别处不许再写一套判断**，新增规则只改 `config_rules`
+- **读文件只有一个入口**：`lint_core.load(path) -> (data|None, result)`。
+  语法错（带行号列号片段）与规则错都从它出来。
+  除 `core/config.py`、`lint_core.py`、`core/parse_core.py` 外，
+  全仓不许出现 `json.load(` —— 有守门测试盯着
+- **只有两个合法读取方**：启动路径 `core/config.py`（必须能直接拉起程序）与
+  工具路径 `lint_core.load()`（check / gui / upgrade / init 都走它）
+- **写盘前必须校验**：`upgrade` / `init` / `gui` 保存前都跑 lint，不通过一个字不写

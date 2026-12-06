@@ -27,3 +27,6 @@ mail.json
 
 # 打包后 setup 生成的 GUI 快捷方式（.lnk 是本机产物，不入库）
 shortcuts/
+
+# 配置排障时的临时副本（用户把坏掉的 fields.json 改名留底用）
+fields.json.err
