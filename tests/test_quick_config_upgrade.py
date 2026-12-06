@@ -73,3 +73,26 @@ def test_dry_run_reports_without_writing(tmp_path):
     assert p.read_text(encoding="utf-8") == before
     assert not list(tmp_path.glob("fields.json.bak_*"))
     assert any("dry-run" in x for x in lines)
+
+
+def test_upgrade_on_real_configs_adds_only_what_is_used():
+    """真实配置实测：只补应用真的会读的段，绝不凭空造 status 之类。"""
+    import json
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    cases = {
+        "fields.json": [],
+        "example/qiuzhi_fields.json": ["analysis"],
+        "example/shiyan_fields.json": ["analysis"],
+    }
+    for rel, expect in cases.items():
+        data = json.loads((root / rel).read_text(encoding="utf-8"))
+        new, changes = up.plan(data)
+        added = [k for k in new if k not in data]
+        assert added == expect, f"{rel}: 预期补 {expect}，实际补 {added}"
+        assert "status" not in new            # 应用不读 status 段，别再往里塞
+        # 已有段必须原样：calendar_dates / display_mainsheet / search / templates
+        for key in ("calendar_dates", "display_mainsheet", "search", "templates"):
+            if key in data:
+                assert new[key] == data[key], f"{rel}: {key} 被改动了"

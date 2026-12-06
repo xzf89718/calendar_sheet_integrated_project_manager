@@ -137,9 +137,9 @@ def test_upgrade_fills_missing_sections(tmp_path):
         ["id", "start_date", "customer", "stage"]
     assert new["calendar_dates"][0]["field"] == "start_date"
     assert new["search"]["fields"] == ["customer"]
-    assert new["status"]["field"] == "stage"
-    assert new["status"]["options"] == ["跟进中", "成单"]
-    assert new["status"]["closed"] == ["成单"]                     # 无 status_closed 时取末项
+    # 应用不读 status 段（status_options 直接来自字段 choices、status_closed 来自顶层键），
+    # 所以 upgrade 不该凭空造一个
+    assert "status" not in new
     assert new["calendar_dates"][-1]["key"] == "append"            # 追加虚拟项
     assert new["default_sort"]["column"] == "start_date"
 

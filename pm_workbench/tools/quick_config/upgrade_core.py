@@ -58,24 +58,6 @@ def _search(data: dict) -> dict:
     return data
 
 
-def _status(data: dict) -> dict:
-    sec = data.setdefault("status", {})
-    if "field" in sec:
-        return data
-    for f in data.get("fields", []):
-        if f.get("type") in STATUS_TYPES:
-            sec["field"] = f["name"]
-            if f.get("choices"):
-                sec.setdefault("options", list(f["choices"]))
-            closed = data.get("status_closed")     # 旧版顶层键优先，别瞎猜末项
-            if isinstance(closed, list) and closed:
-                sec.setdefault("closed", [str(x) for x in closed])
-            elif f.get("choices"):
-                sec.setdefault("closed", [str(f["choices"][-1])])
-            break
-    return data
-
-
 def _misc(data: dict) -> dict:
     first_date = next((f["name"] for f in data.get("fields", [])
                        if f.get("type") in DATE_TYPES), None)
@@ -112,7 +94,6 @@ KNOWN_FEATURES = {
     "display_mainsheet": None,
     "calendar_dates": None,
     "search": None,
-    "status": None,
     "templates": None,
     "default_sort": None,
     "backup": {"path": "backups", "identifier": "备份"},
@@ -163,7 +144,7 @@ def _features(data: dict) -> dict:
     return data
 
 
-STEPS = (_display, _calendar, _search, _status, _misc, _features)
+STEPS = (_display, _calendar, _search, _misc, _features)
 
 
 def plan(data: dict) -> tuple:
