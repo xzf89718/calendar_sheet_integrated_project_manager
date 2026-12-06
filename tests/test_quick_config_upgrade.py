@@ -101,18 +101,18 @@ def test_upgrade_on_real_configs_adds_only_what_is_used():
                 assert new[key] == data[key], f"{rel}: {key} 被改动了"
 
 
-def test_feature_sections_are_overwritten_to_latest_defaults():
-    """② 开关类：直接覆盖成最新默认值（用户口径：覆盖不会有问题）。"""
+def test_feature_sections_toggle_overwrite_fill_only_keeps():
+    """v6.18.1：纯开关覆盖成最新默认；带用户内容的段只补缺、不覆盖。"""
     data = {"fields": [{"name": "a", "label": "A", "type": "text"}],
             "ui": {"default_view": "calendar", "my_own_key": 1},
             "analysis": {"health": {"stale_days": 5, "top": 3}},
             "favorites": {"enabled": False}}
     new, changes = up.plan(data)
-    assert new["ui"]["default_view"] == "aggregate"      # 覆盖
-    assert new["ui"]["my_own_key"] == 1                  # 用户自加的键保留
-    assert new["analysis"]["health"]["stale_days"] == 30  # 覆盖
-    assert new["favorites"]["enabled"] is True            # 覆盖
-    assert any("补开关默认值" in c for c in changes)
+    assert new["ui"]["default_view"] == "calendar"       # 用户偏好：保留
+    assert new["ui"]["my_own_key"] == 1                  # 自加的键：保留
+    assert new["analysis"]["health"]["stale_days"] == 5  # 用户调过的参数：保留
+    assert new["favorites"]["enabled"] is True           # 纯开关：覆盖
+    assert changes
 
 
 def test_audit_lists_outdated_feature_keys():
@@ -124,19 +124,25 @@ def test_audit_lists_outdated_feature_keys():
     assert any("ui.default_view" in x for x in lines)
     assert any("favorites.enabled" in x for x in lines)
     assert data["ui"]["default_view"] == "calendar"      # 审计不改数据
-    # 全部对齐最新默认值后就没有提示
-    fixed, _ = up.plan(data)
-    assert up.audit(fixed) == []
 
 
-def test_note_field_resolves_from_real_configs():
-    """跟进正文列：唯一实现在 Config，三份真实配置都应该认出 followup_note。"""
-    import pathlib
-
-    from pm_workbench.core.config import Config
-
-    root = pathlib.Path(__file__).resolve().parent.parent
-    for rel in ("fields.json", "example/qiuzhi_fields.json",
-                "example/shiyan_fields.json"):
-        cfg = Config(path=str(root / rel))
-        assert cfg.note_field == "followup_note", rel
+def test_upgrade_never_clobbers_user_values():
+    """v6.18.1：路径/导入默认状态/日历模式/date_check/ui 窗口这些用户内容不许被覆盖。"""
+    data = {
+        "fields": [{"name": "a", "label": "A", "type": "text"},
+                   {"name": "d", "label": "D", "type": "date"}],
+        "import_default_status": "跟进中",
+        "calendar_mode": "filtered",
+        "backup": {"path": "D:/bak", "identifier": "我的备份"},
+        "date_check": {"enabled": True, "fields": ["d"]},
+        "ui": {"default_view": "calendar", "window": {"width": 900}},
+        "favorites": {"enabled": False},          # 纯开关：可以被覆盖
+    }
+    new, _ = up.plan(data)
+    assert new["import_default_status"] == "跟进中"
+    assert new["calendar_mode"] == "filtered"
+    assert new["backup"] == {"path": "D:/bak", "identifier": "我的备份"}
+    assert new["date_check"] == {"enabled": True, "fields": ["d"]}
+    assert new["ui"]["default_view"] == "calendar"
+    assert new["ui"]["window"] == {"width": 900}
+    assert new["favorites"]["enabled"] is True

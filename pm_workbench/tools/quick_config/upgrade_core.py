@@ -101,17 +101,25 @@ DERIVED = {
     "status_closed": None,
 }
 
-# ② 显示 / 功能开关：与具体业务无关，可以直接补齐、缺失键用默认值覆盖。
-FEATURE_DEFAULTS = {
+# ② 默认值分两类（v6.18.1：真实配置实测，一律覆盖会毁掉用户内容）
+#   纯布尔开关 → 覆盖成最新默认值
+TOGGLE_DEFAULTS = {
+    "favorites": {"enabled": True},
+    "recycle_bin": {"enabled": True},
+}
+
+#   带用户内容的段 → **只补缺的键，已有一律不覆盖**
+#   （备份路径、导入默认状态、日历模式、date_check 的字段清单、ui 的窗口与字体）
+FILL_ONLY = {
     "calendar_mode": "all",
     "backup": {"path": "backups", "identifier": "备份"},
     "import_default_status": "",
     "date_check": True,
     "ui": {"default_view": "aggregate", "show_icon": False},
-    "favorites": {"enabled": True},
-    "recycle_bin": {"enabled": True},
     "analysis": {"health": {"stale_days": 30, "top": 10}},
 }
+
+FEATURE_DEFAULTS = {**FILL_ONLY, **TOGGLE_DEFAULTS}
 
 # 统一的键顺序（格式化时照这个排；不认识的键原样追加在后面）
 KEY_ORDER = [
@@ -144,17 +152,22 @@ def format_data(data: dict) -> dict:
 # 开关类：**直接覆盖成最新默认值**（用户口径：这些覆盖不会有问题）。
 # 默认表里没有的键（用户自己加的）原样保留，不删。
 def _features(data: dict) -> dict:
-    for key, default in FEATURE_DEFAULTS.items():
-        if not isinstance(default, dict):
-            data[key] = default                     # 标量：直接覆盖
+    # 开关类覆盖、其余只补缺（见 TOGGLE_DEFAULTS / FILL_ONLY 的注释）
+    for key, default in FILL_ONLY.items():
+        if key not in data:
+            data[key] = json.loads(json.dumps(default))
             continue
+        if isinstance(data[key], dict) and isinstance(default, dict):
+            for k2, v2 in default.items():
+                if k2 not in data[key]:
+                    data[key][k2] = json.loads(json.dumps(v2))
+    for key, default in TOGGLE_DEFAULTS.items():
         cur = data.get(key)
         if not isinstance(cur, dict):
             data[key] = json.loads(json.dumps(default))
             continue
         for k2, v2 in default.items():
-            cur[k2] = json.loads(json.dumps(v2))
-        data[key] = cur
+            cur[k2] = v2
     return data
 
 
@@ -164,20 +177,22 @@ def audit(data: dict) -> list:
     for key, default in FEATURE_DEFAULTS.items():
         cur = data.get(key)
         if cur is None:
-            out.append(f"{key}：未配置（最新默认 {json.dumps(default, ensure_ascii=False)[:60]}）")
+            out.append(f"{key}：未配置（最新默认 "
+                       f"{json.dumps(default, ensure_ascii=False)[:60]}）")
             continue
         if not isinstance(default, dict):
             if cur != default:
                 out.append(f"{key}：现在是 {cur!r}，最新默认 {default!r}")
             continue
         if not isinstance(cur, dict):
-            out.append(f"{key}：类型不对（应为对象），最新默认 {json.dumps(default, ensure_ascii=False)[:60]}")
+            out.append(f"{key}：类型不对（应为对象）")
             continue
         for k2, v2 in default.items():
             if k2 not in cur:
-                out.append(f"{key}.{k2}：未配置，最新默认 {json.dumps(v2, ensure_ascii=False)[:40]}")
+                out.append(f"{key}.{k2}：未配置，最新默认 "
+                           f"{json.dumps(v2, ensure_ascii=False)[:40]}")
             elif isinstance(v2, dict):
-                continue                            # 嵌套字典交给人看，别刷屏
+                continue                    # 嵌套字典交给人看，别刷屏
             elif cur[k2] != v2:
                 out.append(f"{key}.{k2}：现在是 {cur[k2]!r}，最新默认 {v2!r}")
     return out
