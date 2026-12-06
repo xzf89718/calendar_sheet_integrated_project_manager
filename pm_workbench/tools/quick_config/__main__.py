@@ -81,10 +81,9 @@ def _report_outdated(args: argparse.Namespace) -> None:
     from pm_workbench.core.config import BASE_DIR
     import os
     target = path or os.path.join(BASE_DIR, "fields.json")
-    try:
-        with open(target, encoding="utf-8") as f:
-            data = _json.load(f)
-    except (OSError, ValueError):
+    from pm_workbench.tools.quick_config import lint_core as _lint
+    data, loaded = _lint.load(target)          # 统一读取入口
+    if data is None:
         return
     stale = upgrade_core.audit(data)
     if not stale:

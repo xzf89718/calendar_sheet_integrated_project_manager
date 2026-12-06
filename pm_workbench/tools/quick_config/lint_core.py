@@ -41,6 +41,22 @@ def check_text(text: str, path: str = "fields.json") -> dict:
     return {"ok": not issues, "data": data, "issues": issues}
 
 
+# 统一读入口（v6.18.2）：所有"读配置来用"的地方都走这里——
+# 语法错/规则错都变成同一套 issue，别再各写一份 json.load + 各自的报错文案。
+# 返回 (data|None, result)：data 为 None 表示读不了，result 里有可读的 issues。
+def load(path: str) -> tuple:
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError as e:
+        return None, {"ok": False, "data": None,
+                      "issues": [{"path": "", "line": None,
+                                  "message": f"读不了文件：{e}",
+                                  "hint": "检查路径与权限"}]}
+    result = check_text(text, path)
+    return result.get("data"), result
+
+
 def check_file(path: str) -> dict:
     with open(path, encoding="utf-8") as f:
         return check_text(f.read(), path)
