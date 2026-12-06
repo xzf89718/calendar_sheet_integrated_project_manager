@@ -256,14 +256,30 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="只打印会补哪些段落，不写盘")
     up.add_argument("--note-field", dest="note_field", default=None,
                     help='指定「跟进记录」用哪一列（认不出时用它，别让工具乱猜）')
+    up.add_argument("--diff", dest="diff", action="store_true",
+                    help="打印逐键对比报告（升级前后差异），不写盘")
     up.set_defaults(func=cmd_upgrade)
     return ap
 
 
 def cmd_upgrade(args: argparse.Namespace) -> int:
     from pm_workbench.tools.quick_config import upgrade_core
-    target, lines = upgrade_core.upgrade_file(args.path, args.dry_run,
-                                             args.note_field)
+    if getattr(args, "diff", False):
+        import json as _json
+        import os as _os
+        from pm_workbench.core.config import BASE_DIR
+        src = args.path or _os.path.join(BASE_DIR, "fields.json")
+        with open(src, encoding="utf-8") as f:
+            old = _json.load(f)
+        new_data, lines = upgrade_core.plan(old, getattr(args, "note_field", None))
+        print(f"配置：{src}")
+        for line in lines:
+            print("  " + line)
+        print()
+        print(upgrade_core.render_diff(upgrade_core.diff(old, new_data)))
+        return 0
+    target, lines = upgrade_core.upgrade_file(
+        args.path, args.dry_run, getattr(args, "note_field", None))
     print(f"配置：{target}")
     for line in lines:
         print("  " + line)

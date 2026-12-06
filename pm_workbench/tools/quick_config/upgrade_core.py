@@ -257,3 +257,39 @@ def upgrade_file(path: "str | None" = None,
     with open(target, "w", encoding="utf-8", newline="\n") as f:
         f.write(text + "\n")
     return target, changes + [f"已写入 {target}（备份 {os.path.basename(backup)}）"]
+
+
+# 逐键对比（v6.18.1）：给升级前后一个"报告"，而不是让用户自己 diff 两个大 JSON。
+# 返回 [(路径, 动作, 旧值, 新值)]，动作为 added / removed / changed。
+def diff(before: dict, after: dict, _path: str = "") -> list:
+    out = []
+    for key in sorted(set(before) | set(after)):
+        path = f"{_path}.{key}" if _path else str(key)
+        if key not in before:
+            out.append((path, "added", None, after[key]))
+        elif key not in after:
+            out.append((path, "removed", before[key], None))
+        else:
+            old, new = before[key], after[key]
+            if isinstance(old, dict) and isinstance(new, dict):
+                out.extend(diff(old, new, path))
+            elif old != new:
+                out.append((path, "changed", old, new))
+    return out
+
+
+# 报告的人话渲染（只列差异；空列表表示"一字未动"）
+def render_diff(items: list) -> str:
+    if not items:
+        return "升级前后没有差异（配置已是最新）"
+    marks = {"added": "+", "removed": "-", "changed": "~"}
+    lines = [f"共 {len(items)} 处差异："]
+    for path, kind, old, new in items:
+        if kind == "added":
+            lines.append(f"  + {path} = {json.dumps(new, ensure_ascii=False)[:100]}")
+        elif kind == "removed":
+            lines.append(f"  - {path}（原来是 {json.dumps(old, ensure_ascii=False)[:60]}）")
+        else:
+            lines.append(f"  ~ {path}: {json.dumps(old, ensure_ascii=False)[:50]} → "
+                         f"{json.dumps(new, ensure_ascii=False)[:50]}")
+    return chr(10).join(lines)

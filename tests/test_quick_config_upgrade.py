@@ -145,4 +145,23 @@ def test_upgrade_never_clobbers_user_values():
     assert new["date_check"] == {"enabled": True, "fields": ["d"]}
     assert new["ui"]["default_view"] == "calendar"
     assert new["ui"]["window"] == {"width": 900}
-    assert new["favorites"]["enabled"] is True
+    assert new["favorites"]["enabled"] is True          # 开关按最新默认
+
+
+def test_diff_report_lists_only_real_changes():
+    """v6.18.1：升级前后逐键对比报告——只列真正变的键。"""
+    before = {"product_name": "x", "fields": [{"name": "a"}],
+              "calendar_mode": "filtered",
+              "ui": {"default_view": "calendar", "window": {"width": 900}}}
+    after = {"product_name": "x", "fields": [{"name": "a"}, {"name": "b"}],
+             "calendar_mode": "filtered",
+             "ui": {"default_view": "calendar", "window": {"width": 900}},
+             "analysis": {"health": {"stale_days": 30}}}
+    items = up.diff(before, after)
+    paths = [(p, k) for p, k, _o, _n in items]
+    assert ("analysis", "added") in paths
+    assert ("fields", "changed") in paths
+    assert not any(p.startswith("ui") for p, _k in paths)   # 没变的不列
+    text = up.render_diff(items)
+    assert "+ analysis" in text and "~ fields" in text
+    assert up.render_diff([]) == "升级前后没有差异（配置已是最新）"
