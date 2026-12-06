@@ -15,6 +15,9 @@
 | [task_cli.md](task_cli.md) | 各子命令集、参数约定、退出码、字段名、uuid 前缀、图标开关 |
 | [task_testing.md](task_testing.md) | 测试分层、`conftest` 打桩、GUI 用例规矩、双平台、已知失败 |
 | [task_docs.md](task_docs.md) | 注释三层（文件 / class / 函数）、版本两处 |
+| [task_config.md](task_config.md) | 配置体系：两类内容、quick_config 分工、configcheck |
+| [task_pr_discipline.md](task_pr_discipline.md) | PR 纪律：分支形态、自检清单、返工记录 |
+| [task_docs_maintenance.md](task_docs_maintenance.md) | AGENTS 与 task 的维护规矩（本目录怎么长） |
 | [task_release.md](task_release.md) | 版本规则、CHANGELOG 写法、打包与部署 |
 | [task_pitfalls.md](task_pitfalls.md) | 历史 BUG、踩过的坑、排查顺序 |
 

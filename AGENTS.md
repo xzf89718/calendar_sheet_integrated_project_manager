@@ -154,6 +154,9 @@
 |------|------|--------|
 | 动快照 / 表结构 / 回收站 / 库路径 | [docs/tasks/task_data_model.md](docs/tasks/task_data_model.md) | 数据语义红线与改库的唯一入口 |
 | 动 `fields.json` 相关逻辑、`CFG` | [docs/tasks/task_fields_config.md](docs/tasks/task_fields_config.md) | 配置驱动与 import 时冻结绑定 |
+| 改配置体系 / `quick_config` / 老配置升级 | [docs/tasks/task_config.md](docs/tasks/task_config.md) | 两类内容：案例特定只推导、开关类可覆盖 |
+| 开 PR / 合并 / 判断"可不可合" | [docs/tasks/task_pr_discipline.md](docs/tasks/task_pr_discipline.md) | 只从功能分支合 main；自检清单 |
+| 改 AGENTS.md 或加 task | [docs/tasks/task_docs_maintenance.md](docs/tasks/task_docs_maintenance.md) | 分界线、骨架、何时回审 |
 | 加 / 改 CLI 子命令与参数 | [docs/tasks/task_cli.md](docs/tasks/task_cli.md) | 退出码、字段名、`--db` 有无 |
 | 加 / 改测试 | [docs/tasks/task_testing.md](docs/tasks/task_testing.md) | conftest、GUI 规矩、双平台 |
 | 写注释 / 改版本号 | [docs/tasks/task_docs.md](docs/tasks/task_docs.md) | 注释三层、版本两处 |
@@ -218,30 +221,17 @@
 - **违反后果**：AGENTS.md 会重新膨胀成 300 行手册，读者抓不住重点，口径开始
   漂移——这就是要守住这张表的原因。
 
-## ⑨ 可变框架：字段名一律从 fields.json 推导（2026-12-06 教训）
+## ⑨ 可变框架：字段名一律从 fields.json 推导
 
-这个项目的卖点是"换一份 `fields.json` 就是另一个软件"，所以**代码里不许出现业务字段名字面量**
-（`followup_note`、`brief`、`customer`…）。查出来的历史犯规与正确写法：
+代码里不许出现业务字段名字面量（`followup_note` / `customer` …）。判断标准：
+**把它换成别的字段名，产品还该正常工作**。索引列 / 正文列 / 名称列分别从
+`CFG.fts_fields`、`db._note_field_name()`、`CFG.name_fields` 取。
+细节与现状见 [docs/tasks/task_config.md](docs/tasks/task_config.md) §2。
 
-| 犯规 | 正确做法 |
-|---|---|
-| `FTS_COLUMNS = ("followup_note", "brief")` 写死索引列 | `CFG.fts_fields`（`search.fts_fields`，缺省=所有 `text`/`longtext` 字段） |
-| `note_col = "followup_note" if ... else ""` | `db.followup_field_name()`（按 `calendar_dates` 的 `followup` 角色取） |
-| 分析/统计里直接 `SELECT followup_note` | 同上；SQL 里的列名用 f-string 拼配置值，别名才允许写死 |
-| 搜索回退用 `{"followup_note","brief"}` | 从 FTS 表实际列取，取不到再退回 `CFG.fts_fields` |
+## ⑩ PR 只从功能分支合到 main
 
-判断标准：**把这个字面量删掉换成别的字段名，产品还该正常工作**。做不到就是硬编码。
-`quick_config init` 里的 `customer/product/followup_note` 属于"模板样例"，可以保留，
-但要在注释里写明"这是样例，用户会改"。
-
-## ⑩ PR 只从功能分支合到 main（2026-12-06 教训）
-
-**唯一的合法形态：`feat/*` / `fix/*` / `docs/*` → `main`。**
-
-- 不要建"堆叠 PR"（`feat/a` → `feat/b`）：Gitee 的合并会把提交留在被堆叠的分支上，
-  不进 main，事后还得再开一个 PR 把落点补正——这一轮已经因此返工两次
-  （!75 落到 `feat/next-four`、!77 又重复同一个错）
-- 一次 PR 只做一件事；下一件事**等上一个 PR 合进 main 之后**再从最新 main 切分支
-- 开 PR 前先确认 base 是 `main`；合并后再用 API 核一遍 **合并提交是否在 main 上**
-  （`git merge-base --is-ancestor <head> origin/main`），不要靠"应该会"来判断
-- 分支合完即删；长命分支上继续堆功能 = 迟早出现两份互相打架的历史
+**唯一合法形态：`feat/*` `fix/*` `docs/*` `chore/*` → `main`。**
+不要开堆叠 PR（`feat/a` → `feat/b`）：Gitee 会把提交留在被堆叠的分支上，不进 main。
+说"可合并"前必须核：本地 = 远程 = PR head、base 是 main、提交数对得上、门禁在当前
+HEAD 上跑过、工作区干净。清单与返工记录见
+[docs/tasks/task_pr_discipline.md](docs/tasks/task_pr_discipline.md)。
