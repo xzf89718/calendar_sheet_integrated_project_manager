@@ -101,17 +101,25 @@ DERIVED = {
     "status_closed": None,
 }
 
-# ② 显示 / 功能开关：与具体业务无关，可以直接补齐、缺失键用默认值覆盖。
-FEATURE_DEFAULTS = {
+# ② 默认值分两类（v6.18.1：真实配置实测，一律覆盖会毁掉用户内容）
+#   纯布尔开关 → 覆盖成最新默认值
+TOGGLE_DEFAULTS = {
+    "favorites": {"enabled": True},
+    "recycle_bin": {"enabled": True},
+}
+
+#   带用户内容的段 → **只补缺的键，已有一律不覆盖**
+#   （备份路径、导入默认状态、日历模式、date_check 的字段清单、ui 的窗口与字体）
+FILL_ONLY = {
     "calendar_mode": "all",
     "backup": {"path": "backups", "identifier": "备份"},
     "import_default_status": "",
     "date_check": True,
     "ui": {"default_view": "aggregate", "show_icon": False},
-    "favorites": {"enabled": True},
-    "recycle_bin": {"enabled": True},
     "analysis": {"health": {"stale_days": 30, "top": 10}},
 }
+
+FEATURE_DEFAULTS = {**FILL_ONLY, **TOGGLE_DEFAULTS}
 
 # 统一的键顺序（格式化时照这个排；不认识的键原样追加在后面）
 KEY_ORDER = [
@@ -144,17 +152,22 @@ def format_data(data: dict) -> dict:
 # 开关类：**直接覆盖成最新默认值**（用户口径：这些覆盖不会有问题）。
 # 默认表里没有的键（用户自己加的）原样保留，不删。
 def _features(data: dict) -> dict:
-    for key, default in FEATURE_DEFAULTS.items():
-        if not isinstance(default, dict):
-            data[key] = default                     # 标量：直接覆盖
+    # 开关类覆盖、其余只补缺（见 TOGGLE_DEFAULTS / FILL_ONLY 的注释）
+    for key, default in FILL_ONLY.items():
+        if key not in data:
+            data[key] = json.loads(json.dumps(default))
             continue
+        if isinstance(data[key], dict) and isinstance(default, dict):
+            for k2, v2 in default.items():
+                if k2 not in data[key]:
+                    data[key][k2] = json.loads(json.dumps(v2))
+    for key, default in TOGGLE_DEFAULTS.items():
         cur = data.get(key)
         if not isinstance(cur, dict):
             data[key] = json.loads(json.dumps(default))
             continue
         for k2, v2 in default.items():
-            cur[k2] = json.loads(json.dumps(v2))
-        data[key] = cur
+            cur[k2] = v2
     return data
 
 
@@ -164,20 +177,22 @@ def audit(data: dict) -> list:
     for key, default in FEATURE_DEFAULTS.items():
         cur = data.get(key)
         if cur is None:
-            out.append(f"{key}：未配置（最新默认 {json.dumps(default, ensure_ascii=False)[:60]}）")
+            out.append(f"{key}：未配置（最新默认 "
+                       f"{json.dumps(default, ensure_ascii=False)[:60]}）")
             continue
         if not isinstance(default, dict):
             if cur != default:
                 out.append(f"{key}：现在是 {cur!r}，最新默认 {default!r}")
             continue
         if not isinstance(cur, dict):
-            out.append(f"{key}：类型不对（应为对象），最新默认 {json.dumps(default, ensure_ascii=False)[:60]}")
+            out.append(f"{key}：类型不对（应为对象）")
             continue
         for k2, v2 in default.items():
             if k2 not in cur:
-                out.append(f"{key}.{k2}：未配置，最新默认 {json.dumps(v2, ensure_ascii=False)[:40]}")
+                out.append(f"{key}.{k2}：未配置，最新默认 "
+                           f"{json.dumps(v2, ensure_ascii=False)[:40]}")
             elif isinstance(v2, dict):
-                continue                            # 嵌套字典交给人看，别刷屏
+                continue                    # 嵌套字典交给人看，别刷屏
             elif cur[k2] != v2:
                 out.append(f"{key}.{k2}：现在是 {cur[k2]!r}，最新默认 {v2!r}")
     return out
@@ -242,3 +257,39 @@ def upgrade_file(path: "str | None" = None,
     with open(target, "w", encoding="utf-8", newline="\n") as f:
         f.write(text + "\n")
     return target, changes + [f"已写入 {target}（备份 {os.path.basename(backup)}）"]
+
+
+# 逐键对比（v6.18.1）：给升级前后一个"报告"，而不是让用户自己 diff 两个大 JSON。
+# 返回 [(路径, 动作, 旧值, 新值)]，动作为 added / removed / changed。
+def diff(before: dict, after: dict, _path: str = "") -> list:
+    out = []
+    for key in sorted(set(before) | set(after)):
+        path = f"{_path}.{key}" if _path else str(key)
+        if key not in before:
+            out.append((path, "added", None, after[key]))
+        elif key not in after:
+            out.append((path, "removed", before[key], None))
+        else:
+            old, new = before[key], after[key]
+            if isinstance(old, dict) and isinstance(new, dict):
+                out.extend(diff(old, new, path))
+            elif old != new:
+                out.append((path, "changed", old, new))
+    return out
+
+
+# 报告的人话渲染（只列差异；空列表表示"一字未动"）
+def render_diff(items: list) -> str:
+    if not items:
+        return "升级前后没有差异（配置已是最新）"
+    marks = {"added": "+", "removed": "-", "changed": "~"}
+    lines = [f"共 {len(items)} 处差异："]
+    for path, kind, old, new in items:
+        if kind == "added":
+            lines.append(f"  + {path} = {json.dumps(new, ensure_ascii=False)[:100]}")
+        elif kind == "removed":
+            lines.append(f"  - {path}（原来是 {json.dumps(old, ensure_ascii=False)[:60]}）")
+        else:
+            lines.append(f"  ~ {path}: {json.dumps(old, ensure_ascii=False)[:50]} → "
+                         f"{json.dumps(new, ensure_ascii=False)[:50]}")
+    return chr(10).join(lines)
