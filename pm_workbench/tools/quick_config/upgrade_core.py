@@ -8,7 +8,7 @@
 import json
 import os
 
-from pm_workbench.cli.quick_config import lint_core
+from pm_workbench.tools.quick_config import lint_core
 
 DATE_TYPES = ("date",)
 TEXT_TYPES = ("text", "longtext")

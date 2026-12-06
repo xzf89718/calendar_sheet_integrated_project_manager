@@ -54,7 +54,7 @@ SCRIPTS_NAMES="runmyanalysis build_manual"
 module_path() {
     case "$1" in
         workbench_ui)     echo "pm_workbench.ui" ;;
-        quick_config)     echo "pm_workbench.cli.quick_config" ;;
+        quick_config)     echo "pm_workbench.tools.quick_config" ;;
         db_migrate)       echo "pm_workbench.core.db_migrate" ;;
         *)                echo "pm_workbench.tools.$1" ;;
     esac

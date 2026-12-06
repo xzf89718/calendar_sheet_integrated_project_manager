@@ -61,7 +61,7 @@ JSON 就是另一个软件——三个现成形态的新建表单：
 
 想用模板批量起项目：`quick_config init` 生成一份 `template_fields.json`，
 填好后导入即可。配置工具的完整用法见
-[quick_config/README.md](../pm_workbench/cli/quick_config/README.md)。
+[quick_config/README.md](../pm_workbench/tools/quick_config/README.md)。
 
 ## 追溯（本软件的核心）
 

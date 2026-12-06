@@ -9,7 +9,7 @@
 import json
 import os
 
-from pm_workbench.cli.quick_config import lint_core
+from pm_workbench.tools.quick_config import lint_core
 
 TEMPLATE_NAME = "template_fields.json"
 

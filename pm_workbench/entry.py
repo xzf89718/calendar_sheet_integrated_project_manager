@@ -77,7 +77,7 @@ def _run_check_config(path: Any = None, out: Any = None) -> Any:
         return 1
     # v5.18.0：与启动路径同一口径——语法错与语义错都带"第 N 行"+怎么改。
     # lint_core 对 config 是延迟导入，配置坏了也不会死在 import 上。
-    from pm_workbench.cli.quick_config import lint_core
+    from pm_workbench.tools.quick_config import lint_core
     result = lint_core.check_text(text, path)
     if not result["ok"]:
         print(f"配置校验未通过：{len(result['issues'])} 处问题", file=out)
@@ -151,7 +151,7 @@ TOOLS = {
     "db_merge": "pm_workbench.tools.db_merge.__main__",
     "db_analysis": "pm_workbench.tools.db_analysis.__main__",
     "weekreport_clean": "pm_workbench.tools.weekreport_clean.__main__",
-    "quick_config": "pm_workbench.cli.quick_config.__main__",
+    "quick_config": "pm_workbench.tools.quick_config.__main__",
     "db_migrate": "pm_workbench.core.db_migrate.__main__",
     "mail": "pm_workbench.tools.mail.__main__",
     "ui": "pm_workbench.ui.__main__",

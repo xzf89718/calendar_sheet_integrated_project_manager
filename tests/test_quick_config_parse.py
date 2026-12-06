@@ -122,7 +122,7 @@ def test_upgrade_fills_missing_sections(tmp_path):
     """upgrade：只补缺的段落，已有值一个都不改。"""
     import json
 
-    from pm_workbench.cli.quick_config import upgrade_core
+    from pm_workbench.tools.quick_config import upgrade_core
 
     minimal = {"fields": [
         {"name": "start_date", "label": "开始日期", "type": "date"},
@@ -149,7 +149,7 @@ def test_upgrade_fills_missing_sections(tmp_path):
 def test_upgrade_file_dry_run_and_backup(tmp_path):
     import json
 
-    from pm_workbench.cli.quick_config import upgrade_core
+    from pm_workbench.tools.quick_config import upgrade_core
 
     p = tmp_path / "fields.json"
     p.write_text(json.dumps({"fields": [

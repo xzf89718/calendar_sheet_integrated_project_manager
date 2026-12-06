@@ -29,7 +29,7 @@ db_analysis = "pm_workbench.tools.db_analysis.__main__:main"
 db_recycled = "pm_workbench.tools.db_recycled.__main__:main"
 db_merge = "pm_workbench.tools.db_merge.__main__:main"
 weekreport_clean = "pm_workbench.tools.weekreport_clean.__main__:main"
-quick_config = "pm_workbench.cli.quick_config.__main__:main"
+quick_config = "pm_workbench.tools.quick_config.__main__:main"
 db_migrate = "pm_workbench.core.db_migrate.__main__:main"
 mail = "pm_workbench.tools.mail.__main__:main"
 

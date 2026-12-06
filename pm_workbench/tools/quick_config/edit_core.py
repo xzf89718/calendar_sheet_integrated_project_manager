@@ -13,7 +13,7 @@ import json
 import os
 import time
 
-from pm_workbench.cli.quick_config import lint_core
+from pm_workbench.tools.quick_config import lint_core
 from pm_workbench.core import parse_core
 
 # 允许编辑的顶层标量

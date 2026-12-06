@@ -19,7 +19,7 @@
     { "path": "FIELDS-CONFIG.md", "title": "fields.json 配置详解" },
     { "path": "example/README.md", "title": "三个产品形态" },
     { "path": "pm_workbench/ui/README.md", "title": "界面与命令行" },
-    { "path": "pm_workbench/cli/quick_config/README.md", "title": "表单配置工具 quick_config" },
+    { "path": "pm_workbench/tools/quick_config/README.md", "title": "表单配置工具 quick_config" },
     { "path": "pm_workbench/tools/db_copy/README.md", "title": "工具：复制库 db_copy" },
     { "path": "pm_workbench/tools/db_append/README.md", "title": "工具：追加记录 db_append" },
     { "path": "pm_workbench/tools/db_split/README.md", "title": "工具：分拆库 db_split" },

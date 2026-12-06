@@ -130,7 +130,7 @@ workbench_ui due --json   # 给脚本或手机端用
 | 三个产品形态（销售/求职/实验，换形态教程） | [example/README.md](example/README.md) |
 | fields.json 逐条配置详解 + SQL 速查 | [FIELDS-CONFIG.md](FIELDS-CONFIG.md) |
 | 命令行工作台（全部 GUI 功能的 CLI 版）+ 界面/日历/列表操作详解 | [pm_workbench/ui/README.md](pm_workbench/ui/README.md) |
-| 表单配置工具（`quick_config`） | [pm_workbench/cli/quick_config/README.md](pm_workbench/cli/quick_config/README.md) |
+| 表单配置工具（`quick_config`） | [pm_workbench/tools/quick_config/README.md](pm_workbench/tools/quick_config/README.md) |
 | 复制 / 追加 / 分拆 / 赋值 / 跨库合并 / 周报清洗 / 分析 / 回收站 | `pm_workbench/tools/<模块>/README.md` |
 | 脚本本体（setup 装了什么、手册 PDF 清单怎么写、大文件体检） | [scripts/README.md](scripts/README.md) |
 | 想一次读完所有文档 | 跑 `uv run python scripts/build_manual_pdf.py` → 生成 `docs/manual.pdf`（清单见 [scripts/manual_pdf.json](scripts/manual_pdf.json)） |

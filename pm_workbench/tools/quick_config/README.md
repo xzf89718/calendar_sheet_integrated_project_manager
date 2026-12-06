@@ -10,22 +10,22 @@
 
 ```bash
 # ① 校验（默认校验程序目录下的 fields.json）
-python -m pm_workbench.cli.quick_config check
-python -m pm_workbench.cli.quick_config check --path 我的配置.json
-python -m pm_workbench.cli.quick_config check --db 我的库.db          # 顺带做库列预检
+python -m pm_workbench.tools.quick_config check
+python -m pm_workbench.tools.quick_config check --path 我的配置.json
+python -m pm_workbench.tools.quick_config check --db 我的库.db          # 顺带做库列预检
 
 # ② 查某个字段 / 顶层键是干什么的
-python -m pm_workbench.cli.quick_config explain city
-python -m pm_workbench.cli.quick_config explain recycle_bin
-python -m pm_workbench.cli.quick_config explain ui.io
+python -m pm_workbench.tools.quick_config explain city
+python -m pm_workbench.tools.quick_config explain recycle_bin
+python -m pm_workbench.tools.quick_config explain ui.io
 
 # ③ 图形界面（只改值，保存前校验、写前备份）
-python -m pm_workbench.cli.quick_config gui
-python -m pm_workbench.cli.quick_config gui --path 我的配置.json
+python -m pm_workbench.tools.quick_config gui
+python -m pm_workbench.tools.quick_config gui --path 我的配置.json
 
 # ④ 生成一份新的配置模板（换产品时的起点）
-python -m pm_workbench.cli.quick_config init
-python -m pm_workbench.cli.quick_config init --out template_fields.json --force
+python -m pm_workbench.tools.quick_config init
+python -m pm_workbench.tools.quick_config init --out template_fields.json --force
 ```
 
 退出码：`0` 通过 / `1` 业务错误（校验没过、找不到键；原因进 stdout 或 stderr）/
@@ -87,7 +87,7 @@ python -m pm_workbench.cli.quick_config init --out template_fields.json --force
 
 ## 模板（`init`）
 
-`python -m pm_workbench.cli.quick_config init` 生成 `template_fields.json`：一份能直接过校验、
+`python -m pm_workbench.tools.quick_config init` 生成 `template_fields.json`：一份能直接过校验、
 带 `_` 说明键的最小配置（一个文本列、金额、日期、状态列 + 四个法定日历类别）。
 换产品时复制它、改成自己的字段，再 `check` 一遍即可。默认不覆盖已有文件。
 
