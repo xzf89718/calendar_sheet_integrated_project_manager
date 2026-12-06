@@ -175,3 +175,36 @@ def test_cli_status_on_newer_db(tmp_path, capsys):
     conn.close()
     assert cli.main(["status", str(p)]) == 1
     assert "比当前程序新" in capsys.readouterr().err
+
+
+# ---------- 交互确认：只问一次，答 n 就不动库 ----------
+class _FakeTty:
+    def isatty(self):
+        return True
+
+
+def test_cli_upgrade_asks_exactly_once(tmp_path, capsys, monkeypatch):
+    p = _copy(tmp_path, "db_v3.db")
+    monkeypatch.setattr(cli.sys, "stdin", _FakeTty())
+    prompts = []
+
+    def fake_input(prompt=""):
+        prompts.append(prompt)
+        return "y"
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    assert cli.main(["upgrade", str(p)]) == 0
+    assert len(prompts) == 1                 # 不能先空吃一次回车再问 Y/N
+    assert "确认执行" in prompts[0]
+    assert "迁移完成" in capsys.readouterr().out
+
+
+def test_cli_upgrade_declining_keeps_db(tmp_path, capsys, monkeypatch):
+    p = _copy(tmp_path, "db_v3.db")
+    before = _sha(str(p))
+    monkeypatch.setattr(cli.sys, "stdin", _FakeTty())
+    monkeypatch.setattr("builtins.input", lambda prompt="": "n")
+    assert cli.main(["upgrade", str(p)]) == 1
+    assert "已取消" in capsys.readouterr().out
+    assert _sha(str(p)) == before
+    assert not list(tmp_path.glob("*.backup_*.db"))

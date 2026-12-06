@@ -116,7 +116,6 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
         print("（--dry-run：只看不跑，库文件没有改动）")
         return 0
     if not args.yes and sys.stdin.isatty():
-        answer = input("")
         answer = input("确认执行？会先自动备份原库。[y/N] ").strip().lower()
         if answer not in ("y", "yes"):
             print("已取消，库文件没有改动。")

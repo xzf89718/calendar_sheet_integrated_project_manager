@@ -178,3 +178,17 @@ def test_gui_delegates_to_editor(tmp_path, monkeypatch):
     monkeypatch.setattr(edit_gui, "run_editor", fake_run)
     assert cli.main(["gui", "--path", str(path)]) == 0
     assert called["path"] == str(path)
+
+
+# ---------- 不带子命令：打印用法，不许悄悄开图形界面 ----------
+def test_no_subcommand_prints_usage_and_never_opens_gui(monkeypatch, capsys):
+    from pm_workbench.tools.quick_config import edit_gui
+
+    def boom(path):
+        raise AssertionError("没写子命令不该开图形界面")
+
+    monkeypatch.setattr(edit_gui, "run_editor", boom)
+    assert cli.main([]) == 2
+    out = capsys.readouterr().out
+    assert "usage: quick_config" in out
+    assert "quick_config gui" in out

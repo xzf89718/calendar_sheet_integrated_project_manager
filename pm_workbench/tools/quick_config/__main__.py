@@ -288,11 +288,15 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
 def main(argv: "list[str] | None" = None) -> int:
     console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     raw = list(sys.argv[1:] if argv is None else argv)
-    # v6.15.0：双击 exe（没有任何参数）默认开图形界面——原来打印用法就退出，
-    # 客户看到的是"窗口一闪就没了"，等于打不开。
+    ap = _build_parser()
+    # 没写子命令就打印用法并退出 2：终端里敲 `quick_config` 不该毫无交代地弹个窗口。
+    # 要图形界面得自己写 gui（双击启动器 .cmd/.lnk 里已经带了这个参数）。
     if not raw:
-        raw = ["gui"]
-    args = _build_parser().parse_args(raw)
+        ap.print_help()
+        print()
+        print("图形界面：quick_config gui")
+        return 2
+    args = ap.parse_args(raw)
     try:
         return args.func(args)
     except BrokenPipeError:            # 管道被提前关闭，不算错
