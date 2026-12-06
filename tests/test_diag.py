@@ -78,3 +78,14 @@ def test_selfcheck_reports_missing_and_extra_columns(workdir, cfg):
     assert "note" in joined and "db_migrate upgrade" in joined
     assert "旧列" in joined
 
+
+
+def test_fmt_size_and_fts_status(monkeypatch, tmp_path):
+    """索引体积人话：<1MB 用 KB；fts_status 报条数+体积+关掉能省多少。"""
+    from pm_workbench.core import diag
+
+    assert diag.fmt_size(512) == "1 KB"
+    assert diag.fmt_size(300 * 1024) == "300 KB"
+    assert diag.fmt_size(5 * 1048576) == "5.0 MB"
+    monkeypatch.setattr(diag.config, "BASE_DIR", str(tmp_path))
+    assert "库还没建" in diag.fts_status("nope.db")
