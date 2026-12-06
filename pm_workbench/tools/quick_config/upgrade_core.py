@@ -18,31 +18,43 @@ STATUS_TYPES = ("status",)
 def _display(data: dict) -> dict:
     if "display_mainsheet" in data:
         return data
-    data["display_mainsheet"] = [
-        {"name": f["name"], "alias": f.get("label") or f["name"], "on": True}
-        for f in data.get("fields", [])]
+    items = [{"name": "id", "alias": "", "on": True}]
+    for f in data.get("fields", []):
+        col = {"name": f["name"], "alias": f.get("label") or "", "on": True}
+        if f.get("type") == "date":
+            col["filter"] = "range"
+        items.append(col)
+    data["display_mainsheet"] = items
     return data
 
 
 def _calendar(data: dict) -> dict:
     if "calendar_dates" in data:
         return data
+    # 与仓库自带配置同构：日期字段 -> start/followup/close，再补一个"追加"虚拟项
+    colors = ["#2e7d32", "#1565c0", "#c62828"]
+    keys = ["start", "followup", "close"]
+    labels = ["开始", "跟进", "关闭"]
     items = []
-    for f in data.get("fields", []):
-        if f.get("type") in DATE_TYPES:
-            items.append({"key": f["name"], "field": f["name"],
-                          "label": f.get("label") or f["name"]})
+    for i, f in enumerate(f for f in data.get("fields", [])
+                          if f.get("type") in DATE_TYPES):
+        if i >= 3:
+            break
+        items.append({"key": keys[i], "field": f["name"],
+                      "label": f.get("label") or labels[i],
+                      "color": colors[i], "show_calendar": True})
     if items:
+        items.append({"key": "append", "label": "追加",
+                      "color": "#6a1b9a", "show_calendar": True})
         data["calendar_dates"] = items
     return data
 
 
 def _search(data: dict) -> dict:
-    sec = data.setdefault("search", {})
-    if "fields" not in sec:
-        sec["fields"] = [f["name"] for f in data.get("fields", [])
-                         if f.get("type") in TEXT_TYPES]
-    sec.setdefault("fts", True)
+    if "search" in data:
+        return data                  # 已有段一个字都不动
+    data["search"] = {"fields": [f["name"] for f in data.get("fields", [])
+                                 if f.get("type") in TEXT_TYPES]}
     return data
 
 
@@ -55,6 +67,10 @@ def _status(data: dict) -> dict:
             sec["field"] = f["name"]
             if f.get("choices"):
                 sec.setdefault("options", list(f["choices"]))
+            closed = data.get("status_closed")     # 旧版顶层键优先，别瞎猜末项
+            if isinstance(closed, list) and closed:
+                sec.setdefault("closed", [str(x) for x in closed])
+            elif f.get("choices"):
                 sec.setdefault("closed", [str(f["choices"][-1])])
             break
     return data
@@ -74,8 +90,19 @@ def _misc(data: dict) -> dict:
     data.setdefault("favorites", {"enabled": True})
     data.setdefault("recycle_bin", {"enabled": True})
     if "templates" not in data:
-        data["templates"] = [{
-            "name": "全量", "kind": "normal", "columns": "all"}]
+        cols: list = [{"date": "snapshot_at", "label": "日期"},
+                      {"name": True, "label": "项目"}]
+        for f in data.get("fields", [])[:3]:
+            cols.append({"field": f["name"],
+                         "label": f.get("label") or f["name"]})
+        note = next((f["name"] for f in data.get("fields", [])
+                     if f.get("type") in TEXT_TYPES), None)
+        if note:
+            cols.append({"field": note, "label": "跟进记录"})
+        cols.append({"field": "change_summary", "label": "改动说明"})
+        data["templates"] = [
+            {"name": "全选", "columns": "all"},
+            {"name": "周报", "kind": "weekly", "columns": cols}]
     return data
 
 
