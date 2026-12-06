@@ -72,7 +72,18 @@ macOS/Linux 不擅自改 crontab，`mail schedule status` 会把该加的那行�
 |---|---|---|---|
 | `ssl`（默认） | 连上就是 TLS（`SMTP_SSL`），全程加密 | 465 | 首选。QQ/163/企业邮箱都用这个 |
 | `starttls` | 先明文连，`STARTTLS` 升级成 TLS，**升级后**才登录 | 587 | 服务商明确要求 587 时用；登录发生在加密之后，密码不会裸奔 |
-| `none` | 不加密 | 25 | 只在内网自建邮件服务器、且明确知道自己在干什么时才用。**公网上等于把授权码明文交出去** |
+| `none` | 不加密 | 25 | 只允许**对本机**（`localhost` / `127.0.0.1`）的服务器使用。公网上等于把授权码明文交出去 |
+
+`none` 有硬护栏（v6.19.4 起）：发信服务器不是本机时**直接拒绝发送**，报「拒绝用明文发信」
+并说明怎么改。确实在机房内网自建服务器上要明文，得显式打开 `allow_plaintext`：
+
+```bash
+mail config --allow-plaintext      # 落进 mail.json，可审计；默认是关
+mail config --no-allow-plaintext   # 收回许可
+```
+
+`mail check` 会核对端口与 `tls` 是否匹配（465 配 `ssl`、587 配 `starttls`），
+`tls=none` 连公网会被当成配置错误直接报出来。
 
 `mail check` 会核对端口与 `tls` 是否匹配（465 配 `ssl`、587 配 `starttls`），
 配错了会直接指出来。
