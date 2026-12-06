@@ -67,6 +67,25 @@ if getattr(sys, "frozen", False) and not os.path.exists(_CFG_PATH):
 # ValueError（由入口打印清单退出，不建库、不弹窗）。
 # 用法：模块级只实例化一次（config.CFG），其余模块 import 时取用；运行期不变。
 class Config:
+    # 见 self.note_field：三层退让，认不出就返回空串（调用方自己决定留空还是提示）
+    def _resolve_note_field(self, data: dict) -> str:
+        names = [f["name"] for f in self.fields]
+        types = {f["name"]: f.get("type") for f in self.fields}
+        if "followup_note" in names:          # 约定名最可靠
+            return "followup_note"
+        for t in data.get("templates", []):    # 其次：weekly 模板里的长文本列
+            if t.get("kind") != "weekly":
+                continue
+            for c in t.get("columns") or []:
+                f = c.get("field") if isinstance(c, dict) else None
+                if f in names and types.get(f) in ("text", "longtext"):
+                    return str(f)
+        for want in ("longtext", "text"):      # 最后按类型退让
+            for f in self.fields:
+                if f.get("type") == want:
+                    return str(f["name"])
+        return ""
+
     def __init__(self, path: str | None = None) -> None:
         # v5.18.0：读配置走 quick_config.parse_core——先用 json.loads 解（语法错
         # 翻成中文 + 行号 + 片段），再顺手扫出每个键的行号，校验报错就能指到行。
@@ -324,6 +343,9 @@ class Config:
             self.header_map[f["name"]] = f["name"]
         # 导入/导出模板：columns 展开成 [(表头, 字段名或None, 固定值或None)]
         # kind="weekly" 为周报模板：列为 date/name/field 三种特殊键
+        # 跟进正文列（v6.17.1，唯一实现）：weekly 模板映射 -> 约定名
+        # followup_note -> 第一个 longtext -> 第一个 text -> 空（认不出就不猜）
+        self.note_field = self._resolve_note_field(data)
         self.templates = []
         for t in data.get("templates", []):
             cols: list[tuple[str, str | None, object]]

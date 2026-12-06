@@ -58,7 +58,7 @@ def _search(data: dict) -> dict:
     return data
 
 
-def _misc(data: dict) -> dict:
+def _misc(data: dict, note: "str | None" = None) -> dict:
     first_date = next((f["name"] for f in data.get("fields", [])
                        if f.get("type") in DATE_TYPES), None)
     data.setdefault("product_name", "日历表格聚合项目跟进工作台")
@@ -77,8 +77,7 @@ def _misc(data: dict) -> dict:
         for f in data.get("fields", [])[:3]:
             cols.append({"field": f["name"],
                          "label": f.get("label") or f["name"]})
-        note = next((f["name"] for f in data.get("fields", [])
-                     if f.get("type") in TEXT_TYPES), None)
+        note = note_field(data)          # 认不出就不填——猜错比不填更糟
         if note:
             cols.append({"field": note, "label": "跟进记录"})
         cols.append({"field": "change_summary", "label": "改动说明"})
@@ -184,15 +183,26 @@ def audit(data: dict) -> list:
     return out
 
 
+# 跟进正文列：优先看调用方给的 --note-field，其次用 Config 的三层判定
+def note_field(data: dict, override: "str | None" = None) -> str:
+    if override:
+        return override
+    try:
+        from pm_workbench.core.config import CFG
+        return getattr(CFG, "note_field", "") or ""
+    except Exception:
+        return ""
+
+
 STEPS = (_display, _calendar, _search, _misc, _features)
 
 
-def plan(data: dict) -> tuple:
+def plan(data: dict, note: "str | None" = None) -> tuple:
     before = set(data)
     out = json.loads(json.dumps(data))       # 深拷贝，不改调用方
     missing = missing_features(out)
     for step in STEPS:
-        out = step(out)
+        out = step(out, note) if step is _misc else step(out)
     out = format_data(out)
     added = sorted(set(out) - before)
     changes = []
@@ -203,17 +213,20 @@ def plan(data: dict) -> tuple:
             changes.append(f"按现有字段推导补全：{k}（只补缺的整段）")
     if missing:
         changes.append("缺的开关段：" + "、".join(sorted(missing)))
+    if "templates" in added and not note_field(out, note):
+        changes.append('templates：认不出「跟进记录」是哪一列，周报模板先留空'
+                       '（用 --note-field <字段名> 指定）')
     return out, changes
 
 
 def upgrade_file(path: "str | None" = None,
-                 dry_run: bool = False) -> tuple:
+                 dry_run: bool = False, note: "str | None" = None) -> tuple:
     from pm_workbench.core.config import BASE_DIR
     target = path or os.path.join(BASE_DIR, "fields.json")
     with open(target, encoding="utf-8") as f:
         original = f.read()
     data = json.loads(original)
-    new, changes = plan(data)
+    new, changes = plan(data, note)
     if not changes:
         return target, ["配置已经完整，没有需要补的段落"]
     text = json.dumps(format_data(new), ensure_ascii=False, indent=2)
