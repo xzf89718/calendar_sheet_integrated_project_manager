@@ -126,7 +126,7 @@ fields.json  icon/  tests/  docs/  scripts/（含 setup.* 与 build_exe.ps1）
   现在复用 v1 的规矩——接在本库现有历史的尾巴上，链不许指空。
 
 - **S3 / S4 已完成**（v6.0.0，一个 PR）：核心 9 个模块 → `pm_workbench/core/`，
-  界面 → `pm_workbench/ui/`，`quick_config` → `pm_workbench/cli/quick_config/`，
+  界面 → `pm_workbench/ui/`，`quick_config` → `pm_workbench/tools/quick_config/`，
   8 个 `db_*` 与 `weekreport_clean` → `pm_workbench/tools/`，`main.py` 的入口逻辑
   → `pm_workbench/entry.py`（根目录 `main.py` 变三行壳）。`package = true` +
   hatchling + 12 个 `[project.scripts]`；`setup.ps1` / `setup.sh` /

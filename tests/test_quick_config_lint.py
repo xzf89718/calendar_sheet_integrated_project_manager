@@ -9,7 +9,7 @@
 import json
 
 import pm_workbench.core.config as _config
-from pm_workbench.cli.quick_config import lint_core
+from pm_workbench.tools.quick_config import lint_core
 
 VALID = """{
   "product_name": "测试",

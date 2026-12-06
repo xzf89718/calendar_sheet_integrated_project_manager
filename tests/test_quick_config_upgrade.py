@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from pm_workbench.cli.quick_config import upgrade_core as up
+from pm_workbench.tools.quick_config import upgrade_core as up
 
 MINIMAL = {"fields": [
     {"name": "start_date", "label": "开始日期", "type": "date"},

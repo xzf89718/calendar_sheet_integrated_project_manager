@@ -94,7 +94,7 @@
 |---|---|---|
 | 核心 `core` | `config` / `config_rules` / `parse_core`（配置）、`db` / `db_migrate`（数据）、`importer` / `exporter`、`notifier` / `console_io` | 不 import tkinter；**不许反向依赖 ui / cli / tools**；空串 / 0 / NULL 三语义永不相混 |
 | 界面 `ui` | `app`（主窗口 `WorkbenchWindow`）/ `editor` / `reader` / `calendar_gui` / `bench_core` / `gui_fonts` / `show_icon` | 不写数据逻辑（一律走 `core.db`）；`bench_core` 不许 import tkinter |
-| 命令行 `cli` | `pm_workbench.cli.quick_config`（字段配置的只读诊断/编辑器） | 只读诊断不改库；改配置前必须校验 |
+| 工具 `tools/quick_config` | 字段配置的诊断/编辑器（v6.17.0 从 `cli/` 搬来——放 `cli` 没道理，它就是一件工具） | 只读诊断不改库；改配置前必须校验 |
 | 工具 `tools` | 7 个 `db_*`（copy / append / split / assign / recycled / merge / analysis）+ `weekreport_clean` | 各自 `*_core.py` 是纯逻辑、`*_gui.py` 是界面；开库只检查版本、不静默迁移 |
 | 入口 | `pm_workbench/entry.py`（argparse）、根目录 `main.py`（三行壳）、`pm_workbench/__main__.py` | 入口不实现界面与业务 |
 
@@ -126,15 +126,14 @@
   `db` / `db_migrate` / `importer` / `exporter` / `notifier` / `console_io`）
 - `pm_workbench/ui/`：界面（`app` / `editor` / `reader` / `calendar_gui` /
   `bench_core` / `gui_fonts` / `show_icon`）
-- `pm_workbench/cli/`：`pm_workbench.cli.quick_config`
 - `pm_workbench/tools/`：`pm_workbench.tools.db_analysis` /
   `pm_workbench.tools.db_copy` / `pm_workbench.tools.db_append` /
   `pm_workbench.tools.db_split` / `pm_workbench.tools.db_assign` /
   `pm_workbench.tools.db_recycled` / `pm_workbench.tools.db_merge` /
   `pm_workbench.tools.weekreport_clean` /
-  `pm_workbench.tools.mail`
+  `pm_workbench.tools.mail` / `pm_workbench.tools.quick_config`
 - 可执行子包（同时有 `__init__.py` 与 `__main__.py`）：`pm_workbench` /
-  `pm_workbench.ui` / `pm_workbench.core.db_migrate` / `pm_workbench.cli.quick_config` /
+  `pm_workbench.ui` / `pm_workbench.core.db_migrate` / `pm_workbench.tools.quick_config` /
   `pm_workbench.tools.db_analysis` / `pm_workbench.tools.db_copy` /
   `pm_workbench.tools.db_append` / `pm_workbench.tools.db_split` /
   `pm_workbench.tools.db_assign` / `pm_workbench.tools.db_recycled` /
@@ -179,7 +178,7 @@
   `uv run python -m pm_workbench`；`uv run python main.py --check-config`
   （期望退出码 `0`）。
 - **子工具**：`uv run python -m pm_workbench.tools.db_copy ...` /
-  `... pm_workbench.core.db_migrate status <库>` / `... pm_workbench.cli.quick_config check`
+  `... pm_workbench.core.db_migrate status <库>` / `... pm_workbench.tools.quick_config check`
   （装了包之后也可直接用 `db_copy` / `db_migrate` / `quick_config` 命令）。
 - **测试**：`uv run python -m pytest tests/ -q`（v6.3.3 基线 `546 passed / 2 skipped`；
   多出来的 skip 通常是"没装 matplotlib"这类可选能力，见 task_testing）。

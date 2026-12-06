@@ -14,7 +14,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
-from pm_workbench.cli.quick_config import edit_core, init_core, lint_core
+from pm_workbench.tools.quick_config import edit_core, init_core, lint_core
 
 
 # 弹窗：新增一个字段（name / label / type / choices）
@@ -381,7 +381,7 @@ class EditorApp(tk.Tk):
     # ---------- 保存：校验 -> diff 确认 -> 备份 -> 写入 ----------
     # 补全缺的段落：先给预览，确认后直接写盘（upgrade_file 自带备份 + lint）
     def _upgrade(self) -> None:
-        from pm_workbench.cli.quick_config import upgrade_core
+        from pm_workbench.tools.quick_config import upgrade_core
         try:
             with open(self.cfg_path, encoding="utf-8") as f:
                 import json

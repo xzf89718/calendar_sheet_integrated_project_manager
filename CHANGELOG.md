@@ -421,7 +421,7 @@
       `db` / `db_migrate` / `importer` / `exporter` / `notifier` / `console_io`
     - `pm_workbench/ui/`：`app`（`WorkbenchWindow`）/ `editor` / `reader` /
       `calendar_gui` / `bench_core` / `gui_fonts` / `show_icon`
-    - `pm_workbench/cli/quick_config/`：原 `quick_config` 整个子包
+    - `pm_workbench/tools/quick_config/`：原 `quick_config` 整个子包
     - `pm_workbench/tools/`：8 个 `db_*` 与 `weekreport_clean`
     - `pm_workbench/entry.py`：原 `main.py` 的 argparse 与 `--check-config`
   - **可安装**：`pyproject.toml` 加 `[build-system]`（hatchling）+
@@ -507,7 +507,7 @@
 - **v5.21.0**（2026-12-04，配置子模块改名 `quick_config`，`edit` 命令改叫 `gui`）
   - 用户定：`config_human` 不好记，改叫 **`quick_config`**；图形编辑器的子命令
     `edit` 统一叫 **`gui`**（与 `db_merge` 等子包一致）
-  - 命令变成 `python -m pm_workbench.cli.quick_config check|explain|gui|init`
+  - 命令变成 `python -m pm_workbench.tools.quick_config check|explain|gui|init`
   - 目录 `config_human/` → `quick_config/`，`import config_human` 全部改成
     `import quick_config`（项目内 22 个文件）；测试改名 `tests/test_quick_config_*.py`
   - `setup.sh` / `setup.ps1` 的单字命令、`build_exe.ps1` 的 exe 名同步改成

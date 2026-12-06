@@ -175,8 +175,8 @@ def build_recycled() -> tk.Tk:
 
 
 def build_quick_config() -> tk.Tk:
-    from pm_workbench.cli.quick_config import edit_gui as g
-    from pm_workbench.cli.quick_config.__main__ import main as qc_main
+    from pm_workbench.tools.quick_config import edit_gui as g
+    from pm_workbench.tools.quick_config.__main__ import main as qc_main
     path = os.path.join(WORK, "fields.json")
 
     def go() -> None:

@@ -22,7 +22,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MODULE_PATH = {
     "main": "pm_workbench",
     "workbench_ui": "pm_workbench.ui",
-    "quick_config": "pm_workbench.cli.quick_config",
+    "quick_config": "pm_workbench.tools.quick_config",
     "db_migrate": "pm_workbench.core.db_migrate",
 }
 for _name in ("db_analysis", "db_append", "db_assign", "db_copy", "db_merge",
