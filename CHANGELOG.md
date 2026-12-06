@@ -2,6 +2,20 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.18.2**（2026-12-06，配置读取收口）
+  - 读 `fields.json` 只留两个入口：`core/config.py`（启动）与
+    `quick_config/lint_core.py`（工具）；`lint_core.load()` 统一语法错与规则错
+  - `edit_gui._upgrade`、`config.py` 的 open 失败都改走这套人话文案
+  - 守门测试：全仓除那三个文件外不许出现 `json.load(`（merge 计划与 mail.json 除外）
+
+- **v6.18.1**（2026-12-06，upgrade 不再踩用户的配置）
+  - `upgrade` 的默认值分两类：**纯开关覆盖**（`favorites.enabled` / `recycle_bin.enabled`）、
+    **带用户内容的段只补缺**（`calendar_mode` / `backup` / `import_default_status` /
+    `date_check` / `ui` / `analysis`）——修复把备份路径、导入默认状态、`date_check`
+    整个字典覆盖掉的问题
+  - 新增 `quick_config upgrade --diff`：升级前后逐键对比报告（`+`/`-`/`~`），不写盘
+  - 跟进正文列统一到 `CFG.note_field` 三层判定（约定名 → weekly 模板列 → 类型），
+
 - **v6.18.0**（2026-12-06，趋势进阶）
   - `db_analysis trend` 加**同比**（与去年同月比）：新增/跟进两列都带"环比 / 同比"
   - 新增 `--health`：**健康度走势**——每月末对当时在跟进的项目算"距上次跟进天数"，
