@@ -96,6 +96,8 @@ def _build_parser() -> argparse.ArgumentParser:
         if name == "trend":
             sp.add_argument("--months", type=int, default=6,
                             help="看近几个月（2~24，默认 6）")
+            sp.add_argument("--health", action="store_true",
+                            help="附健康度走势（每月末距上次跟进天数分档；大库会慢几秒）")
             sp.add_argument("--csv", default=None, help="导出 csv")
         if name == "pie":
             sp.add_argument("--field", action="append", required=True,

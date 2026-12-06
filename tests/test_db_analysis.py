@@ -1190,3 +1190,43 @@ def test_followup_column_comes_from_config(monkeypatch):
     from pm_workbench.tools.db_analysis import algo_health
     monkeypatch.setattr(algo_health, "_note_column", lambda: "note_x")
     assert algo_health._note_column() == "note_x"
+
+
+def test_trend_yoy_and_health_series(tmp_path):
+    """v6.18.0：同比（去年同月）与健康度历史曲线，数字要与 SQL 手查一致。"""
+    import datetime as dt
+
+    from pm_workbench.core.db import Database, new_id
+    from pm_workbench.tools.db_analysis import algo_trend as t
+
+    p = str(tmp_path / "t.db")
+    db = Database(p)
+    c = db.conn
+    c.execute("BEGIN")
+    for ym in ("2025-06", "2026-05", "2026-06"):
+        for i in range(3):
+            pid = new_id()
+            c.execute("INSERT INTO projects(id,title,created_at) VALUES (?,?,?)",
+                      (pid, f"项目{ym}{i}", f"{ym}-10 09:00:00"))
+            sid = new_id()
+            c.execute("INSERT INTO snapshots(id,project_id,snapshot_at,"
+                      "changed_by,change_summary,followup_note,status) "
+                      "VALUES (?,?,?,?,?,?,?)",
+                      (sid, pid, f"{ym}-20 10:00:00", "t", "跟进",
+                       f"{ym} 跟进", "跟进中"))
+            c.execute("UPDATE projects SET current_id=? WHERE id=?", (sid, pid))
+    c.commit()
+
+    got = t.yoy(db, "2026-06")
+    assert got["ym"] == "2025-06" and got["new"] == 3 and got["snaps"] == 3
+
+    series = t.health_series(db, 2, today=dt.date(2026, 6, 30))
+    assert [s["ym"] for s in series] == ["2026-05", "2026-06"]
+    # 2026-06 月末：三个月的项目都还在（9 个），按距上次跟进天数落到不同档
+    last = series[-1]
+    assert last["n"] == 9
+    b = dict(last["buckets"])
+    assert b["8-30 天"] == 3        # 2026-06 的项目：6-20 → 6-30，10 天
+    assert b["31-60 天"] == 3       # 2026-05 的项目：5-20 → 6-30，41 天
+    assert b[">90 天"] == 3         # 2025-06 的项目：375 天
+    db.close()
