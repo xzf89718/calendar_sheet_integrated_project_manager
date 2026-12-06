@@ -1673,7 +1673,7 @@ wheels = [
 
 [[package]]
 name = "pm-workbench"
-version = "6.18.0"
+version = "6.18.2"
 source = { editable = "." }
 dependencies = [
     { name = "openpyxl" },
