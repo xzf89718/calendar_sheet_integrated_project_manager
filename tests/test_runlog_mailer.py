@@ -8,6 +8,8 @@
 import os
 from datetime import date, timedelta
 
+import pytest
+
 
 def _use_tmp_logs(monkeypatch, tmp_path):
     from pm_workbench.core import diag
@@ -511,3 +513,97 @@ def test_explicit_send_still_works(monkeypatch, capsys):
     monkeypatch.setattr(mail_cli, "_open_db", lambda: _FakeDb())
     assert mail_cli.main(["send"]) == 0
     assert sent.get("ok")
+
+
+# ---------- v6.19.4：tls=none 不许对公网明文发信 ----------
+def _plain_conf(**over):
+    base = {
+        "protocol": "smtp", "host": "smtp.example.com", "port": 465,
+        "user": "u@example.com", "password": "授权码", "smtp_host":
+        "smtp.example.com", "smtp_port": 25, "tls": "none",
+        "to": ["a@example.com"], "sender": "u@example.com",
+        "prefix": "[测试]", "weekdays_only": True,
+        "allow_plaintext": False,
+    }
+    base.update(over)
+    return base
+
+
+class _FakeSMTP:
+    """记下被调用过就够；真连网会拖慢测试、也不该连。"""
+
+    instances = []
+
+    def __init__(self, host, port, timeout=None):
+        _FakeSMTP.instances.append((host, port))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def login(self, user, password):
+        pass
+
+    def send_message(self, msg):
+        pass
+
+
+def test_plaintext_to_public_host_is_refused(monkeypatch):
+    from pm_workbench.tools.mail import mail_core
+    from pm_workbench.core.errors import UserError
+
+    _FakeSMTP.instances = []
+    monkeypatch.setattr(mail_core.smtplib, "SMTP", _FakeSMTP)
+    with pytest.raises(UserError) as ei:
+        mail_core.send("标题", "正文", _plain_conf())
+    assert "明文" in ei.value.message
+    assert not _FakeSMTP.instances, "拒绝时不能真的去连服务器"
+
+
+def test_plaintext_to_loopback_is_allowed(monkeypatch):
+    from pm_workbench.tools.mail import mail_core
+
+    _FakeSMTP.instances = []
+    monkeypatch.setattr(mail_core.smtplib, "SMTP", _FakeSMTP)
+    mail_core.send("标题", "正文", _plain_conf(smtp_host="127.0.0.1"))
+    assert _FakeSMTP.instances == [("127.0.0.1", 25)]
+
+
+def test_plaintext_allowed_when_explicitly_opted_in(monkeypatch):
+    from pm_workbench.tools.mail import mail_core
+
+    _FakeSMTP.instances = []
+    monkeypatch.setattr(mail_core.smtplib, "SMTP", _FakeSMTP)
+    mail_core.send("标题", "正文", _plain_conf(allow_plaintext=True))
+    assert _FakeSMTP.instances
+
+
+def test_check_connection_also_refuses_plaintext(monkeypatch):
+    from pm_workbench.tools.mail import mail_core
+    from pm_workbench.core.errors import UserError
+
+    _FakeSMTP.instances = []
+    monkeypatch.setattr(mail_core.smtplib, "SMTP", _FakeSMTP)
+    with pytest.raises(UserError):
+        mail_core.check_connection(_plain_conf())
+    assert not _FakeSMTP.instances
+
+
+def test_validate_flags_plaintext_to_public_host():
+    from pm_workbench.tools.mail import mail_core
+
+    problems = mail_core.validate({
+        "protocol": "smtp", "host": "smtp.example.com", "user": "u@e.com",
+        "password": "x", "to": ["a@e.com"], "tls": "none",
+        "smtp_host": "smtp.example.com",
+    })
+    assert any("明文" in p for p in problems)
+
+    ok = mail_core.validate({
+        "protocol": "smtp", "host": "smtp.example.com", "user": "u@e.com",
+        "password": "x", "to": ["a@e.com"], "tls": "none",
+        "smtp_host": "localhost",
+    })
+    assert not any("明文" in p for p in ok)

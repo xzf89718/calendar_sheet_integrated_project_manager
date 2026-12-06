@@ -40,7 +40,7 @@ def _open_db() -> "Database":
 
 def _updates(a: argparse.Namespace) -> dict:
     out = {}
-    for key in CONFIG_KEYS + ("weekdays_only",):
+    for key in CONFIG_KEYS + ("weekdays_only", "allow_plaintext"):
         value = getattr(a, "cfg_" + key, None)
         if value is None:
             continue
@@ -154,6 +154,11 @@ def main(argv: "list | None" = None) -> int:
                     action="store_true", default=None, help="只在工作日发（默认）")
     cf.add_argument("--any-day", dest="cfg_weekdays_only",
                     action="store_false", help="周末也发")
+    cf.add_argument("--allow-plaintext", dest="cfg_allow_plaintext",
+                    action="store_true", default=None,
+                    help="允许 tls=none 连非本机服务器（会把授权码明文发出去）")
+    cf.add_argument("--no-allow-plaintext", dest="cfg_allow_plaintext",
+                    action="store_false", help="收回明文许可（默认就是关）")
     a = ap.parse_args(list(sys.argv[1:] if argv is None else argv))
     # v6.19.3：不写子命令只打印用法、退出 2。以前是 `cmd = a.cmd or "send"`——
     # setup 之后顺手敲一个 `mail` 就把邮件发出去了，人根本没想发。
