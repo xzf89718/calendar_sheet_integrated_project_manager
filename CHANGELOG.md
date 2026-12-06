@@ -2,6 +2,16 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.19.3**（2026-12-06，`mail` 不带子命令不再直接发信）
+  - **原错**：`pm_workbench/tools/mail/__main__.py` 里 `cmd = a.cmd or "send"`。
+    setup 之后顺手敲一个 `mail`（想看看用法），**当场把邮件发出去了**
+  - 改成不写子命令就打印用法、退出码 2，末尾提示 `mail dry-run` / `mail send`
+  - 这是一次全仓排查的结果：其余 8 个入口（`workbench_ui`、`quick_config`、
+    `db_migrate`、`db_merge`、`db_analysis`、`weekreport_clean`、`db_copy` /
+    `db_append` / `db_split` / `db_assign` / `db_recycled`）在缺参数时都是
+    报错或打印用法，只有 `mail` 把"没有子命令"当成了"发信"
+  - 回归测试 2 条：不带子命令退出 2 且不调 `send`；显式 `mail send` 仍走发送逻辑
+
 - **v6.19.2**（2026-12-06，补齐全文索引的三处漏写）
   - **原错**：`db_copy` / `db_append` / `db_recycled` 恢复都是裸
     `INSERT INTO snapshots`，不走 `db._insert_snapshot`，因此**不写全文索引**。

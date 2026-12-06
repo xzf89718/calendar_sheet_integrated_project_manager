@@ -19,6 +19,9 @@ mail schedule pause / resume        # 暂停 / 恢复（只想跳过今天：今
 mail schedule uninstall             # 卸掉
 ```
 
+**不带子命令只打印用法**（退出码 2）——v6.19.3 起这样，此前默认当 `send`，
+setup 完顺手敲一个 `mail` 就会真发一封。要发信请显式写 `mail send`。
+
 - `protocol` 支持 `imap`（默认 993）/ `pop3`（995）/ `smtp`（465），发信一律走 SMTP；
   `smtp_host` 不填就把 `host` 里的 `imap.`/`pop.` 换成 `smtp.`
 - `password` 填**邮箱第三方授权码**（QQ/163 在网页端"设置-账户"生成），不是登录密码

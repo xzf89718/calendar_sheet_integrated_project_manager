@@ -463,3 +463,51 @@ def test_schedule_status_mentions_weekday_cron(monkeypatch):
     monkeypatch.setattr(sched.os, "name", "posix")
     monkeypatch.setattr(sched, "_weekdays_only", lambda: True)
     assert "1-5" in sched.status()
+
+
+# ---------- v6.19.3：不带子命令不许直接发信 ----------
+def test_no_subcommand_prints_usage_and_does_not_send(monkeypatch, capsys):
+    """setup 之后顺手敲 `mail` 不能把邮件发出去（以前默认 send）。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    from pm_workbench.tools.mail import mail_core
+
+    called = {}
+
+    def fail_send(*a, **k):
+        called["send"] = True
+        raise AssertionError("没写子命令不该发信")
+
+    monkeypatch.setattr(mail_core, "send", fail_send)
+    monkeypatch.setattr(mail_core, "send_due_digest", fail_send)
+    assert mail_cli.main([]) == 2
+    out = capsys.readouterr().out
+    assert "usage: mail" in out
+    assert "mail send" in out
+    assert not called
+
+
+def test_explicit_send_still_works(monkeypatch, capsys):
+    """显式写 send 才发；用假的 send 验证确实走到了发送逻辑。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    from pm_workbench.tools.mail import mail_core
+
+    monkeypatch.setattr(mail_core, "load_config", lambda: {
+        "smtp_host": "smtp.example.com", "smtp_port": 465, "tls": "ssl",
+        "user": "u", "password": "p", "to": ["a@b.c"], "sender": "u",
+        "prefix": "[测试]", "host": "imap.example.com", "port": 993,
+        "protocol": "imap", "weekdays_only": True})
+    sent = {}
+
+    def fake_digest(db=None, conf=None):
+        sent["ok"] = True
+        return "标题", "smtp.example.com:465 → 1 人"
+
+    monkeypatch.setattr(mail_core, "send_due_digest", fake_digest)
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(mail_cli, "_open_db", lambda: _FakeDb())
+    assert mail_cli.main(["send"]) == 0
+    assert sent.get("ok")

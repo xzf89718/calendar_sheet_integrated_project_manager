@@ -155,7 +155,15 @@ def main(argv: "list | None" = None) -> int:
     cf.add_argument("--any-day", dest="cfg_weekdays_only",
                     action="store_false", help="周末也发")
     a = ap.parse_args(list(sys.argv[1:] if argv is None else argv))
-    cmd = a.cmd or "send"
+    # v6.19.3：不写子命令只打印用法、退出 2。以前是 `cmd = a.cmd or "send"`——
+    # setup 之后顺手敲一个 `mail` 就把邮件发出去了，人根本没想发。
+    if not a.cmd:
+        ap.print_help()
+        print()
+        print("只看看要发什么：mail dry-run")
+        print("真发一封：      mail send")
+        return 2
+    cmd = a.cmd
     if cmd == "init":
         path = core.write_config()
         print(f"已写入邮件配置：{path}")
