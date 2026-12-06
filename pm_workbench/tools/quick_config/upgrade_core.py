@@ -88,22 +88,30 @@ def _misc(data: dict) -> dict:
     return data
 
 
-# 版本演进中新增过配置的"功能段"：缺了就意味着少了某个新功能（v6.16.0）。
-# 键 -> 默认值；值为 None 表示"由字段推导"（交给上面的 STEP 处理）。
-KNOWN_FEATURES = {
+# ---- 两类内容，处理方式完全不同（v6.17.0 用户口径）----
+# ① 案例/用户特定：字段名、哪些字段进搜索、日历映射、模板列……
+#    有前后继承关系，**绝不凭空造**；只在整段缺失时按现有字段推导，
+#    且已有就一个字不改（理由：造出来的多半驴唇不对马嘴）。
+DERIVED = {
     "display_mainsheet": None,
     "calendar_dates": None,
     "search": None,
     "templates": None,
     "default_sort": None,
+    "name_fields": None,
+    "status_closed": None,
+}
+
+# ② 显示 / 功能开关：与具体业务无关，可以直接补齐、缺失键用默认值覆盖。
+FEATURE_DEFAULTS = {
+    "calendar_mode": "all",
     "backup": {"path": "backups", "identifier": "备份"},
+    "import_default_status": "",
+    "date_check": True,
+    "ui": {"default_view": "aggregate", "show_icon": False},
     "favorites": {"enabled": True},
     "recycle_bin": {"enabled": True},
     "analysis": {"health": {"stale_days": 30, "top": 10}},
-    "ui": {"default_view": "aggregate", "show_icon": False},
-    "calendar_mode": "all",
-    "import_default_status": "",
-    "date_check": True,
 }
 
 # 统一的键顺序（格式化时照这个排；不认识的键原样追加在后面）
@@ -117,8 +125,9 @@ KEY_ORDER = [
 
 
 # "有没有新功能的配置没加"——只报缺的段名，不改数据
+# 缺了哪些"开关类"段；案例特定段不在这里报——那不是缺陷
 def missing_features(data: dict) -> list:
-    return [k for k in KNOWN_FEATURES if k not in data]
+    return [k for k in FEATURE_DEFAULTS if k not in data]
 
 
 # 统一格式化：键按 KEY_ORDER 排（其余保持原序追加），缩进两格、行尾 LF
@@ -133,14 +142,19 @@ def format_data(data: dict) -> dict:
     return out
 
 
-# 把"功能段"里由默认值兜底的补上（None 的交给 STEP 推导）
+# 开关类：缺整段就整段补；已有段落只补缺的键，绝不删用户写的键。
 def _features(data: dict) -> dict:
-    for key, default in KNOWN_FEATURES.items():
-        if key in data:
+    for key, default in FEATURE_DEFAULTS.items():
+        if key not in data:
+            data[key] = json.loads(json.dumps(default))
             continue
-        if default is None:
-            continue                 # 由 STEPS 里的推导函数负责
-        data[key] = json.loads(json.dumps(default))
+        if isinstance(data[key], dict) and isinstance(default, dict):
+            for k2, v2 in default.items():
+                if k2 in data[key]:
+                    continue
+                data[key][k2] = json.loads(json.dumps(v2))
+                if isinstance(data[key][k2], dict) and                         isinstance(v2, dict):
+                    data[key][k2] = v2
     return data
 
 
@@ -155,10 +169,14 @@ def plan(data: dict) -> tuple:
         out = step(out)
     out = format_data(out)
     added = sorted(set(out) - before)
-    changes = [f"补全：{k}" for k in added]
+    changes = []
+    for k in added:
+        if k in FEATURE_DEFAULTS:
+            changes.append(f"补开关默认值：{k}")
+        else:
+            changes.append(f"按现有字段推导补全：{k}（只补缺的整段）")
     if missing:
-        changes.append("这些新功能段原来没配，已补默认值："
-                       + "、".join(sorted(missing)))
+        changes.append("缺的开关段：" + "、".join(sorted(missing)))
     return out, changes
 
 

@@ -51,7 +51,9 @@ def test_upgrade_completes_and_formats(case, tmp_path):
         assert out["product_name"] == "我的跟进表"
         assert out["db_name"] == "mine.db"
         assert out["display_mainsheet"][0]["alias"] == "客户名"
-    assert any("新功能段" in x for x in lines)
+    # 两类补全的文案要分开：开关段 vs 按字段推导
+    assert any("补开关默认值" in x for x in lines)
+    assert any("按现有字段推导补全" in x for x in lines)
 
 
 def test_upgrade_is_idempotent_and_formats_cleanly(tmp_path):
