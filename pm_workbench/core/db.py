@@ -111,6 +111,22 @@ def record_parents(conn: sqlite3.Connection, snapshot_id: str,
             "VALUES (?, ?, ?)", rows)
 
 
+# 全文索引整表重建（v6.19.2）：批量写快照的工具（db_copy / db_append /
+# db_recycled 恢复）收尾时调用一次，比逐行写省事。
+# 没有索引表（配置关了 / 老库没建 / 没编 FTS5）就什么都不做，返回 False。
+def rebuild_fts_index(conn: sqlite3.Connection) -> bool:
+    has = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                       "AND name='snapshots_fts'").fetchone()
+    if not has:
+        return False
+    try:
+        conn.execute(
+            "INSERT INTO snapshots_fts(snapshots_fts) VALUES('rebuild')")
+    except sqlite3.OperationalError:
+        return False
+    return True
+
+
 # 删快照前清掉它们的父指针行：snapshot_parents 只是"活快照的索引"，
 # 回收站里的快照不保留（恢复时会按 recycled_snapshots.parent_id 重建）
 def forget_parents(conn: sqlite3.Connection, project_id: str) -> None:

@@ -489,6 +489,11 @@ db_migrate reindex 库.db          # 按当前 fields.json 重建（先问 y/N�
 db_migrate reindex 库.db --dry-run   # 只看现有索引列与配置对不对得上
 ```
 
+**索引缺行也要 reindex**（v6.19.2）：`db_copy` / `db_append` / 回收站恢复
+在旧版本里是裸写快照、不写索引，那些项目在 `--fts` 搜索里查不到。
+现在这三个工具收尾会自动补，但**已存在的库要自己跑一次 `reindex`**；
+`db_migrate status` 与 `--doctor` 会报「索引缺行：索引 N 条 / 应有 M 条」。
+
 原因是 `snapshots_fts` 是 FTS5 虚拟表，**列在建表那一刻就固定**；迁移里用的是
 `CREATE VIRTUAL TABLE IF NOT EXISTS`，已存在的表不会改列，第 6 步又只在结构版本 < 6 时跑。
 `db_migrate upgrade` 这时会报"已经是最新结构，不需要迁移"，**不会**帮你换列。

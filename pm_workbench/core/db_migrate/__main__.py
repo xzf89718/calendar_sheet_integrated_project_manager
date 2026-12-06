@@ -55,8 +55,10 @@ def cmd_status(args: argparse.Namespace) -> int:
         # 必须在关连接之前读（连接一关 PRAGMA 就抛 ProgrammingError）。
         try:
             fts_have, fts_want, fts_need = db_migrate.fts_plan(conn)
+            fts_cov = db_migrate.fts_coverage(conn)
         except sqlite3.DatabaseError:
             fts_have, fts_want, fts_need = None, [], False
+            fts_cov = None
     finally:
         conn.close()
     print(f"库：{args.db}")
@@ -75,6 +77,13 @@ def cmd_status(args: argparse.Namespace) -> int:
     elif fts_have and not fts_want:
         print("配置关掉了全文索引（search.fts = false），但库里还留着索引表"
               "（只占体积，搜索不再用它）。")
+    # 列对了还不够：索引里可能缺行（历史版本里 db_copy / db_append / 恢复
+    # 是裸写快照、不写索引；v6.19.2 起已在收尾补 rebuild）
+    if (fts_cov and not fts_cov["no_index"] and not fts_cov["unsupported"]
+            and not fts_cov["ok"]):
+        print(f"全文索引缺行：索引 {fts_cov['indexed']} 条 / 应有 "
+              f"{fts_cov['content']} 条（补：python -m "
+              f"pm_workbench.core.db_migrate reindex \"{args.db}\"）")
     if gaps:
         print(f"缺 {len(gaps)} 个字段列（当前 fields.json 要求）："
               f"{'、'.join(f for _t, f, _s in gaps)}")
@@ -110,6 +119,7 @@ def cmd_reindex(args: argparse.Namespace) -> int:
             return 1
         try:
             have, want, need = db_migrate.fts_plan(conn)
+            cov = db_migrate.fts_coverage(conn)
         except sqlite3.DatabaseError as e:
             print(f"读不了这个库：{e}", file=sys.stderr)
             return 1
@@ -120,8 +130,18 @@ def cmd_reindex(args: argparse.Namespace) -> int:
             print("按 fields.json 找不到可索引的列（search.fts_fields 或 "
                   "text/longtext 字段），先改配置。", file=sys.stderr)
             return 1
-        if not need:
-            print("索引列与配置一致，不用重建。")
+        missing = 0
+        if not need and not cov["unsupported"] and not cov["ok"]:
+            missing = cov["content"] - cov["indexed"]
+            print(f"索引缺行：索引 {cov['indexed']} 条 / 应有 "
+                  f"{cov['content']} 条（复制 / 追加 / 恢复进来的项目搜不到）")
+        if not need and not missing:
+            if cov["unsupported"]:
+                print("索引列与配置一致（这个 SQLite 没编 fts5vocab，"
+                      "查不了行数覆盖率）。")
+            else:
+                print(f"索引列与配置一致，覆盖 {cov['indexed']}/"
+                      f"{cov['content']} 行，不用重建。")
             return 0
         if args.dry_run:
             print("")

@@ -82,6 +82,8 @@ def restore_project(db: "_db.Database",
                     "(collection_id, project_id, position) VALUES(?,?,?)",
                     (cid, new_id, pos))
         _drop_recycled_rows(db, project_id)
+        # v6.19.2：快照是裸 INSERT 搬回来的，全文索引要整表补一次
+        _db.rebuild_fts_index(db.conn)
     db.clear_deletion(project_id)   # v5.4.0：恢复 = 撤销删除，清墓碑
     return new_id, id_changed
 

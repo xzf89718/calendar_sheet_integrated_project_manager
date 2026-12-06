@@ -34,9 +34,11 @@ bash scripts/setup.sh
 `db_migrate` 是**唯一会改库结构的入口**——主程序、各工具发现旧库只会提示"去哪儿迁移"，
 不会偷着改。它先备份再动，失败自动回滚。
 
-`reindex` 不改结构、不碰快照数据，只在**改了 `fields.json` 的 `search.fts_fields`** 时用：
-FTS5 索引表的列在建表那刻固定，`upgrade` 帮不上忙。`db_migrate status` 与
-`quick_config check --db` 发现索引列与配置不一致时会提示它。
+`reindex` 不改结构、不碰快照数据，两种情况用：① 改了 `fields.json` 的
+`search.fts_fields`（FTS5 索引表的列在建表那刻固定，`upgrade` 帮不上忙）；
+② 索引缺行（v6.19.2 起 `db_copy` / `db_append` / 回收站恢复会自动补，
+但更早的库要手动跑一次）。`db_migrate status`、`--doctor` 与
+`quick_config check --db` 发现列不一致或缺行时会提示它。
 
 ## 二、整理数据（窗口里做起来麻烦的那几种）
 

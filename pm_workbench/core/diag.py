@@ -147,15 +147,29 @@ def fts_status(db_name: str = "") -> str:
                     "FROM snapshots_fts_data").fetchone()[0] or 0
             except sqlite3.Error:
                 blob = 0
+            # v6.19.2：条数对了不代表索引对——查覆盖率（缺失行会导致搜索漏结果）
+            cov = None
+            try:
+                from pm_workbench.core import db_migrate as _mig
+                cov = _mig.fts_coverage(conn)
+            except sqlite3.Error:
+                cov = None
         finally:
             conn.close()
     except sqlite3.Error as e:
         return f"读不出来：{e}"
+    tail = ""
+    if cov is not None and not cov["unsupported"] and not cov["no_index"]:
+        if cov["ok"]:
+            tail = f"，覆盖 {cov['indexed']}/{cov['content']} 行"
+        else:
+            tail = (f"，**缺 {cov['content'] - cov['indexed']} 行**"
+                    "（搜不到复制/追加/恢复进来的项目，跑 db_migrate reindex）")
     total = os.path.getsize(path)
     if not blob or not total:
-        return f"已建，索引 {n} 条"
+        return f"已建，索引 {n} 条{tail}"
     pct = 100.0 * blob / total
-    return (f"已建，索引 {n} 条，约 {fmt_size(blob)}（占库 {pct:.0f}%；"
+    return (f"已建，索引 {n} 条{tail}，约 {fmt_size(blob)}（占库 {pct:.0f}%；"
             f"关掉 search.fts 可省这部分，搜索会慢 60 倍）")
 
 

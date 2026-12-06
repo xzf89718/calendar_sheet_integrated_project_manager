@@ -418,7 +418,38 @@ def fts_plan(conn: sqlite3.Connection) -> tuple:
     return have, want, (have is None or list(have) != want)
 
 
+# 索引覆盖率（v6.19.2）：索引里到底索引了多少条快照，该有多少条。
+# 只看"有可索引内容"的行——trigram 只对 ≥3 字符的串出词，短串本来就不进索引，
+# 算进去会误报。count(*) 数 snapshots_fts 数的是内容表，不能用它。
+def fts_coverage(conn: sqlite3.Connection) -> dict:
+    have = fts_index_columns(conn)
+    if have is None:
+        return {"indexed": 0, "content": 0, "ok": False, "no_index": True,
+                "unsupported": False}
+    conds = " OR ".join(
+        f'LENGTH(TRIM(COALESCE(CAST("{c}" AS TEXT), \'\'))) >= 3'
+        for c in have) or "0"
+    content = conn.execute(
+        f"SELECT count(*) FROM snapshots WHERE {conds}").fetchone()[0]
+    try:
+        conn.execute("DROP TABLE IF EXISTS temp.pm_fts_vocab")
+        conn.execute("CREATE VIRTUAL TABLE temp.pm_fts_vocab "
+                     "USING fts5vocab(main, snapshots_fts, 'instance')")
+        indexed = conn.execute(
+            "SELECT count(DISTINCT doc) FROM temp.pm_fts_vocab").fetchone()[0]
+        conn.execute("DROP TABLE temp.pm_fts_vocab")
+    except sqlite3.Error:
+        # 没有 fts5vocab（或索引表坏了）：给不出结论，宁可说"不知道"也别误报
+        return {"indexed": 0, "content": content, "ok": True,
+                "no_index": False, "unsupported": True}
+    return {"indexed": indexed, "content": content,
+            "ok": indexed == content, "no_index": False,
+            "unsupported": False}
+
+
 # 按配置重建索引：没有表就建、列不对就删了重建，最后整表 rebuild 回填。
+# 列对但缺行（历史版本里 copy/append/恢复是裸写快照）也要重建——
+# 那种情况以前 `reindex` 会说"不用重建"，把问题留在库里。
 # 只动索引（虚拟表），快照数据一个字节都不碰。
 def rebuild_fts(conn: sqlite3.Connection) -> dict:
     from pm_workbench.core.config import CFG
@@ -431,9 +462,11 @@ def rebuild_fts(conn: sqlite3.Connection) -> dict:
         raise MigrationError(
             "按 fields.json 找不到可索引的列（search.fts_fields 或 text/longtext "
             "字段），没法建索引。")
-    if not need:
+    cov = fts_coverage(conn) if not need else None
+    missing = bool(cov and not cov["unsupported"] and not cov["ok"])
+    if not need and not missing:
         return {"have": have, "want": want, "dropped": False,
-                "rebuilt": False, "rows": 0}
+                "rebuilt": False, "rows": 0, "missing": 0}
     try:
         with conn:
             if have is not None:
@@ -447,7 +480,9 @@ def rebuild_fts(conn: sqlite3.Connection) -> dict:
             f"这个 SQLite 没编 FTS5，建不了全文索引（搜索仍会退回逐行 LIKE）：{e}")
     rows = conn.execute("SELECT count(*) FROM snapshots_fts").fetchone()[0]
     return {"have": have, "want": want, "dropped": have is not None,
-            "rebuilt": True, "rows": rows}
+            "rebuilt": True, "rows": rows,
+            "missing": ((cov["content"] - cov["indexed"])
+                        if missing and cov else 0)}
 
 
 MIGRATIONS = [
