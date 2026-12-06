@@ -1,0 +1,79 @@
+# 任务：配置体系（fields.json / quick_config / upgrade）
+
+> 动 `fields.json` 的结构、`quick_config` 的任何子命令、或"升级老配置"时，先读这页。
+> 数据侧红线见 [task_data_model.md](task_data_model.md)，配置驱动的运行时约定见
+> [task_fields_config.md](task_fields_config.md)。
+
+## 1. 配置里有两类内容，处理方式完全不同
+
+这是 2026-12-06 用三份真实配置（`fields.json` + 两份 `example/`）实测后定下的口径，
+**upgrade 的任何改动都必须遵守**。
+
+### ① 案例/用户特定：只推导，不覆盖
+
+`display_mainsheet` / `calendar_dates` / `search` / `templates` / `default_sort` /
+`name_fields` / `status_closed`
+
+- 有**前后继承关系**：列的顺序与别名、哪些字段进搜索、日历哪列算"跟进/关闭"、
+  模板的列与 `kind`——这些只有客户自己知道
+- 规则：**整段缺失时才按现有字段推导；已有就一个字不改**
+- 反例（踩过）：给三份配置都塞 `status` 段。应用根本不读它（`status_options` 来自
+  status 字段的 `choices`，`status_closed` 来自顶层键），等于往客户配置里写死数据
+
+### ② 显示与功能开关：直接覆盖成最新默认值
+
+`ui` / `favorites` / `recycle_bin` / `analysis` / `backup` / `date_check` /
+`calendar_mode` / `import_default_status`
+
+- 与具体业务无关，**覆盖通常没有问题**（用户明确要求"放心按最新版本来"）
+- 默认表里没有的、用户自加的键**原样保留**（只覆盖已知项，不删东西）
+
+## 2. 代码里不许出现业务字段名字面量
+
+判断标准：**把这个字面量换成别的字段名，产品还该正常工作**。做不到就是硬编码。
+现状与来历见 AGENTS ⑨；具体位置：
+
+| 用途 | 正确来源 |
+|---|---|
+| 全文索引索引哪些列 | `CFG.fts_fields`（`search.fts_fields`，缺省=所有 `text`/`longtext`） |
+| 跟进正文字段 | `db._note_field_name()`（weekly 模板映射 → 约定名 → longtext → text） |
+| 下次跟进日期角色 | `db.followup_field_name()`（`calendar_dates` 的 `followup` 项） |
+| 项目名组合 | `CFG.name_fields`（缺省=前三个 text 字段） |
+
+## 3. `quick_config` 子命令分工
+
+| 子命令 | 干什么 | 会不会写盘 |
+|---|---|---|
+| `check [--path]` | 校验 + **configcheck 审计**（开关项是否还是最新默认值） | 否 |
+| `explain <key>` | 解释某个字段或顶层键 | 否 |
+| `init [--out]` | 生成**新**配置模板（`template_fields.json`） | 是（新文件） |
+| `gui [--path]` | 图形编辑器：只改值，保存前校验并备份；工具栏有「补全配置…」 | 是（先备份） |
+| `upgrade [--path] [--dry-run]` | 按上面两类规则补全/覆盖 | 是（先备份） |
+
+`upgrade` 的产出必须**过 lint 才落盘**；校验不过就一行都不写。
+
+## 4. configcheck 的口径
+
+`check` 里同时做两件事，**结论要分开**：
+
+- **错误**（缺段、类型不对、引用不存在的字段…）：退出码 1，挡人
+- **落后**（开关项不是最新默认值）：只提示，不挡；`upgrade` 之后提示自动消失
+
+新增任何"版本演进中加过的配置段"时，两处都要动：
+
+1. `upgrade_core.FEATURE_DEFAULTS`（或 `DERIVED`）
+2. `config_rules.validate_config_issues`（能指出错在哪个键）
+
+## 5. 验收（每次改 upgrade 都要跑）
+
+```bash
+uv run python -m pm_workbench.tools.quick_config check
+uv run python -m pm_workbench.tools.quick_config upgrade --path fields.json --dry-run
+uv run python -m pm_workbench.tools.quick_config upgrade --path example/qiuzhi_fields.json --dry-run
+uv run python -m pm_workbench.tools.quick_config upgrade --path example/shiyan_fields.json --dry-run
+uv run python -m pytest tests/test_quick_config_upgrade.py tests/test_config.py -q
+```
+
+- 三份**真实**配置再跑 upgrade 必须"配置已经完整"（幂等）
+- `tests/test_quick_config_upgrade.py::test_upgrade_on_real_configs_adds_only_what_is_used`
+  是这条的守门人：谁再往 upgrade 里加凭空造段的逻辑，它立刻红

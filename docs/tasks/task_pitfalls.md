@@ -64,3 +64,20 @@ uv run python main.py --check-config
 - 表里没有的新症状：先在 `tests/` 里写最小复现用例，再改代码；修完把
   一行症状补进本表。
 - 涉及数据损坏的排查：**先复制一份 `.db` 再动**，不要在原库上试。
+
+## 配置升级（upgrade）造出"驴唇不对马嘴"的段（2026-12-06）
+
+- **现象**：`quick_config upgrade` 给三份真实配置都塞了一个 `status` 段；
+  段里 `{"field","options","closed"}` 看着很合理
+- **真相**：`Config` 的 `status_options` 来自 status **字段的 choices**、
+  `status_closed` 来自**顶层键**，配置里那个 `status` 段**全仓没有一处读取**
+- **教训**：给配置补段之前，先 `grep` 确认谁会读它；没人读的段一律不许写。
+  现在有 `test_upgrade_on_real_configs_adds_only_what_is_used` 守门
+- 细则见 [task_config.md](task_config.md) §1
+
+## 堆叠 PR 导致提交落在非 main 分支（2026-12-06，两次）
+
+- **现象**：!75 的 base 写成 `feat/next-four`，合并后 main 没拿到 v6.16.0；
+  !77 又犯一次，PR 只能关掉重开
+- **教训**：PR 只走"功能分支 → main"；合并后用 `merge-base --is-ancestor` 核实
+- 清单见 [task_pr_discipline.md](task_pr_discipline.md)
