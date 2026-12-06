@@ -218,3 +218,31 @@
 - **事故与违反记录只写在 ②.1**（一次一条：经过 / 越界的实质 / 外发范围 / 纠正），不在这里重复。
 - **违反后果**：AGENTS.md 会重新膨胀成 300 行手册，读者抓不住重点，口径开始
   漂移——这就是要守住这张表的原因。
+
+## ⑨ 可变框架：字段名一律从 fields.json 推导（2026-12-06 教训）
+
+这个项目的卖点是"换一份 `fields.json` 就是另一个软件"，所以**代码里不许出现业务字段名字面量**
+（`followup_note`、`brief`、`customer`…）。查出来的历史犯规与正确写法：
+
+| 犯规 | 正确做法 |
+|---|---|
+| `FTS_COLUMNS = ("followup_note", "brief")` 写死索引列 | `CFG.fts_fields`（`search.fts_fields`，缺省=所有 `text`/`longtext` 字段） |
+| `note_col = "followup_note" if ... else ""` | `db.followup_field_name()`（按 `calendar_dates` 的 `followup` 角色取） |
+| 分析/统计里直接 `SELECT followup_note` | 同上；SQL 里的列名用 f-string 拼配置值，别名才允许写死 |
+| 搜索回退用 `{"followup_note","brief"}` | 从 FTS 表实际列取，取不到再退回 `CFG.fts_fields` |
+
+判断标准：**把这个字面量删掉换成别的字段名，产品还该正常工作**。做不到就是硬编码。
+`quick_config init` 里的 `customer/product/followup_note` 属于"模板样例"，可以保留，
+但要在注释里写明"这是样例，用户会改"。
+
+## ⑩ PR 只从功能分支合到 main（2026-12-06 教训）
+
+**唯一的合法形态：`feat/*` / `fix/*` / `docs/*` → `main`。**
+
+- 不要建"堆叠 PR"（`feat/a` → `feat/b`）：Gitee 的合并会把提交留在被堆叠的分支上，
+  不进 main，事后还得再开一个 PR 把落点补正——这一轮已经因此返工两次
+  （!75 落到 `feat/next-four`、!77 又重复同一个错）
+- 一次 PR 只做一件事；下一件事**等上一个 PR 合进 main 之后**再从最新 main 切分支
+- 开 PR 前先确认 base 是 `main`；合并后再用 API 核一遍 **合并提交是否在 main 上**
+  （`git merge-base --is-ancestor <head> origin/main`），不要靠"应该会"来判断
+- 分支合完即删；长命分支上继续堆功能 = 迟早出现两份互相打架的历史

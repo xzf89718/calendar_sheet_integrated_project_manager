@@ -82,12 +82,19 @@ def compute(rows: list, today: "date | None" = None,
             "avg": round(sum(days) / len(days), 1) if days else 0.0}
 
 
+def _note_column() -> str:
+    from pm_workbench.core.db import followup_field_name
+    return followup_field_name() or ""
+
+
 def run(db: Any, args: Any) -> int:
-    sql = """
+    note = _note_column()
+    note_col = f"s2.{note}" if note else "''"
+    sql = f"""
     SELECT p.title AS title,
            (SELECT MAX(s.snapshot_at) FROM snapshots s
              WHERE s.project_id = p.id) AS last_at,
-           (SELECT s2.followup_note FROM snapshots s2
+           (SELECT {note_col} FROM snapshots s2
              WHERE s2.project_id = p.id
              ORDER BY s2.snapshot_at DESC LIMIT 1) AS followup_note
     FROM projects p WHERE p.status = 'open'

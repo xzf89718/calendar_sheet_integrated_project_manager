@@ -246,13 +246,22 @@ class Config:
         self.split_components = sp.get(
             "components", ["field", "key", "time"])
         self.split_prefix = str(sp.get("prefix", ""))
-        # 项目名组合字段：按此顺序用各字段值拼接（空值跳过），JSON 可配
+        # 项目名组合字段：按此顺序用各字段值拼接（空值跳过），JSON 可配。
+        # v6.17.0：缺省不再写死业务字段名，取前三个 text 字段。
+        _default_names = [f["name"] for f in self.fields
+                          if f.get("type") == "text"][:3]
         self.name_fields = [n for n in data.get(
-            "name_fields", ["manufacturer", "customer", "product"])
-            if n in self.names]
+            "name_fields", _default_names) if n in self.names]
         # 搜索框匹配的字段范围（默认全字段）
         # 全文索引开关（v6.14.0）：search.fts，缺省开；关掉就不建索引、搜索走 LIKE
         self.fts_enabled = bool(data.get("search", {}).get("fts", True))
+        # 全文索引索引哪些列（v6.17.0）：默认所有长文本字段；要定制就写
+        # search.fts_fields。**不再写死 followup_note/brief** —— 这是个可变框架，
+        # 字段名由 fields.json 决定。
+        _long = [f["name"] for f in self.fields
+                 if f.get("type") in ("text", "longtext")]
+        self.fts_fields = [str(x) for x in
+                           (data.get("search", {}).get("fts_fields") or _long)]
         self.search_fields = data.get("search", {}).get(
             "fields", self.names)
         # timeline 分析模块配置（v3.8.4）：基准日期列 + 派生「最近跟进」
