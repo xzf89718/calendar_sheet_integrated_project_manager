@@ -142,20 +142,46 @@ def format_data(data: dict) -> dict:
     return out
 
 
-# 开关类：缺整段就整段补；已有段落只补缺的键，绝不删用户写的键。
+# 开关类：**直接覆盖成最新默认值**（用户口径：这些覆盖不会有问题）。
+# 默认表里没有的键（用户自己加的）原样保留，不删。
 def _features(data: dict) -> dict:
     for key, default in FEATURE_DEFAULTS.items():
-        if key not in data:
+        if not isinstance(default, dict):
+            data[key] = default                     # 标量：直接覆盖
+            continue
+        cur = data.get(key)
+        if not isinstance(cur, dict):
             data[key] = json.loads(json.dumps(default))
             continue
-        if isinstance(data[key], dict) and isinstance(default, dict):
-            for k2, v2 in default.items():
-                if k2 in data[key]:
-                    continue
-                data[key][k2] = json.loads(json.dumps(v2))
-                if isinstance(data[key][k2], dict) and                         isinstance(v2, dict):
-                    data[key][k2] = v2
+        for k2, v2 in default.items():
+            cur[k2] = json.loads(json.dumps(v2))
+        data[key] = cur
     return data
+
+
+# ② 的审计：哪些开关项不是最新默认值（configcheck 用；只报告，不改）
+def audit(data: dict) -> list:
+    out = []
+    for key, default in FEATURE_DEFAULTS.items():
+        cur = data.get(key)
+        if cur is None:
+            out.append(f"{key}：未配置（最新默认 {json.dumps(default, ensure_ascii=False)[:60]}）")
+            continue
+        if not isinstance(default, dict):
+            if cur != default:
+                out.append(f"{key}：现在是 {cur!r}，最新默认 {default!r}")
+            continue
+        if not isinstance(cur, dict):
+            out.append(f"{key}：类型不对（应为对象），最新默认 {json.dumps(default, ensure_ascii=False)[:60]}")
+            continue
+        for k2, v2 in default.items():
+            if k2 not in cur:
+                out.append(f"{key}.{k2}：未配置，最新默认 {json.dumps(v2, ensure_ascii=False)[:40]}")
+            elif isinstance(v2, dict):
+                continue                            # 嵌套字典交给人看，别刷屏
+            elif cur[k2] != v2:
+                out.append(f"{key}.{k2}：现在是 {cur[k2]!r}，最新默认 {v2!r}")
+    return out
 
 
 STEPS = (_display, _calendar, _search, _misc, _features)

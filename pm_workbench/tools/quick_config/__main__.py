@@ -73,6 +73,29 @@ def _precheck(data: dict, db_path: str) -> list:
     return out
 
 
+# v6.17.0：configcheck 的一部分——开关项是否还是最新默认值（只提示，不擅自改）
+def _report_outdated(args: argparse.Namespace) -> None:
+    from pm_workbench.tools.quick_config import upgrade_core
+    import json as _json
+    path = getattr(args, "path", None)
+    from pm_workbench.core.config import BASE_DIR
+    import os
+    target = path or os.path.join(BASE_DIR, "fields.json")
+    try:
+        with open(target, encoding="utf-8") as f:
+            data = _json.load(f)
+    except (OSError, ValueError):
+        return
+    stale = upgrade_core.audit(data)
+    if not stale:
+        return
+    print()
+    print(f"提示：{len(stale)} 项开关配置不是最新默认值（不影响运行，"
+          "想统一就 quick_config upgrade）")
+    for line in stale[:8]:
+        print("  · " + line)
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     path = args.path or _default_config()
     if not os.path.exists(path):

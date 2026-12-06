@@ -99,3 +99,31 @@ def test_upgrade_on_real_configs_adds_only_what_is_used():
         for key in ("calendar_dates", "display_mainsheet", "search", "templates"):
             if key in data:
                 assert new[key] == data[key], f"{rel}: {key} 被改动了"
+
+
+def test_feature_sections_are_overwritten_to_latest_defaults():
+    """② 开关类：直接覆盖成最新默认值（用户口径：覆盖不会有问题）。"""
+    data = {"fields": [{"name": "a", "label": "A", "type": "text"}],
+            "ui": {"default_view": "calendar", "my_own_key": 1},
+            "analysis": {"health": {"stale_days": 5, "top": 3}},
+            "favorites": {"enabled": False}}
+    new, changes = up.plan(data)
+    assert new["ui"]["default_view"] == "aggregate"      # 覆盖
+    assert new["ui"]["my_own_key"] == 1                  # 用户自加的键保留
+    assert new["analysis"]["health"]["stale_days"] == 30  # 覆盖
+    assert new["favorites"]["enabled"] is True            # 覆盖
+    assert any("补开关默认值" in c for c in changes)
+
+
+def test_audit_lists_outdated_feature_keys():
+    """configcheck：只报告开关项偏离默认值，不改数据。"""
+    data = {"fields": [{"name": "a", "label": "A", "type": "text"}],
+            "ui": {"default_view": "calendar"},
+            "favorites": {"enabled": False}}
+    lines = up.audit(data)
+    assert any("ui.default_view" in x for x in lines)
+    assert any("favorites.enabled" in x for x in lines)
+    assert data["ui"]["default_view"] == "calendar"      # 审计不改数据
+    # 全部对齐最新默认值后就没有提示
+    fixed, _ = up.plan(data)
+    assert up.audit(fixed) == []
