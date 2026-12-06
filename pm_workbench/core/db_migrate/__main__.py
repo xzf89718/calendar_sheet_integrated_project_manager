@@ -51,6 +51,12 @@ def cmd_status(args: argparse.Namespace) -> int:
         todo = (db_migrate.describe_pending(conn)
                 if version <= db_migrate.CURRENT_VERSION else [])
         gaps, extras = _column_state(args.db, conn)
+        # 全文索引列与配置对账：索引列在建表那刻固定，改配置不会自动生效。
+        # 必须在关连接之前读（连接一关 PRAGMA 就抛 ProgrammingError）。
+        try:
+            fts_have, fts_want, fts_need = db_migrate.fts_plan(conn)
+        except sqlite3.DatabaseError:
+            fts_have, fts_want, fts_need = None, [], False
     finally:
         conn.close()
     print(f"库：{args.db}")
@@ -59,6 +65,16 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(f"这个库比当前程序新（v{version} > v{db_migrate.CURRENT_VERSION}），"
               f"请升级程序再打开。", file=sys.stderr)
         return 1
+    if fts_want and fts_need:
+        print("全文索引列与配置不一致："
+              + ("库里 " + "、".join(fts_have) if fts_have
+                 else "库里没有索引表")
+              + "，配置要 " + "、".join(fts_want)
+              + f"（重建：python -m pm_workbench.core.db_migrate "
+                f'reindex "{args.db}"）')
+    elif fts_have and not fts_want:
+        print("配置关掉了全文索引（search.fts = false），但库里还留着索引表"
+              "（只占体积，搜索不再用它）。")
     if gaps:
         print(f"缺 {len(gaps)} 个字段列（当前 fields.json 要求）："
               f"{'、'.join(f for _t, f, _s in gaps)}")
@@ -79,6 +95,51 @@ def cmd_status(args: argparse.Namespace) -> int:
     print("")
     print(f'执行迁移：python -m pm_workbench.core.db_migrate upgrade "{args.db}"')
     return 0
+
+
+def cmd_reindex(args: argparse.Namespace) -> int:
+    if not os.path.exists(args.db):
+        print(f"库文件不存在：{args.db}", file=sys.stderr)
+        return 1
+    conn = sqlite3.connect(args.db)
+    try:
+        from pm_workbench.core.config import CFG
+        if not getattr(CFG, "fts_enabled", True):
+            print("fields.json 里 search.fts = false，本来就不建索引；"
+                  "要建索引先把 search.fts 改成 true。", file=sys.stderr)
+            return 1
+        try:
+            have, want, need = db_migrate.fts_plan(conn)
+        except sqlite3.DatabaseError as e:
+            print(f"读不了这个库：{e}", file=sys.stderr)
+            return 1
+        print(f"库：{args.db}")
+        print("当前索引列：" + ("、".join(have) if have else "（没有索引表）"))
+        print("配置要建的列：" + ("、".join(want) if want else "（一个也没有）"))
+        if not want:
+            print("按 fields.json 找不到可索引的列（search.fts_fields 或 "
+                  "text/longtext 字段），先改配置。", file=sys.stderr)
+            return 1
+        if not need:
+            print("索引列与配置一致，不用重建。")
+            return 0
+        if args.dry_run:
+            print("")
+            print("（--dry-run：只看不跑，索引没有改动）")
+            return 0
+        print("")
+        print("重建会先删掉旧索引表，再按配置建回来并回填（快照数据不动）。")
+        if not args.yes and sys.stdin.isatty():
+            answer = input("确认重建？[y/N] ").strip().lower()
+            if answer not in ("y", "yes"):
+                print("已取消，索引没有改动。")
+                return 1
+        result = db_migrate.rebuild_fts(conn)
+        print(f"索引已重建：{result['rows']} 行，列 = "
+              f"{'、'.join(result['want'])}")
+        return 0
+    finally:
+        conn.close()
 
 
 def cmd_upgrade(args: argparse.Namespace) -> int:
@@ -152,6 +213,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--keep", type=int, default=0,
                    help="提示保留多少份备份（暂不自动删除，仅提示）")
     p.set_defaults(func=cmd_upgrade)
+
+    p = sub.add_parser("reindex",
+                       help="按 fields.json 重建全文索引（改了 search.fts_fields 才需要）")
+    p.add_argument("db", help="库文件路径")
+    p.add_argument("--dry-run", dest="dry_run", action="store_true",
+                   help="只看索引列对不对得上，不动索引")
+    p.add_argument("--yes", action="store_true",
+                   help="不问确认直接重建（脚本/批处理用）")
+    p.set_defaults(func=cmd_reindex)
     return ap
 
 

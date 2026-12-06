@@ -461,24 +461,41 @@ mail             # 真发
 命令行 `--stale-days` / `--top` 仍可临时覆盖。
 
 
-## 10.13 search.fts —— 要不要建全文索引（v6.14.0，可缺省）
+## 10.13 search.fts / search.fts_fields —— 全文索引（v6.14.0 起，v6.17.0 可配列）
 
 ```json
-"search": { "fields": ["customer", "city"], "fts": true }
+"search": {
+  "fields": ["customer", "city"],
+  "fts": true,
+  "fts_fields": ["brief", "followup_note"]
+}
 ```
 
-| 值 | 行为 |
-|---|---|
-| `true`（默认） | `db_migrate upgrade` 建 `snapshots_fts`（trigram），`list --fts` 能搜正文（**只看当前快照**，不含历史）；库体积约 **+32%**（30 万条实测 225→298 MB） |
-| `false` | **不建索引**，`--deep` 退回逐行 `LIKE`（结果一样，慢；库不增大） |
+| 键 | 值 | 行为 |
+|---|---|---|
+| `fts` | `true`（默认） | 建 `snapshots_fts`（FTS5 trigram），`--fts` 能搜正文（**只看当前快照**，不含历史）；库体积约 **+32%**（30 万条实测 225→298 MB） |
+| `fts` | `false` | **不建索引**，`--deep` 全部退回逐行 `LIKE`（结果一样，慢；库不增大） |
+| `fts_fields` | 字段名数组 | 索引**哪几列**。不写 = 所有 `text` / `longtext` 字段。只有这两种类型能进，写别的会被 `quick_config check` 拦下 |
 
-改完要**重跑一次 `db_migrate upgrade`**：从 `false` 改 `true` 才建索引并回填；
-从 `true` 改 `false` 只是不再用它（已建的索引表还在，想彻底瘦身得重建库）。
-`quick_config gui` 的「字段」页里也有这个开关。
+**建议只索引自由文本**：`brief`（简述）、`followup_note`（跟进记录）、`fail_reason`（失败原因）
+这类语义密度高的长文本；`customer` / `city` / `product` / `status` 短名且取值高度重复，
+trigram 的体积换不来收益，走列筛选或 `LIKE` 更快。不写 `fts_fields` 时它们会**一起进索引**
+（因为默认取全部 text/longtext），所以想省体积就把这一项显式写出来。
 
-**索引哪两列，为什么**：只索引 `followup_note`（跟进记录）与 `brief`（简述）——
-它们是自由文本、语义密度最高。`customer` / `city` / `product` / `status` **不进索引**：
-短名且取值高度重复，trigram 的体积换不来收益，这类查询走现有列筛选或 `LIKE` 更快。
+**改了 `fts_fields` 必须重建索引** —— 这条最容易踩：
+
+```bash
+db_migrate reindex 库.db          # 按当前 fields.json 重建（先问 y/N，--yes 跳过）
+db_migrate reindex 库.db --dry-run   # 只看现有索引列与配置对不对得上
+```
+
+原因是 `snapshots_fts` 是 FTS5 虚拟表，**列在建表那一刻就固定**；迁移里用的是
+`CREATE VIRTUAL TABLE IF NOT EXISTS`，已存在的表不会改列，第 6 步又只在结构版本 < 6 时跑。
+`db_migrate upgrade` 这时会报"已经是最新结构，不需要迁移"，**不会**帮你换列。
+`db_migrate status` 和 `quick_config check --db` 都会在列与配置不一致时给出提示。
+
+新库不用管：建库时按配置直接建对。从 `true` 改 `false` 只是不再用索引，已建的表仍在
+（只占体积），想彻底瘦身得重建库。
 
 **trigram 的硬限制**：查询词**至少 3 个字符**才走 FTS；1~2 个汉字（"报价"、"甲方"）
 `MATCH` 返回 0 行，`--fts` 会自动退回逐行 `LIKE`（结果一样，几百毫秒）。

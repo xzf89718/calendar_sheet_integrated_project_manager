@@ -395,6 +395,61 @@ def _step_006_fts(conn: sqlite3.Connection, ctx: dict) -> None:
             "这个 SQLite 没编 FTS5，全文索引没建；搜索会退回逐行 LIKE（慢但结果一样）")
 
 
+# 索引列与配置对账（v6.19.0）：虚拟表的列在建表那一刻就固定，改
+# search.fts_fields 不会自动生效，migration 也不会补跑——只能显式重建。
+# 这是 `db_migrate reindex` 与 `status` / `quick_config check --db` 的共同依据。
+def fts_index_columns(conn: sqlite3.Connection) -> "list | None":
+    row = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                       "AND name='snapshots_fts'").fetchone()
+    if row is None:
+        return None                      # 没有索引表（没建 / 被删 / 老库还没升到 v6）
+    return [r[1] for r in conn.execute("PRAGMA table_info('snapshots_fts')")]
+
+
+# 配置要求索引、且快照表里真实存在的列
+def fts_wanted_columns(conn: sqlite3.Connection) -> list:
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(snapshots)")}
+    return [c for c in fts_columns() if c in cols]
+
+
+def fts_plan(conn: sqlite3.Connection) -> tuple:
+    have = fts_index_columns(conn)
+    want = fts_wanted_columns(conn)
+    return have, want, (have is None or list(have) != want)
+
+
+# 按配置重建索引：没有表就建、列不对就删了重建，最后整表 rebuild 回填。
+# 只动索引（虚拟表），快照数据一个字节都不碰。
+def rebuild_fts(conn: sqlite3.Connection) -> dict:
+    from pm_workbench.core.config import CFG
+    if not getattr(CFG, "fts_enabled", True):
+        raise MigrationError(
+            "fields.json 里 search.fts = false，本来就不建索引。"
+            "要建索引先把 search.fts 改成 true，再跑一次 reindex。")
+    have, want, need = fts_plan(conn)
+    if not want:
+        raise MigrationError(
+            "按 fields.json 找不到可索引的列（search.fts_fields 或 text/longtext "
+            "字段），没法建索引。")
+    if not need:
+        return {"have": have, "want": want, "dropped": False,
+                "rebuilt": False, "rows": 0}
+    try:
+        with conn:
+            if have is not None:
+                conn.execute("DROP TABLE snapshots_fts")
+            for sql in fts_sql(conn):
+                conn.execute(sql)
+            conn.execute(
+                "INSERT INTO snapshots_fts(snapshots_fts) VALUES('rebuild')")
+    except sqlite3.OperationalError as e:
+        raise MigrationError(
+            f"这个 SQLite 没编 FTS5，建不了全文索引（搜索仍会退回逐行 LIKE）：{e}")
+    rows = conn.execute("SELECT count(*) FROM snapshots_fts").fetchone()[0]
+    return {"have": have, "want": want, "dropped": have is not None,
+            "rebuilt": True, "rows": rows}
+
+
 MIGRATIONS = [
     (1, "整数主键 -> uuid（项目随机、快照内容寻址）", _step_001_uuid),
     (2, "新增删除墓碑表 deletions，并回填回收站里的历史删除",

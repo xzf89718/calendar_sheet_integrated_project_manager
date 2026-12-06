@@ -2,6 +2,22 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.19.0**（2026-12-06，全文索引列可以对账了）
+  - 新增 `db_migrate reindex <库>`：按当前 `fields.json` 的 `search.fts_fields`
+    重建 `snapshots_fts`（DROP 旧表 → 按配置建 → `rebuild` 回填）。**只动索引，
+    快照数据一个字节都不碰**；支持 `--dry-run` / `--yes`
+  - 起因：FTS5 虚拟表的列在建表那刻固定，迁移用的是
+    `CREATE VIRTUAL TABLE IF NOT EXISTS`，改 `search.fts_fields` 后 `upgrade`
+    只会说"已经是最新结构"——老库换索引列以前**没有任何命令**能做
+  - `db_migrate status` 与 `quick_config check --db` 都新增对账提示：索引列与配置
+    不一致时指出该跑 `reindex`；配置关了索引但库里还有索引表也会说一句
+  - 对账只有一份实现：`db_migrate.fts_plan(conn) -> (现有列|None, 目标列, 是否需要重建)`
+  - 文档补正：`FIELDS-CONFIG.md` §10.13 原来只写 `search.fts`，还留着"只索引
+    followup_note/brief"的旧说法——现在把 `search.fts_fields` 写清，
+    说明"不写 = 所有 text/longtext 都进索引"（默认比想象的大）
+  - 新增 `tests/test_fts_reindex.py`：建索引 / 换列重建 / 已一致不重建 /
+    dry-run 不动 / 关闭时拒绝 / status 报不一致
+
 - **v6.18.4**（2026-12-06，主界面滚轮狂报 TclError）
   - 根因：`editor.py` / `reader.py` 用 `canvas.bind_all("<MouseWheel>")` 绑滚轮。
     `bind_all` 是**全局**绑定，窗口销毁后仍挂在解释器上，之后在主界面滚一下

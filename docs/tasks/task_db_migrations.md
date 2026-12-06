@@ -19,7 +19,12 @@
 python -m pm_workbench.core.db_migrate status  <库>                      # 只读：现在第几版、要升几步
 python -m pm_workbench.core.db_migrate upgrade <库> --dry-run            # 只读：会跑哪几步
 python -m pm_workbench.core.db_migrate upgrade <库> [--yes] [--keep N]   # 真正迁移（先备份，失败回滚）
+python -m pm_workbench.core.db_migrate reindex <库> [--dry-run] [--yes]  # 按配置重建全文索引（v6.19.0）
 ```
+
+> `reindex` 不属于"迁移"，它只重建 FTS5 索引表、不动快照数据：改了
+> `search.fts_fields` 才需要跑（原因见 [task_fields_config.md](task_fields_config.md) 的
+> §10.13 与下方"全文索引列固定"）。`status` 会在索引列与配置不一致时提示跑它。
 
 > 期望：`status` / `--dry-run` 前后库文件 sha256 不变；`upgrade` 成功后在库旁边
 > 留一份 `<库>.backup_YYYYmmdd_HHMMSS.db`。
@@ -41,6 +46,16 @@ python -m pm_workbench.core.db_migrate upgrade <库> [--yes] [--keep N]   # 真�
 | 5 | 2026-12-05 | 收藏夹加 `rule` 列（智能收藏夹：`due:overdue` / `due:today` / `due:week`），并预置这三条规则夹 | v6.5.0 |
 
 > 加新步骤时必须同时改这张表和 `db_migrate.MIGRATIONS`，守门测试会双向对账。
+
+### 全文索引列是固定的（v6.19.0 起有 `reindex`）
+
+`snapshots_fts` 是 FTS5 虚拟表，列在建表那一刻定格；第 6 步用
+`CREATE VIRTUAL TABLE IF NOT EXISTS`，对已存在的表什么都不做，且只在
+结构版本 < 6 时跑。所以**改了 `search.fts_fields`，`upgrade` 帮不上忙**
+（它会说"已经是最新结构"），必须走 `reindex`：DROP 旧表 → 按配置重建 →
+`INSERT … VALUES('rebuild')` 回填。对账函数是
+`db_migrate.fts_plan(conn) -> (现有列 | None, 目标列, 是否需要重建)`，
+`status`、`quick_config check --db`、`reindex` 都用它，别各写一份。
 
 ## 适用 / 不适用
 

@@ -78,6 +78,19 @@ def test_check_with_db_all_match(cfg, tmp_path, capsys):
     assert "库结构与 fields.json 一致" in capsys.readouterr().out
 
 
+def test_check_reports_fts_column_mismatch(cfg, tmp_path, capsys):
+    """改 search.fts_fields 不会自动重建索引：check --db 要指出来（v6.19.0）。"""
+    db_path = str(tmp_path / "fts.db")
+    db_mod.Database(db_path).close()      # 按 cfg 建库：索引覆盖全部 text 字段
+    data = minimal_config_data()
+    data["search"] = {"fts": True, "fts_fields": ["customer"]}
+    path = _write(tmp_path, json.dumps(data, ensure_ascii=False))
+    assert cli.main(["check", "--path", path, "--db", db_path]) == 0
+    out = capsys.readouterr().out
+    assert "全文索引列与配置不一致" in out
+    assert "db_migrate reindex" in out
+
+
 def test_check_with_missing_db_file(tmp_path, capsys):
     path = _write(tmp_path, GOOD)
     assert cli.main(["check", "--path", path, "--db",
