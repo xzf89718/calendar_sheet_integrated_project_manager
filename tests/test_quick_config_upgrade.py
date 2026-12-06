@@ -81,10 +81,11 @@ def test_upgrade_on_real_configs_adds_only_what_is_used():
     import pathlib
 
     root = pathlib.Path(__file__).resolve().parent.parent
+    # 三份真实配置都已补全（v6.17.0 起），再跑 upgrade 应当什么都不加
     cases = {
         "fields.json": [],
-        "example/qiuzhi_fields.json": ["analysis"],
-        "example/shiyan_fields.json": ["analysis"],
+        "example/qiuzhi_fields.json": [],
+        "example/shiyan_fields.json": [],
     }
     for rel, expect in cases.items():
         data = json.loads((root / rel).read_text(encoding="utf-8"))
