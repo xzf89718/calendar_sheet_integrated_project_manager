@@ -240,7 +240,10 @@ def upgrade_file(path: "str | None" = None,
     target = path or os.path.join(BASE_DIR, "fields.json")
     with open(target, encoding="utf-8") as f:
         original = f.read()
-    data = json.loads(original)
+    data, loaded = lint_core.load(target)      # 统一读取入口（同一套报错）
+    if data is None:
+        lines = [lint_core.format_issue(i) for i in loaded["issues"]]
+        return target, ["配置读不了，先修好它："] + lines
     new, changes = plan(data, note)
     if not changes:
         return target, ["配置已经完整，没有需要补的段落"]

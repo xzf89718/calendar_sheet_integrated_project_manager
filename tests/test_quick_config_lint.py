@@ -129,3 +129,19 @@ def test_real_fields_json_passes():
     """仓库里的 fields.json 必须一条问题都没有（它是我们自己的基线）。"""
     result = lint_core.check_file("fields.json")
     assert result["ok"], [i["message"] for i in result["issues"]]
+
+
+def test_single_loader_used_everywhere(tmp_path):
+    """v6.18.2：读配置只有一个入口——语法错与规则错都是同一套 issue。"""
+    from pm_workbench.tools.quick_config import lint_core, upgrade_core
+
+    bad = tmp_path / "bad.json"
+    bad.write_text("{bad json", encoding="utf-8")
+    data, result = lint_core.load(str(bad))
+    assert data is None and not result["ok"]
+    assert "列" in result["issues"][0]["message"] or "行" in result["issues"][0]["message"]
+
+    # upgrade 读坏文件时，给的是同一套人话，而不是 traceback
+    _, lines = upgrade_core.upgrade_file(str(bad), dry_run=True)
+    assert any("配置读不了" in x for x in lines)
+    assert any("行" in x for x in lines)
