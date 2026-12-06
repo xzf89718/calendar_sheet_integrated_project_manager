@@ -512,5 +512,6 @@
   "_法定四类说明": "法定四类（start / followup / close / append）必须有、不可增删、key 不可改，只能配置 label、color、show_calendar（在日历显示与否）。前三类各绑定一个 date 类型字段；append 无字段。",
   "_周报模式说明": "append 这一条 = 周报模式在日历上的标记（追加记录，无字段）。仅 label 与 color 可改，不能删除。",
   "_calendar_dates说明": "日历日期类别（全配置化）：法定四类见上两条说明；自定义日期类别在数组末尾往后加，格式 {\"key\": \"唯一名\", \"field\": \"fields 里的 date 字段\", \"label\": \"显示名\", \"color\": \"#RRGGBB\", \"show_calendar\": true/false}。show_calendar=false 则该类日期不上日历；表格显隐与列顺序由 display_mainsheet 段管。",
-  "_recycle_bin_说明": "回收站（v3.1.0）：enabled=false（默认）删除=物理删除；true 删除=进回收站，可用 db_recycled.py（命令行/GUI）查看、恢复、彻底删除"
+  "_recycle_bin_说明": "回收站（v3.1.0）：enabled=false（默认）删除=物理删除；true 删除=进回收站，可用 db_recycled.py（命令行/GUI）查看、恢复、彻底删除",
+  "_约定名说明": "「followup_note」是约定名：跟进正文那一列建议用这个名字。周报模板的「跟进记录」列、待跟进清单的「最后一条记录」、健康度的摘要都按它识别；认不出时 quick_config 会提示，也可用 quick_config upgrade --note-field <字段名> 指定。"
 }

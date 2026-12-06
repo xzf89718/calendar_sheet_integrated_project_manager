@@ -254,13 +254,16 @@ def _build_parser() -> argparse.ArgumentParser:
     up.add_argument("--path", help="配置文件（默认程序目录下的 fields.json）")
     up.add_argument("--dry-run", dest="dry_run", action="store_true",
                     help="只打印会补哪些段落，不写盘")
+    up.add_argument("--note-field", dest="note_field", default=None,
+                    help='指定「跟进记录」用哪一列（认不出时用它，别让工具乱猜）')
     up.set_defaults(func=cmd_upgrade)
     return ap
 
 
 def cmd_upgrade(args: argparse.Namespace) -> int:
     from pm_workbench.tools.quick_config import upgrade_core
-    target, lines = upgrade_core.upgrade_file(args.path, args.dry_run)
+    target, lines = upgrade_core.upgrade_file(args.path, args.dry_run,
+                                             args.note_field)
     print(f"配置：{target}")
     for line in lines:
         print("  " + line)

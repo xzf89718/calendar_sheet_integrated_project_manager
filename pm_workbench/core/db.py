@@ -36,22 +36,7 @@ BASE_SNAPSHOT_COLUMNS = ["id", "project_id", "snapshot_at", "parent_id",
 # 跟进正文字段：不写死字段名——先看 templates 里 weekly 映射到哪一列，
 # 再退回第一个 text/longtext 字段。没有就返回空串（调用方自己跳过）。
 def _note_field_name() -> str:
-    for tpl in (getattr(CFG, "templates", None) or []):
-        if tpl.get("kind") != "weekly":
-            continue
-        for _label, field, _c in tpl.get("columns") or []:
-            if field in SNAPSHOT_FIELDS:
-                return str(field)
-    for f in CFG.fields:            # 早期约定：叫 followup_note 的那列是正文
-        if f["name"] == "followup_note":
-            return "followup_note"
-    for f in CFG.fields:
-        if f.get("type") == "longtext":
-            return str(f["name"])
-    for f in CFG.fields:
-        if f.get("type") == "text":
-            return str(f["name"])
-    return ""
+    return getattr(CFG, "note_field", "") or ""
 
 
 def followup_field_name() -> str:

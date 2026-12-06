@@ -127,3 +127,16 @@ def test_audit_lists_outdated_feature_keys():
     # 全部对齐最新默认值后就没有提示
     fixed, _ = up.plan(data)
     assert up.audit(fixed) == []
+
+
+def test_note_field_resolves_from_real_configs():
+    """跟进正文列：唯一实现在 Config，三份真实配置都应该认出 followup_note。"""
+    import pathlib
+
+    from pm_workbench.core.config import Config
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    for rel in ("fields.json", "example/qiuzhi_fields.json",
+                "example/shiyan_fields.json"):
+        cfg = Config(path=str(root / rel))
+        assert cfg.note_field == "followup_note", rel
