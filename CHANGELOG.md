@@ -2,6 +2,20 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.17.0**（2026-12-06，可变框架收口 + 配置体系）
+  - **去掉写死的业务字段名**：FTS 索引列改读 `CFG.fts_fields`（`search.fts_fields`，
+    缺省=所有 text/longtext）、跟进正文列改按 weekly 模板/约定名/类型推导、
+    `name_fields` 缺省改"前三个 text 字段"
+  - **配置分两类**：案例/用户特定（列、日历、搜索、模板、名称、`status_closed`）
+    只推导不覆盖；显示与开关（`ui`/`favorites`/`recycle_bin`/`analysis`/…）
+    直接覆盖成最新默认。`upgrade` 不再凭空造 `status` 段（应用根本不读它）
+  - **configcheck 进 quick_config**：`check` 末尾审计开关项是否落后于最新默认值
+    （只提示不挡），`config_rules` 同时校验 `search.*` / `analysis.health.*` 的取值
+  - `quick_config` 从 `cli/` 搬到 `tools/`，`pm_workbench/cli/` 整个删除
+  - 文档：新增 `docs/tasks/task_config.md` / `task_pr_discipline.md` /
+    `task_docs_maintenance.md`，AGENTS ⑨⑩ 压成一句话 + 指向 task
+  - 测试 653 passed / 5 skipped
+
 - **v6.16.0**（2026-12-05，配置补全升级版：新功能检测 + 统一格式化）
   - `quick_config upgrade` 现在会**检测新功能的配置段**：`KNOWN_FEATURES` 记录历次
     版本新增过的段（`search.fts` / `analysis.health` / `favorites` / `recycle_bin` /
