@@ -532,3 +532,21 @@ def test_clean_exit_marker_written(seeded, tmp_path, monkeypatch):
     a.update()
     a.destroy()
     assert (tmp_path / diag._CLEAN_MARK).exists()
+
+
+# ---------- v6.18.4：reader 的滚轮也不许挂全局 ----------
+
+def test_reader_wheel_binding_is_not_global(app):
+    """reader 关掉后主窗口滚轮不能报 invalid command name（同 editor 的坑）。"""
+    from pm_workbench.ui.reader import ProjectReader
+    pid = app.db.create_project(manufacturer="甲", status="进行中")
+    r = ProjectReader(app, app.db, pid)
+    try:
+        app.update()
+        assert r.bind("<MouseWheel>") != "", "滚轮应绑在 reader 的 Toplevel 上"
+        assert app.tk.call("bind", "all", "<MouseWheel>") == "", \
+            "不许用 bind_all：窗口关了全局绑定还指着已销毁的 canvas"
+    finally:
+        r.grab_release()
+        r.destroy()
+    assert app.tk.call("bind", "all", "<MouseWheel>") == ""

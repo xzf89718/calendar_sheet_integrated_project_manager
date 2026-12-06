@@ -2,6 +2,14 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.18.4**（2026-12-06，主界面滚轮狂报 TclError）
+  - 根因：`editor.py` / `reader.py` 用 `canvas.bind_all("<MouseWheel>")` 绑滚轮。
+    `bind_all` 是**全局**绑定，窗口销毁后仍挂在解释器上，之后在主界面滚一下
+    就拿已销毁的 canvas 回调一次：`TclError: invalid command name
+    ".!snapshoteditor.!canvas"`（一直滚一直报）
+  - 改绑在各自 Toplevel 上：子控件的事件照旧冒泡上来，窗口一关绑定自动消失
+  - 回归测试钉死：`bind("all", "<MouseWheel>")` 必须为空；关窗后滚轮不再触发回调
+
 - **v6.18.3**（2026-12-06，两个交互小毛病）
   - `quick_config` 不带子命令改为**打印用法并退出 2**：以前默认开图形界面，
     在终端里敲一下命令就被弹个窗口，等于没法用 `--help` 之外的"我忘了参数"场景。

@@ -113,3 +113,38 @@ def test_combobox_popdown_guarded(editor):
     assert editor.tk.call("bind", pop + ".f.l",
                           "<MouseWheel>") == "break", \
         "弹出下拉的滚轮应被吞掉"
+
+
+# ---------- v6.18.4：滚轮绑定不许挂在全局（all）上 ----------
+def test_wheel_bound_to_editor_not_globally(editor):
+    """滚轮只绑在编辑器这个 Toplevel 上；用 bind_all 会留全身后遗症。"""
+    assert editor.bind("<MouseWheel>") != "", "滚轮应绑在编辑器的 Toplevel 上"
+    assert editor.tk.call("bind", "all", "<MouseWheel>") == "", \
+        "不许用 bind_all：窗口关了全局绑定还指着已销毁的 canvas"
+
+
+def test_closing_editor_leaves_no_stale_wheel_binding(cfg_multi, tmp_path):
+    """关掉编辑器后，主窗口滚轮不能再报 invalid command name。
+
+    历史 BUG（v6.18.3 实测）：editor 用 canvas.bind_all 绑滚轮，窗口销毁后
+    绑定留在解释器里，主界面每滚一下对着死 canvas 回调一次 TclError。
+    """
+    import pm_workbench.ui.editor as editor_mod
+    from pm_workbench.core.db import Database
+
+    database = Database(str(tmp_path / "stale.db"))
+    root = tk.Tk()
+    root.withdraw()
+    errors = []
+    root.report_callback_exception = lambda exc, val, tb: errors.append(val)
+    ed = editor_mod.SnapshotEditor(root, database)
+    ed.update()
+    ed.destroy()
+    root.update()
+    assert root.tk.call("bind", "all", "<MouseWheel>") == "", \
+        "编辑器销毁后 all 上不该还剩滚轮绑定"
+    root.event_generate("<MouseWheel>", delta=-120)
+    root.update()
+    assert not errors, f"关窗后滚轮仍触发回调错误：{errors}"
+    root.destroy()
+    database.close()
