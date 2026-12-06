@@ -486,6 +486,19 @@ mail             # 真发
 **搜索范围**：只搜**当前快照**，不含历史（v6.14.1 改回；与列表其它筛选同一口径）。
 索引仍覆盖全部历史行，但查询时按 `p.current_id = s.id` 过滤——"搜历史"暂不提供。
 
+
+## 10.14 约定名 `followup_note`（v6.17.3）
+
+工具需要知道"哪一列是跟进正文"。判定顺序（唯一实现在 `CFG.note_field`）：
+
+1. 字段名就叫 **`followup_note`**（约定名，推荐直接用它）
+2. 已有 weekly 模板里第一个 `text`/`longtext` 列
+3. 第一个 `longtext` 列 → 4. 第一个 `text` 列
+5. 都认不出 → **留空并提示**，可用 `quick_config upgrade --note-field <字段名>` 指定
+
+用到的地方：周报模板的「跟进记录」列、`workbench_ui due` 的"最后一条记录"、
+`db_analysis health` 的摘要预览。
+
 ## 附录：SQL 速查（贴合本框架）
 
 数据模型：`projects` + `snapshots`（一条跟进一行），平铺、ISO 日期。
