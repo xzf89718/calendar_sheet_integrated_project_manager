@@ -300,7 +300,7 @@ def write_config(updates: "dict | None" = None, path: "str | None" = None,
     return target
 
 
-# 正文：待跟进三档 + 一句"从哪儿改"。db 传 None 时只出说明（--dry-run 无库也能看）
+# 正文：待跟进三档 + 一句"从哪儿改"。db 传 None 时只出说明（preview 无库也能看）
 def build_digest(db: Any) -> tuple:
     if db is None:
         return ("（没有打开数据库）", "没有可用的库，先确认 fields.json 与 .db 在同一目录。")
@@ -334,7 +334,7 @@ def build_test_message(conf: "dict | None" = None) -> tuple:
         f"标题前缀：{c['prefix']}",
         "",
         "密码不在正文里，也不在任何日志里。",
-        "正式内容是待跟进摘要：mail dry-run 可以先看，mail send 真发。",
+        "正式内容是待跟进摘要：mail preview 可以先看，mail send 真发。",
     ]
     return subject, chr(10).join(lines)
 

@@ -7,7 +7,7 @@
 # python -m pm_workbench.tools.mail config --user ...        把参数写进 mail.json
 # python -m pm_workbench.tools.mail check [--connect]        体检配置；--connect 试连不发信
 # python -m pm_workbench.tools.mail test [--to ...]          发一封测试邮件（只报配置摘要）
-# python -m pm_workbench.tools.mail dry-run                  只看要发的正文
+# python -m pm_workbench.tools.mail preview                  只看要发的正文
 # python -m pm_workbench.tools.mail send                     发一次
 # python -m pm_workbench.tools.mail serve --at 09:00         常驻：每天这个点发一次
 # python -m pm_workbench.tools.mail schedule install|status|pause|resume|uninstall
@@ -115,11 +115,13 @@ def main(argv: "list | None" = None) -> int:
     sub = ap.add_subparsers(dest="cmd")
 
     sub.add_parser("init", help="生成 mail.json 模板（不覆盖已有）")
-    sub.add_parser("dry-run", help="只打印要发的正文，不连服务器")
+    sub.add_parser("preview", help="只打印要发的正文，不连服务器")
     ck = sub.add_parser("check", help="体检 mail.json（--connect 连一次不发信）")
     ck.add_argument("--connect", action="store_true",
                     help="真连 SMTP 并登录（不发信），验证端口/tls/授权码")
-    sub.add_parser("send", help="发一次")
+    sd = sub.add_parser("send", help="发一次")
+    sd.add_argument("--dry-run", dest="dry_run", action="store_true",
+                    help="只打印要发的正文，不连服务器（等价 mail preview）")
     ts = sub.add_parser("test", help="发一封测试邮件，确认配置与网络通")
     ts.add_argument("--to", default=None, help="只发到这个地址（缺省=配置里的收件人）")
     sv = sub.add_parser("serve", help="常驻：每天固定时间发一次")
@@ -165,14 +167,14 @@ def main(argv: "list | None" = None) -> int:
     if not a.cmd:
         ap.print_help()
         print()
-        print("只看看要发什么：mail dry-run")
+        print("只看看要发什么：mail preview")
         print("真发一封：      mail send")
         return 2
     cmd = a.cmd
     if cmd == "init":
         path = core.write_config()
         print(f"已写入邮件配置：{path}")
-        print("填好 password（第三方授权码）后：mail dry-run 看一眼，"
+        print("填好 password（第三方授权码）后：mail preview 看一眼，"
               "mail send 真发")
         return 0
     if cmd == "config":
@@ -200,7 +202,7 @@ def main(argv: "list | None" = None) -> int:
         else:
             print("（加 --connect 可以顺便试连一次，不发信）")
         return 0
-    if cmd == "dry-run":
+    if cmd == "preview":
         return _send_once(dry_run=True)
     if cmd == "schedule":
         from pm_workbench.tools.mail import schedule_core as sched
@@ -218,7 +220,7 @@ def main(argv: "list | None" = None) -> int:
         return 0
     if cmd == "serve":
         return _serve(a.at)
-    return _send_once()
+    return _send_once(dry_run=bool(getattr(a, "dry_run", False)))
 
 
 if __name__ == "__main__":

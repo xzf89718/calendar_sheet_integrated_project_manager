@@ -2,6 +2,12 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.19.5**（2026-12-06，预览命令改名）
+  - `mail dry-run` → **`mail preview`**：这是"看一眼要发什么"，不是"演练一遍发送"，
+    dry-run 这个词用在这里不合适
+  - `mail send --dry-run` 现在也支持（等价于 `preview`）——习惯写参数的人不用换命令
+  - 旧名 `dry-run` 直接退役（写它会被 argparse 拒，退出码 2）
+
 - **v6.19.4**（2026-12-06，`tls = none` 加硬护栏）
   - **风险**：`tls = none` 之前是合法配置，配上公网 SMTP 就等于把第三方授权码
     以明文（base64）发出去。改成：发信服务器不是本机（`localhost` / `127.0.0.1`
@@ -15,7 +21,7 @@
 - **v6.19.3**（2026-12-06，`mail` 不带子命令不再直接发信）
   - **原错**：`pm_workbench/tools/mail/__main__.py` 里 `cmd = a.cmd or "send"`。
     setup 之后顺手敲一个 `mail`（想看看用法），**当场把邮件发出去了**
-  - 改成不写子命令就打印用法、退出码 2，末尾提示 `mail dry-run` / `mail send`
+  - 改成不写子命令就打印用法、退出码 2，末尾提示 `mail preview` / `mail send`
   - 这是一次全仓排查的结果：其余 8 个入口（`workbench_ui`、`quick_config`、
     `db_migrate`、`db_merge`、`db_analysis`、`weekreport_clean`、`db_copy` /
     `db_append` / `db_split` / `db_assign` / `db_recycled`）在缺参数时都是

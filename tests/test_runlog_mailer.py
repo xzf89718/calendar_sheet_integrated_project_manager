@@ -607,3 +607,64 @@ def test_validate_flags_plaintext_to_public_host():
         "smtp_host": "localhost",
     })
     assert not any("明文" in p for p in ok)
+
+
+# ---------- v6.19.5：预览叫 preview；send 也认 --dry-run ----------
+def _patch_digest(monkeypatch, sent):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    from pm_workbench.tools.mail import mail_core
+
+    def fake_build(db=None, conf=None):
+        return "标题", "正文"
+
+    def fake_send(*a, **k):
+        sent["sent"] = True
+        return "标题", "smtp:465 → 1 人"
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(mail_cli, "_open_db", lambda: _FakeDb())
+    monkeypatch.setattr(mail_core, "build_digest", fake_build)
+    monkeypatch.setattr(mail_core, "send_due_digest", fake_send)
+    monkeypatch.setattr(mail_core, "load_config", lambda: {})
+
+
+def test_preview_prints_body_without_sending(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    sent = {}
+    _patch_digest(monkeypatch, sent)
+    assert mail_cli.main(["preview"]) == 0
+    out = capsys.readouterr().out
+    assert "标题：标题" in out and "正文" in out
+    assert not sent, "preview 不该发信"
+
+
+def test_send_with_dry_run_flag_does_not_send(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    sent = {}
+    _patch_digest(monkeypatch, sent)
+    assert mail_cli.main(["send", "--dry-run"]) == 0
+    assert "正文" in capsys.readouterr().out
+    assert not sent, "send --dry-run 不该发信"
+
+
+def test_send_without_flag_sends(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    sent = {}
+    _patch_digest(monkeypatch, sent)
+    assert mail_cli.main(["send"]) == 0
+    assert sent.get("sent"), "没有 --dry-run 就该真发（这里被替身接住）"
+
+
+def test_dry_run_subcommand_is_gone(capsys):
+    """旧名 dry-run 已退役：写它应该被 argparse 拒（退出码 2）。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    with pytest.raises(SystemExit) as ei:
+        mail_cli.main(["dry-run"])
+    assert ei.value.code == 2
