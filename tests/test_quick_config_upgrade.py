@@ -37,7 +37,7 @@ def test_upgrade_completes_and_formats(case, tmp_path):
 
     # 新功能段都补上了
     assert up.missing_features(out) == []
-    assert out["search"]["fts"] is True
+    assert out["search"]["fields"]                  # 只给字段，不硬塞 fts
     assert out["analysis"]["health"]["stale_days"] == 30
     assert out["calendar_dates"][0]["field"] == "start_date"
 

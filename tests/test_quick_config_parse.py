@@ -134,11 +134,13 @@ def test_upgrade_fills_missing_sections(tmp_path):
     assert any("display_mainsheet" in c for c in changes)
     assert new["db_name"] == "mine.db"                     # 已有值不改
     assert [d["name"] for d in new["display_mainsheet"]] == \
-        ["start_date", "customer", "stage"]
+        ["id", "start_date", "customer", "stage"]
     assert new["calendar_dates"][0]["field"] == "start_date"
     assert new["search"]["fields"] == ["customer"]
     assert new["status"]["field"] == "stage"
     assert new["status"]["options"] == ["跟进中", "成单"]
+    assert new["status"]["closed"] == ["成单"]                     # 无 status_closed 时取末项
+    assert new["calendar_dates"][-1]["key"] == "append"            # 追加虚拟项
     assert new["default_sort"]["column"] == "start_date"
 
     # 再跑一次：已经没有可补的
