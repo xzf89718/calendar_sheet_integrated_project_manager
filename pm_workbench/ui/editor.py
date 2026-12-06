@@ -8,6 +8,7 @@
 
 import re
 import tkinter as tk
+from functools import partial
 from datetime import date as _date
 from tkinter import ttk, messagebox
 
@@ -35,6 +36,12 @@ FLOAT_FIELDS = set(CFG.float_fields)
 def _text_wheel(e: tk.Event, txt: tk.Text) -> str:
     txt.yview_scroll(int(-e.delta / 120), "units")
     return "break"
+
+
+# 外层表单画布的滚轮：绑在 Toplevel 上，子控件事件冒泡上来时用它滚表单。
+# 用 partial 而不是 lambda，mypy 推不出带默认参数 lambda 的类型。
+def _canvas_wheel(e: tk.Event, canvas: tk.Canvas) -> None:
+    canvas.yview_scroll(int(-e.delta / 120), "units")
 
 
 def _no_wheel(e: tk.Event) -> str:
@@ -90,8 +97,11 @@ class SnapshotEditor(tk.Toplevel):
             scrollregion=canvas.bbox("all")))
         canvas.bind("<Configure>", lambda e: canvas.itemconfigure(
             win, width=e.width))
-        canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(
-            int(-e.delta / 120), "units"))
+        # 滚轮滚这份表单：绑在 Toplevel 上，子控件的事件会冒泡上来。
+        # 不能用 bind_all——那是全局绑定，窗口一关仍然挂在解释器上，
+        # 之后在主界面滚一下就拿已销毁的 canvas 回调一次
+        # （TclError: invalid command name ".!snapshoteditor.!canvas"）。
+        self.bind("<MouseWheel>", partial(_canvas_wheel, canvas=canvas))
 
         self.frm = frm
         r = 0

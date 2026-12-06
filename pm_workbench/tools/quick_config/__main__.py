@@ -52,6 +52,19 @@ def _db_columns(path: str) -> list:
         conn.close()
 
 
+# 全文索引表实际索引了哪些列；None = 库里没有索引表
+def _fts_columns(path: str) -> "list | None":
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        row = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                           "AND name='snapshots_fts'").fetchone()
+        if row is None:
+            return None
+        return [r[1] for r in conn.execute("PRAGMA table_info('snapshots_fts')")]
+    finally:
+        conn.close()
+
+
 # 字段 vs 列：告诉客户首次启动会发生什么，不做任何修改
 def _precheck(data: dict, db_path: str) -> list:
     names = [f["name"] for f in data.get("fields", [])
@@ -71,6 +84,32 @@ def _precheck(data: dict, db_path: str) -> list:
     if not out:
         out.append("库结构与 fields.json 一致：字段全部有对应列")
     return out
+
+
+# 全文索引列与配置对账（v6.19.0）：索引列在建表那刻固定，改
+# search.fts_fields 不会自动生效——只能 db_migrate reindex。
+def _precheck_fts(data: dict, db_path: str) -> list:
+    sec = data.get("search") or {}
+    fts_on = bool(sec.get("fts", True))
+    long_fields = [f["name"] for f in data.get("fields", [])
+                   if isinstance(f, dict)
+                   and f.get("type") in ("text", "longtext")]
+    want = [str(x) for x in (sec.get("fts_fields") or long_fields)]
+    have = _fts_columns(db_path)
+    if not fts_on:
+        if have is not None:
+            return ["配置里 search.fts = false，但库里还留着全文索引表（"
+                    + "、".join(have) + "）：搜索不再用它，只是占体积"]
+        return []
+    if have is None:
+        return ["库里还没有全文索引表（配置 search.fts = true）："
+                "db_migrate upgrade 建不了（已是最新结构），用 "
+                "db_migrate reindex 建索引"]
+    if list(have) != want:
+        return ["全文索引列与配置不一致：库里 " + "、".join(have)
+                + "，配置要 " + "、".join(want),
+                "  改配置不会自动重建索引；跑 db_migrate reindex 对账"]
+    return ["全文索引列与配置一致：" + "、".join(want)]
 
 
 # v6.17.0：configcheck 的一部分——开关项是否还是最新默认值（只提示，不擅自改）
@@ -113,6 +152,8 @@ def cmd_check(args: argparse.Namespace) -> int:
     if args.db:
         try:
             for line in _precheck(result["data"], args.db):
+                print(f"库预检：{line}")
+            for line in _precheck_fts(result["data"], args.db):
                 print(f"库预检：{line}")
         except (ValueError, sqlite3.DatabaseError) as e:
             print(f"库预检失败：{e}", file=sys.stderr)
@@ -288,11 +329,15 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
 def main(argv: "list[str] | None" = None) -> int:
     console_io.enable_utf8()   # Windows 的 Git Bash 里让中文别乱码
     raw = list(sys.argv[1:] if argv is None else argv)
-    # v6.15.0：双击 exe（没有任何参数）默认开图形界面——原来打印用法就退出，
-    # 客户看到的是"窗口一闪就没了"，等于打不开。
+    ap = _build_parser()
+    # 没写子命令就打印用法并退出 2：终端里敲 `quick_config` 不该毫无交代地弹个窗口。
+    # 要图形界面得自己写 gui（双击启动器 .cmd/.lnk 里已经带了这个参数）。
     if not raw:
-        raw = ["gui"]
-    args = _build_parser().parse_args(raw)
+        ap.print_help()
+        print()
+        print("图形界面：quick_config gui")
+        return 2
+    args = ap.parse_args(raw)
     try:
         return args.func(args)
     except BrokenPipeError:            # 管道被提前关闭，不算错

@@ -2,6 +2,45 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.19.1**（2026-12-06，F1 变成开关键）
+  - `F1` 速查窗以前再按一次会**再开一个**：窗口不抢焦点，焦点还在主窗口，
+    主窗口的 `F1` 绑定又走了一遍"新建"。现在主窗口留着窗口引用，
+    第二下 `F1` 就关掉；窗口自己的 `F1` / `Esc` / 「关闭」按钮也统一走
+    `ShortcutHelp.close()`，关掉时把引用清空（不然再按会去碰已销毁的窗）
+  - 回归测试：`test_gui_layout` 新增 2 条（F1 连按四次开-关-开-关 / 窗口自关也清引用）
+
+- **v6.19.0**（2026-12-06，全文索引列可以对账了）
+  - 新增 `db_migrate reindex <库>`：按当前 `fields.json` 的 `search.fts_fields`
+    重建 `snapshots_fts`（DROP 旧表 → 按配置建 → `rebuild` 回填）。**只动索引，
+    快照数据一个字节都不碰**；支持 `--dry-run` / `--yes`
+  - 起因：FTS5 虚拟表的列在建表那刻固定，迁移用的是
+    `CREATE VIRTUAL TABLE IF NOT EXISTS`，改 `search.fts_fields` 后 `upgrade`
+    只会说"已经是最新结构"——老库换索引列以前**没有任何命令**能做
+  - `db_migrate status` 与 `quick_config check --db` 都新增对账提示：索引列与配置
+    不一致时指出该跑 `reindex`；配置关了索引但库里还有索引表也会说一句
+  - 对账只有一份实现：`db_migrate.fts_plan(conn) -> (现有列|None, 目标列, 是否需要重建)`
+  - 文档补正：`FIELDS-CONFIG.md` §10.13 原来只写 `search.fts`，还留着"只索引
+    followup_note/brief"的旧说法——现在把 `search.fts_fields` 写清，
+    说明"不写 = 所有 text/longtext 都进索引"（默认比想象的大）
+  - 新增 `tests/test_fts_reindex.py`：建索引 / 换列重建 / 已一致不重建 /
+    dry-run 不动 / 关闭时拒绝 / status 报不一致
+
+- **v6.18.4**（2026-12-06，主界面滚轮狂报 TclError）
+  - 根因：`editor.py` / `reader.py` 用 `canvas.bind_all("<MouseWheel>")` 绑滚轮。
+    `bind_all` 是**全局**绑定，窗口销毁后仍挂在解释器上，之后在主界面滚一下
+    就拿已销毁的 canvas 回调一次：`TclError: invalid command name
+    ".!snapshoteditor.!canvas"`（一直滚一直报）
+  - 改绑在各自 Toplevel 上：子控件的事件照旧冒泡上来，窗口一关绑定自动消失
+  - 回归测试钉死：`bind("all", "<MouseWheel>")` 必须为空；关窗后滚轮不再触发回调
+
+- **v6.18.3**（2026-12-06，两个交互小毛病）
+  - `quick_config` 不带子命令改为**打印用法并退出 2**：以前默认开图形界面，
+    在终端里敲一下命令就被弹个窗口，等于没法用 `--help` 之外的"我忘了参数"场景。
+    要界面得自己写 `gui`（双击启动器里已经带了）
+  - `db_migrate upgrade` 的确认提示去掉了多余的一次 `input("")`：以前要先空按一次
+    回车才看见 `[y/N]`；现在直接问，答 n 就原样不动库
+  - 各加两条回归测试（不开界面 / 只问一次 / 答 n 不动库）
+
 - **v6.18.2**（2026-12-06，配置读取收口）
   - 准则写进 `quick_config/README` 与 `docs/tasks/task_config.md`：**校验 fields.json
     是 quick_config 的职责**（规则一份、读入口一个、写盘前必校验）

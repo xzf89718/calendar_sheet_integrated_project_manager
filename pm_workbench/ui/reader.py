@@ -6,13 +6,14 @@
 # 约束：只读，绝不写库；时间线只显示改动摘要，全文在对比窗里。
 
 import tkinter as tk
+from functools import partial
 from tkinter import ttk, messagebox
 
 import sqlite3
 
 from pm_workbench.core.db import Database, SNAPSHOT_FIELDS
 from pm_workbench.core.config import CFG
-from pm_workbench.ui.editor import SnapshotEditor, LABELS
+from pm_workbench.ui.editor import SnapshotEditor, LABELS, _canvas_wheel
 from typing import Callable
 
 DIFF_IGNORE = {"id", "project_id", "snapshot_at", "changed_by",
@@ -68,8 +69,9 @@ class ProjectReader(tk.Toplevel):
         left.bind("<Configure>", lambda e: canvas.configure(
             scrollregion=canvas.bbox("all")))
         canvas.bind("<Configure>", lambda e: self._reflow(canvas, win, e))
-        canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(
-            int(-e.delta / 120), "units"))
+        # 同上：绑在这个 Toplevel 上，别用 bind_all——窗口销毁后全局绑定
+        # 还指着已销毁的 canvas，主界面滚一下就报一次 TclError。
+        self.bind("<MouseWheel>", partial(_canvas_wheel, canvas=canvas))
         left.columnconfigure(1, weight=1)     # 值列吃掉全部富余宽度
         # 可滚动区：只有字段标签；按钮固定在面板底部，任何文本长度都可达
         self.cur_labels = {}     # 普通字段 -> Label

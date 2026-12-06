@@ -26,13 +26,17 @@ bash scripts/setup.sh
 |---|---|---|
 | `workbench_ui` | 打开主界面（等同 `uv run python main.py`） | `workbench_ui` |
 | `workbench_ui due` | 一眼看"今天/本周/逾期该跟进谁" | `workbench_ui due`、`workbench_ui due --json` |
-| `db_migrate` | 库结构升级（新版打开旧库会提示该跑它） | `db_migrate status`、`db_migrate upgrade sales_pm.db` |
+| `db_migrate` | 库结构升级（新版打开旧库会提示该跑它）；`reindex` 按配置重建全文索引 | `db_migrate status`、`db_migrate upgrade sales_pm.db`、`db_migrate reindex sales_pm.db` |
 
 `due` 是每天开工最快的一眼：逾期 → 今天 → 本周 → 未排期，四档按日期算，不用翻日历。
 要喂给别的脚本或手机端就加 `--json`。
 
 `db_migrate` 是**唯一会改库结构的入口**——主程序、各工具发现旧库只会提示"去哪儿迁移"，
 不会偷着改。它先备份再动，失败自动回滚。
+
+`reindex` 不改结构、不碰快照数据，只在**改了 `fields.json` 的 `search.fts_fields`** 时用：
+FTS5 索引表的列在建表那刻固定，`upgrade` 帮不上忙。`db_migrate status` 与
+`quick_config check --db` 发现索引列与配置不一致时会提示它。
 
 ## 二、整理数据（窗口里做起来麻烦的那几种）
 

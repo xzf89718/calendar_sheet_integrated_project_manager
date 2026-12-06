@@ -1,4 +1,4 @@
-# 日历表格聚合项目跟进工作台 v6.18.2
+# 日历表格聚合项目跟进工作台 v6.19.1
 
 <img src="icon/pm_workbench_icon.png" width="300" alt="日历、表格、分析">
 
@@ -67,6 +67,7 @@ bash scripts/setup.sh
 | **每天** | `workbench_ui` | 打开主界面 |
 | **每天** | `workbench_ui due` | 今天/本周/逾期该跟进谁 |
 | **每天** | `db_migrate upgrade 库.db` | 新版提示旧库要升级时跑它（先备份再动） |
+| 改配置后 | `db_migrate reindex 库.db` | 改了 `search.fts_fields` 才需要：按配置重建全文索引（不动快照数据） |
 | 整理数据 | `db_copy` / `db_append` / `db_split` / `db_assign` / `db_recycled` | 复制、追加、分拆、批量赋值、回收站 |
 | 整理数据 | `db_merge check/plan/approve/apply` | 跨库三方合并：先出中间文件人审，批准才写库 |
 | 出报告 | `db_analysis` / `weekreport_clean` / `runmyanalysis` | 饼图 / 时间线 / 卡方 / 周报清洗 / 一键跑批 |

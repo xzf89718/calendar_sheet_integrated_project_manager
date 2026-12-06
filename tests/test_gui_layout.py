@@ -532,3 +532,48 @@ def test_clean_exit_marker_written(seeded, tmp_path, monkeypatch):
     a.update()
     a.destroy()
     assert (tmp_path / diag._CLEAN_MARK).exists()
+
+
+# ---------- v6.18.4：reader 的滚轮也不许挂全局 ----------
+
+def test_reader_wheel_binding_is_not_global(app):
+    """reader 关掉后主窗口滚轮不能报 invalid command name（同 editor 的坑）。"""
+    from pm_workbench.ui.reader import ProjectReader
+    pid = app.db.create_project(manufacturer="甲", status="进行中")
+    r = ProjectReader(app, app.db, pid)
+    try:
+        app.update()
+        assert r.bind("<MouseWheel>") != "", "滚轮应绑在 reader 的 Toplevel 上"
+        assert app.tk.call("bind", "all", "<MouseWheel>") == "", \
+            "不许用 bind_all：窗口关了全局绑定还指着已销毁的 canvas"
+    finally:
+        r.grab_release()
+        r.destroy()
+    assert app.tk.call("bind", "all", "<MouseWheel>") == ""
+
+
+# ---------- v6.19.1：F1 速查窗是开关键 ----------
+
+def test_f1_toggles_help_window(app):
+    """按一下开、再按一下关；关掉后引用要清掉（不然再按会碰已销毁的窗）。"""
+    app._hot_help()
+    first = app._help_win
+    assert first is not None, "F1 应该打开速查窗"
+    app._hot_help()
+    assert app._help_win is None, "第二次 F1 应该关掉速查窗"
+    app._hot_help()
+    assert app._help_win is not None, "第三次 F1 应该重新打开"
+    app._hot_help()
+    assert app._help_win is None
+
+
+def test_help_window_close_button_clears_reference(app):
+    """用窗口自己的关闭按钮/回调关掉，也要解掉主窗口引用。"""
+    from pm_workbench.ui.app import ShortcutHelp
+    win = ShortcutHelp(app)
+    assert app._help_win is win
+    win.close()
+    assert app._help_win is None
+    app._hot_help()                    # 还能再开
+    assert app._help_win is not None
+    app._help_win.close()
