@@ -57,7 +57,8 @@ def deep_search(db: Any, keywords: list, like_fields: "list | None" = None,
             "SELECT name FROM pragma_table_info('snapshots_fts')")}
     except sqlite3.OperationalError:
         cols = set()
-    indexed = set(cols) or {"followup_note", "brief"}
+    from pm_workbench.core.config import CFG
+    indexed = set(cols) or set(getattr(CFG, "fts_fields", None) or [])
     like_cols = [f for f in (like_fields or list(SNAPSHOT_FIELDS))
                  if f in SNAPSHOT_FIELDS and f not in indexed]
     like = _like_ids(db, keywords, like_cols)

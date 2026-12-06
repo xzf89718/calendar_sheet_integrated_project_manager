@@ -355,13 +355,17 @@ def _seed_rule_collections(conn: sqlite3.Connection) -> None:
 
 # 全文索引（v6.14.0）：只索引长文本两列，trigram 分词才能切中文。
 # 外部内容表 + 触发器维护，删/改快照自动同步；SQLite 没编 FTS5 时整步跳过（运行期回落 LIKE）。
-FTS_COLUMNS = ("followup_note", "brief")
+# 索引哪些列由 fields.json 决定（search.fts_fields，缺省=所有长文本字段）；
+# 这里不再写死具体字段名——产品形态是可换的。
+def fts_columns() -> list:
+    from pm_workbench.core.config import CFG
+    return list(getattr(CFG, "fts_fields", None) or [])
 
 
 # 只给库里真实存在的列建索引（测试/自定义形态可能没有 brief）
 def fts_sql(conn: sqlite3.Connection) -> list:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(snapshots)")}
-    use = [c for c in FTS_COLUMNS if c in cols]
+    use = [c for c in fts_columns() if c in cols]
     if not use:
         return []
     collist = ", ".join(use)

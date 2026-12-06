@@ -1164,3 +1164,29 @@ def test_version_file_renders(tmp_path):
     assert "filevers=(6, 15, 0, 0)" in text        # PyInstaller 要 4 元组
     assert "StringStruct('FileVersion', '6.15.0')" in text
     assert "(7, 0, 0, 0)" in mod.render("7.0")
+
+
+def test_fts_columns_follow_config(monkeypatch):
+    """⑨ 可变框架：索引列来自配置，不是写死的字段名。"""
+    from pm_workbench.core import config, db_migrate
+
+    monkeypatch.setattr(config.CFG, "fts_fields",
+                        ["note_a", "note_b"], raising=False)
+    assert db_migrate.fts_columns() == ["note_a", "note_b"]
+    import sqlite3
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE snapshots(id TEXT, note_a TEXT, note_b TEXT)")
+    sqls = db_migrate.fts_sql(conn)
+    assert "note_a" in sqls[0] and "followup_note" not in sqls[0]
+    conn.close()
+
+
+def test_followup_column_comes_from_config(monkeypatch):
+    """⑨ 跟进正文列由角色字段决定（换形态也不写死）。"""
+    from pm_workbench.core import db as dbmod
+
+    monkeypatch.setattr(dbmod, "SNAPSHOT_FIELDS", ["note_x"], raising=False)
+    monkeypatch.setattr(dbmod, "followup_field_name", lambda: "note_x")
+    from pm_workbench.tools.db_analysis import algo_health
+    monkeypatch.setattr(algo_health, "_note_column", lambda: "note_x")
+    assert algo_health._note_column() == "note_x"

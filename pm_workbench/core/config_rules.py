@@ -303,6 +303,66 @@ def validate_config_issues(data: object) -> list[dict]:
                     f"ui.io.{key} 必须是 excel/csv 之一："
                     f"{ui['io'][key]!r}",
                     "二选一")
+    # ---- v6.17.0：新增/可配的分析与搜索段，也在这里审一遍 ----
+    # 客户自己改 fields.json，错了要能一眼看出哪儿错了（不靠代码兜底猜）
+    names = {f["name"] for f in fields if isinstance(f, dict) and f.get("name")}
+    types = {f["name"]: f.get("type") for f in fields
+             if isinstance(f, dict) and f.get("name")}
+
+    sec = data.get("search")
+    if isinstance(sec, dict):
+        fts = sec.get("fts")
+        if fts is not None and not isinstance(fts, bool):
+            add("search.fts", "search.fts 只能是 true / false",
+                "关掉就不建全文索引，搜索走逐行 LIKE")
+        list_fields = sec.get("fts_fields")
+        if list_fields is not None:
+            if not isinstance(list_fields, list) or not list_fields:
+                add("search.fts_fields", "search.fts_fields 要写字段名数组",
+                    '例如 ["followup_note", "brief"]；不写=所有长文本字段')
+            else:
+                for f in list_fields:
+                    if f not in names:
+                        add(f"search.fts_fields.{f}", f"没有这个字段：{f}",
+                            "改成 fields 里已有的 name")
+                    elif types.get(f) not in ("text", "longtext"):
+                        add(f"search.fts_fields.{f}",
+                            f"{f} 是 {types.get(f)} 类型，不是长文本",
+                            "只有 text / longtext 字段适合进全文索引")
+
+    ana = data.get("analysis")
+    if isinstance(ana, dict):
+        health = ana.get("health")
+        if isinstance(health, dict):
+            for key in ("stale_days", "top"):
+                v = health.get(key)
+                if v is not None and (not isinstance(v, int) or v <= 0):
+                    add(f"analysis.health.{key}", f"{key} 要写正整数",
+                        "例如 stale_days: 30 / top: 10")
+            buckets = health.get("buckets")
+            if buckets is not None:
+                if not isinstance(buckets, list) or not buckets:
+                    add("analysis.health.buckets",
+                        "buckets 要是 [下限, 上限, 显示名] 的数组",
+                        '例如 [[0, 7, "0-7 天"], [8, null, "8 天以上"]]')
+                else:
+                    prev = None
+                    for i, item in enumerate(buckets):
+                        where = f"analysis.health.buckets[{i}]"
+                        if not isinstance(item, list) or len(item) != 3:
+                            add(where, "每一项要写成 [下限, 上限, 显示名]")
+                            continue
+                        low, high, label = item
+                        if not isinstance(low, int) or                                 not (high is None or isinstance(high, int)):
+                            add(where, "下限/上限要写整数，上限可以写 null（不封顶）")
+                            continue
+                        if prev is not None and low <= prev:
+                            add(where, "分档要按从小到大排，且不能重叠",
+                                f"上一档的下限是 {prev}，这一档写的是 {low}")
+                        prev = low
+                        if not isinstance(label, str) or not label.strip():
+                            add(where, "显示名不能为空")
+
     return issues
 
 

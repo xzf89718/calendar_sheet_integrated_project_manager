@@ -381,3 +381,33 @@ def test_cli_in_data_dir_uses_that_dir(tmp_path):
     assert r.returncode == 0, r.stderr
     assert (tmp_path / "anchor.db").exists(), "库没长在当前目录里"
 
+
+
+def test_issues_cover_search_and_analysis_sections():
+    """v6.17.0：客户自己改 search/analysis 段，错了要指到键上。"""
+    import json
+
+    from pm_workbench.core import config_rules
+
+    base = {"fields": [{"name": "note", "label": "正文", "type": "text"},
+                       {"name": "when", "label": "日期", "type": "date"}],
+            "search": {"fts": "yes", "fts_fields": ["nope", "when"]},
+            "analysis": {"health": {"stale_days": 0, "top": "x",
+                                    "buckets": [[8, None, "b"],
+                                                [0, 7, ""]]}}}
+    issues = config_rules.validate_config_issues(base)
+    paths = {i["path"] for i in issues}
+    assert "search.fts" in paths
+    assert "search.fts_fields.nope" in paths
+    assert "search.fts_fields.when" in paths          # date 不是长文本
+    assert "analysis.health.stale_days" in paths
+    assert "analysis.health.top" in paths
+    assert any("buckets[" in p for p in paths)
+
+    # 正确的配置一条都不报
+    ok = {"fields": base["fields"],
+          "search": {"fts": True, "fts_fields": ["note"]},
+          "analysis": {"health": {"stale_days": 30, "top": 10,
+                                  "buckets": [[0, 7, "近"], [8, None, "远"]]}}}
+    assert [i for i in config_rules.validate_config_issues(ok)
+            if i["path"].startswith(("search", "analysis"))] == []

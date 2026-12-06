@@ -33,6 +33,27 @@ BASE_SNAPSHOT_COLUMNS = ["id", "project_id", "snapshot_at", "parent_id",
 
 # "下一个跟进日期"是哪个字段：取 calendar_dates 里 key=followup 的绑定；
 # 没绑就退回约定名 next_followup（老配置兼容）。空串 = 这个产品没有跟进日期概念。
+# 跟进正文字段：不写死字段名——先看 templates 里 weekly 映射到哪一列，
+# 再退回第一个 text/longtext 字段。没有就返回空串（调用方自己跳过）。
+def _note_field_name() -> str:
+    for tpl in (getattr(CFG, "templates", None) or []):
+        if tpl.get("kind") != "weekly":
+            continue
+        for _label, field, _c in tpl.get("columns") or []:
+            if field in SNAPSHOT_FIELDS:
+                return str(field)
+    for f in CFG.fields:            # 早期约定：叫 followup_note 的那列是正文
+        if f["name"] == "followup_note":
+            return "followup_note"
+    for f in CFG.fields:
+        if f.get("type") == "longtext":
+            return str(f["name"])
+    for f in CFG.fields:
+        if f.get("type") == "text":
+            return str(f["name"])
+    return ""
+
+
 def followup_field_name() -> str:
     for key, field, _label, _color in CFG.calendar_dates:
         if key == "followup" and field:
@@ -880,7 +901,9 @@ class Database:
         cur = ROOT_DATE(today)
         monday = cur - _timedelta(days=cur.weekday())
         sunday = monday + _timedelta(days=6)
-        note_col = "followup_note" if "followup_note" in SNAPSHOT_FIELDS else ""
+        # 跟进正文列：取 fields.json 里"跟进记录"那个长文本字段
+        # （templates 的 weekly 映射优先；没有就退回第一个 text/longtext 字段）
+        note_col = _note_field_name()
         note_sel = f", cur.{note_col} AS note" if note_col else ""
         rows = self.conn.execute(
             f"""SELECT p.id AS pid, p.title, cur.{field_name} AS due{note_sel}
