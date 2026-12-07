@@ -106,7 +106,7 @@ python -m pm_workbench.tools.quick_config init --out template_fields.json --forc
 
 配置格式维持纯 JSON + `_` 键注释（用户 2026-12-03 定的口径）。JSONC 要自写解析器、
 要容忍尾逗号，收益只是"注释能写成 `//`"；而客户真正踩的坑是**改错了不知道错在哪**，
-所以只做行号级报错。方案见 [docs/quick-config-plan.md](../docs/quick-config-plan.md)。
+所以只做行号级报错。校验规则与配置口径见 [docs/tasks/task_config.md](../../../docs/tasks/task_config.md)。
 
 ## 补全 / 升级配置（v6.15.0）
 
