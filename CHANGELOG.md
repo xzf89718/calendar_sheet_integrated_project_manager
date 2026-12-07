@@ -2,6 +2,18 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.22.8**（2026-12-07，`mail config` 变成体检工具，类比 quick_config）
+  - `mail config`（不带参数）＝**打印生效配置**：收信/发信/收件人/日报区块/远程开关，
+    授权码只报来源、远程口令打码；**配置没填全也能看**（不抛异常）
+  - `mail config --explain <键>`：解释某个键干什么、能填什么（30 个键的说明表）；
+    不认识的键直接说"没找到"并列出可查的键，不猜
+  - `mail config --check`：只校验 JSON 与规则（不连接、不发信），等价 `mail check`
+    的离线部分
+  - 写配置的老用法（`--user/--password/--ask-password/--migrate`）一个不变
+  - 新增 `tools/mail/config_core.py`（describe / describe_file / explain / check_file）
+  - 新增测试 8 条：口令打码、已开命令列表、explain 命中与未命中、校验通过/失败、
+    没密码也能看、坏 JSON、CLI 三种只读动作
+
 - **v6.22.7**（2026-12-07，远程动词改成英文并与 workbench_ui 对齐）
   - 动词改为 **`template` / `new` / `follow` / `list`**——后三个与 `workbench_ui`
     的子命令同名，`template` 是邮件专属（要一份可填写的跟进模板）

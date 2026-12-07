@@ -167,10 +167,16 @@ mail log --prune                # 顺手删掉 30 天前的流水账
 Linux Secret Service），`mail.json` 只留 `password_source` 说明从哪儿取。
 
 ```bash
+mail config                                   # 打印生效配置（口令打码，密码只报来源）
+mail config --explain remote.token            # 这个键干什么、能填什么
+mail config --check                           # 只校验 JSON 与规则，不连接
 mail config --user me@qq.com --ask-password   # 交互输入（不回显），直接进凭据管理器
 mail config --migrate                         # 旧明文一键搬进凭据管理器并清空文件字段
-mail check                                    # 会打印「授权码来源：…」
+mail check                                    # 连一次试试（--connect），会打印「授权码来源」
 ```
+
+`mail config` 的定位和 `quick_config` 对 `fields.json` 一样：**配置出问题时给人话，
+而不是让人去翻 JSON**。没填全也能看——排障时正是这个状态。
 
 解析顺序：**keyring → 环境变量（默认关）→ `mail.json` 明文兜底**。
 取不到密码会报「取不到邮箱授权码」并列出三条路。

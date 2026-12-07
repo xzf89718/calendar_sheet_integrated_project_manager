@@ -305,6 +305,12 @@ def main(argv: "list | None" = None) -> int:
                     help="交互式输入授权码，直接存进系统凭据管理器（推荐）")
     cf.add_argument("--migrate", dest="migrate", action="store_true",
                     help="把 mail.json 里的明文授权码搬进系统凭据管理器并清空该字段")
+    cf.add_argument("--show", dest="show", action="store_true",
+                    help="打印生效配置（密码只报来源，口令打码）")
+    cf.add_argument("--explain", dest="explain", default=None, metavar="键",
+                    help="解释某个配置键是什么意思、能填什么")
+    cf.add_argument("--check", dest="check", action="store_true",
+                    help="只校验 mail.json（不连接、不发信）")
     cf.add_argument("--weekdays-only", dest="cfg_weekdays_only",
                     action="store_true", default=None, help="只在工作日发（默认）")
     cf.add_argument("--any-day", dest="cfg_weekdays_only",
@@ -373,6 +379,23 @@ def main(argv: "list | None" = None) -> int:
               "mail send 真发")
         return 0
     if cmd == "config":
+        from pm_workbench.tools.mail import config_core
+        if a.explain:
+            print(config_core.explain(a.explain))
+            return 0
+        if a.check:
+            ok, lines = config_core.check_file(core.config_path())
+            for line in lines:
+                print(line)
+            return 0 if ok else 1
+        if a.show or not any([a.migrate, a.ask_password, a.force,
+                              getattr(a, "cfg_user", None),
+                              getattr(a, "cfg_password", None),
+                              getattr(a, "cfg_host", None)]):
+            ok, lines = config_core.describe_file(core.config_path())
+            for line in lines:
+                print(line)
+            return 0 if ok else 1
         if a.migrate:
             user, msg = core.migrate_to_keyring()
             print(msg)
