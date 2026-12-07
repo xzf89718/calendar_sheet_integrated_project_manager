@@ -13,6 +13,8 @@
 import os
 import re
 import smtplib
+
+import keyring
 import ssl
 from email.message import EmailMessage
 from email.utils import formatdate
@@ -26,6 +28,11 @@ from pm_workbench.tools.mail import mail_log
 
 
 CONFIG_NAME = "mail.json"
+
+# 凭据（v6.22.0）：授权码存系统凭据管理器，mail.json 里不再放明文。
+# service 固定；username 用邮箱地址，一个账号一条。
+KEYRING_SERVICE = "pm_workbench/mail"
+PASSWORD_SOURCES = ("auto", "keyring", "env", "file")
 
 # 常见邮箱的预设：协议 → (收信端口, 发信端口)。smtp 没有收信，只给发信。
 PRESETS = {
@@ -46,6 +53,8 @@ TEMPLATE = {
     "port": 993,
     "user": "me@qq.com",
     "password": "",
+    "password_source": "auto",
+    "allow_env_password": False,
     "smtp_host": "smtp.qq.com",
     "smtp_port": 465,
     "tls": "ssl",
@@ -55,6 +64,82 @@ TEMPLATE = {
     "weekdays_only": True,
     "allow_plaintext": False,
 }
+
+
+# ---------- 凭据：keyring 优先，环境变量可选，明文只作兼容 ----------
+
+def keyring_available() -> bool:
+    try:
+        backend = keyring.get_keyring()
+    except Exception:
+        return False
+    name = (type(backend).__module__ + "." + type(backend).__name__).lower()
+    return "fail" not in name and "null" not in name
+
+
+def store_password(user: str, password: str) -> bool:
+    if not user or not password:
+        return False
+    try:
+        keyring.set_password(KEYRING_SERVICE, user, password)
+    except Exception:
+        return False
+    return True
+
+
+def forget_password(user: str) -> bool:
+    try:
+        keyring.delete_password(KEYRING_SERVICE, user)
+    except Exception:
+        return False
+    return True
+
+
+def keyring_password(user: str) -> str:
+    if not user:
+        return ""
+    try:
+        return keyring.get_password(KEYRING_SERVICE, user) or ""
+    except Exception:
+        return ""
+
+
+# 按配置解析密码：返回 (密码, 来源)。来源用于 mail check 展示与警示。
+def resolve_password(data: dict) -> tuple:
+    src = str(data.get("password_source") or "auto").lower()
+    user = str(data.get("user") or "").strip()
+    if src in ("auto", "keyring"):
+        got = keyring_password(user)
+        if got:
+            return got, "keyring"
+    if src in ("auto", "env") and data.get("allow_env_password"):
+        got = os.environ.get("PW_MAIL_PASSWORD", "")
+        if got:
+            return got, "env"
+    plain = str(data.get("password") or "")
+    if plain:
+        return plain, "file"
+    return "", ""
+
+
+# 把 mail.json 里的明文密码搬进 keyring，然后清空该字段
+def migrate_to_keyring(path: "str | None" = None) -> tuple:
+    import json
+    target = path or config_path()
+    with open(target, encoding="utf-8") as f:
+        data = json.load(f)
+    user = str(data.get("user") or "").strip()
+    plain = str(data.get("password") or "")
+    if not plain:
+        return ("", "mail.json 里没有明文密码，不需要迁移")
+    if not store_password(user, plain):
+        return ("", f"写不进系统凭据管理器（{user}），先确认后端可用：kimi 环境外可跑 "
+                    "mail check 看后端名")
+    data["password"] = ""
+    data["password_source"] = "keyring"
+    with open(target, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    return (user, f"已把 {user} 的授权码搬进系统凭据管理器，mail.json 里的明文已清空")
 
 
 def config_path(base: "str | None" = None) -> str:
@@ -162,8 +247,15 @@ def validate(data: dict) -> list:
     sender = str(data.get("from") or "").strip()
     if sender and "@" not in sender:
         out.append(f"from 应该是邮箱地址，现在是 {sender!r}")
-    if data.get("password") == "":
-        out.append("password 是空的——填邮箱的第三方授权码（不是登录密码）")
+    src = str(data.get("password_source") or "auto").lower()
+    if src not in PASSWORD_SOURCES:
+        out.append(f"password_source 只能是 {' / '.join(PASSWORD_SOURCES)}，"
+                   f"现在是 {src!r}")
+    elif src == "file" and not data.get("password"):
+        out.append("password_source=file 时 password 不能为空"
+                   "（推荐改成 auto 或 keyring，把授权码存进系统凭据管理器）")
+    elif src == "env" and not data.get("allow_env_password"):
+        out.append("password_source=env 时要同时把 allow_env_password 设成 true")
     return out
 
 
@@ -195,6 +287,13 @@ def load_config(path: "str | None" = None) -> dict:
         raise UserError(
             f"邮件配置有 {len(problems)} 处要改",
             "；".join(problems) + f"。改完用 mail check 复核（{CONFIG_NAME}）")
+    password, password_source = resolve_password(data)
+    if not password:
+        raise UserError(
+            "取不到邮箱授权码",
+            "三条路：① mail config --password 存进系统凭据管理器（推荐）；"
+            "② mail.json 里把 allow_env_password 设成 true 并设环境变量 "
+            "PW_MAIL_PASSWORD；③ 直接把 password 写进 mail.json（明文，不推荐）")
     protocol = str(data.get("protocol") or "imap").lower()
     ps = preset(protocol)
     to = data["to"]
@@ -209,7 +308,8 @@ def load_config(path: "str | None" = None) -> dict:
         "host": str(data["host"]).strip(),
         "port": int(data.get("port") or ps["port"]),
         "user": str(data["user"]).strip(),
-        "password": str(data["password"]),
+        "password": password,
+        "password_source": password_source,
         "smtp_host": smtp_host,
         "smtp_port": int(data.get("smtp_port") or ps["smtp_port"]),
         "tls": str(data.get("tls") or ps["tls"]).lower(),

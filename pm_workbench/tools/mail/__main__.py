@@ -189,6 +189,10 @@ def main(argv: "list | None" = None) -> int:
             ("--subject-prefix", "prefix", "标题前缀")):
         cf.add_argument(opt, dest="cfg_" + key, default=None, help=hint)
 
+    cf.add_argument("--ask-password", dest="ask_password", action="store_true",
+                    help="交互式输入授权码，直接存进系统凭据管理器（推荐）")
+    cf.add_argument("--migrate", dest="migrate", action="store_true",
+                    help="把 mail.json 里的明文授权码搬进系统凭据管理器并清空该字段")
     cf.add_argument("--weekdays-only", dest="cfg_weekdays_only",
                     action="store_true", default=None, help="只在工作日发（默认）")
     cf.add_argument("--any-day", dest="cfg_weekdays_only",
@@ -227,6 +231,40 @@ def main(argv: "list | None" = None) -> int:
               "mail send 真发")
         return 0
     if cmd == "config":
+        if a.migrate:
+            user, msg = core.migrate_to_keyring()
+            print(msg)
+            return 0 if user else 1
+        updates = _updates(a)
+        if a.ask_password:
+            import getpass
+            secret = getpass.getpass("邮箱第三方授权码（输入不回显）：").strip()
+            if not secret:
+                print("没有输入授权码，配置未改动。", file=sys.stderr)
+                return 1
+            conf_user = updates.get("user") or ""
+            if not conf_user:
+                try:
+                    conf_user = core.load_config().get("user", "")
+                except errors.UserError:
+                    conf_user = ""
+            if not conf_user:
+                print("先用 --user 指定邮箱地址，再把授权码存进凭据管理器。",
+                      file=sys.stderr)
+                return 1
+            if not core.store_password(conf_user, secret):
+                print("写不进系统凭据管理器：装好 keyring 后端再试。",
+                      file=sys.stderr)
+                return 1
+            updates.pop("password", None)
+            updates["password_source"] = "keyring"
+            path = core.write_config(updates, force=a.force)
+            print(f"已写入邮件配置：{path}")
+            print(f"授权码已存进系统凭据管理器（{conf_user}），文件里没有明文。")
+            return 0
+        if updates.get("password"):
+            print("提醒：--password 会让授权码留在 shell 历史与进程列表里；"
+                  "推荐改用 mail config --ask-password（存进凭据管理器）。")
         path = core.write_config(_updates(a), force=a.force)
         print(f"已写入邮件配置：{path}")
         print("这个文件含凭据，已 gitignore；别提交")
@@ -245,9 +283,17 @@ def main(argv: "list | None" = None) -> int:
         return 0
     if cmd == "check":
         conf = core.load_config()
+        src_label = {"keyring": "系统凭据管理器（keyring）✓",
+                     "env": "环境变量 PW_MAIL_PASSWORD",
+                     "file": "mail.json 明文（不推荐，跑 mail config --migrate）"}
         print("配置没问题：" + f"{conf['protocol']} / "
               f"{conf['smtp_host']}:{conf['smtp_port']} / "
               f"收件人 {len(conf['to'])} 个")
+        print("授权码来源：" + src_label.get(conf.get("password_source", ""),
+                                            "未知"))
+        if not core.keyring_available():
+            print("提示：当前环境没有可用的系统凭据管理器后端",
+                  file=sys.stderr)
         if a.connect:
             print(core.check_connection(conf))
         else:

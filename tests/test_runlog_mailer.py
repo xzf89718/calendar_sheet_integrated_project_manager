@@ -154,11 +154,15 @@ def test_mailer_requires_password(tmp_path):
     from pm_workbench.tools.mail import mail_core as mailer
 
     path = tmp_path / "mail.json"
-    path.write_text(json.dumps({"host": "imap.x", "user": "u", "to": ["a@x"],
-                                "password": ""}), encoding="utf-8")
+    # 其余字段都合法，只留密码空白 —— 这样才会走到"取不到授权码"那条路
+    path.write_text(json.dumps({"host": "imap.x.com", "user": "u@x.com",
+                                "to": ["a@x.com"], "password": ""}),
+                    encoding="utf-8")
     with pytest.raises(mailer.UserError) as ei:
-        mailer.send("主题", "正文", mailer.load_config(str(path)))
-    assert "password" in ei.value.hint or "空的" in ei.value.message
+        mailer.load_config(str(path))
+    # v6.22.0：空白密码走"取不到授权码"，提示里给出三条路
+    assert "取不到邮箱授权码" in ei.value.message
+    assert "mail config --password" in ei.value.hint
 
 
 def test_mailer_send_uses_smtp(monkeypatch):
@@ -339,8 +343,10 @@ def test_validate_catches_common_mistakes():
     text = " ".join(bad)
     for want in ("protocol 只能是", "tls 只能是", "port 要写数字",
                  "host 只写域名", "user 应该",
-                 "收件人不像邮箱", "password 是空的", "不认识"):
+                 "收件人不像邮箱", "不认识"):
         assert want in text, want
+    # v6.22.0 起密码不再在 validate 里判空：keyring / 环境变量都可能提供，
+    # 真正的"取不到授权码"由 load_config 报（见 tests/test_mail_keyring.py）
 
 
 def test_validate_flags_port_tls_mismatch():

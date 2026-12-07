@@ -2,6 +2,19 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.22.0**（2026-12-07，授权码改存系统凭据管理器）
+  - **keyring 变必装依赖**：`uv sync` 自动装；打包脚本 `--collect-all keyring`，
+    打后自检会打印凭据后端名，后端不可用直接算「问题」
+  - `mail.json` 不再存明文授权码：新增 `password_source`（`auto` / `keyring` /
+    `env` / `file`），默认 `auto`。解析顺序：**keyring → 环境变量 → 明文兜底**
+  - 环境变量 `PW_MAIL_PASSWORD` **默认关闭**，要用必须 `"allow_env_password": true`
+  - `mail config --ask-password`：交互输入（不回显），直接写凭据管理器
+  - `mail config --migrate`：旧版明文密码一键搬进凭据管理器，并清空文件字段
+  - `mail check` 多一行「授权码来源」，明文时直接提醒跑 `--migrate`
+  - 取不到密码报「取不到邮箱授权码」+ 三条路，不吐 traceback
+  - 新增测试 13 条：来源优先级、环境变量默认关、迁移、取不到密码的人话、
+    配置校验、fail 后端识别
+
 - **v6.20.0**（2026-12-07，mail 模块有了可查的流水账）
   - 新增 `tools/mail/mail_log.py`：一行一条纯文本，追加到
     `logs/mail-YYYYMMDD.log`（保留 30 天）。格式沿用 `logs/run-*.log`：
