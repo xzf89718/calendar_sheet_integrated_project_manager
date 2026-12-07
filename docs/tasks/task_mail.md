@@ -12,6 +12,14 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 
 产品承诺不变：不联网监听端口、不上传数据、无遥测。邮件是唯一进出口。
 
+## 1.1 适用 / 不适用
+
+- **适用**：改发信/收信逻辑、改日报内容与区块、加减远程命令、改 mail.json 配置键、
+  动邮件流水账。
+- **不适用**：改 `fields.json` 结构与校验 → [task_fields_config.md](task_fields_config.md)；
+  改配置体系与 `quick_config` → [task_config.md](task_config.md)；
+  改库结构 → [task_db_migrations.md](task_db_migrations.md)。
+
 ## 2. 现状（v6.20.0）
 
 | 能力 | 实现 | 备注 |
@@ -158,6 +166,8 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
   `schedule` / `remote_reject` / `remote_ok` / `remote_err`
 - 查询：`mail log [--days N] [--event E] [--level L] [--limit N] [--stats] [--prune]`，
   也可以直接 `grep ERROR logs/mail-*.log`
+  > 期望：退出码 0、打印到 stdout；`grep ERROR` 能命中同一条失败；
+  > 日志里不出现任何项目标题 / 客户名 / 口令（见下面的隐私段）
 - **隐私红线（代码强制）**：`DENY_KEYS` 丢弃正文/主题/字段值/口令/附件名；
   邮箱打码成 `a***@example.com`；Message-ID 只存 12 位哈希；单值超 120 字截断
 
@@ -172,6 +182,15 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 6. **专用邮箱**：IMAP 授权码通常能读整箱邮件，禁止用常用邮箱；文档与配置示例都要写这句。
 7. 日志不记内容（§6）；回信回显字段值截断 200 字。
 
+## 7.1 变量（执行前替换）
+
+| 记号 | 含义 | 从哪儿来 |
+|---|---|---|
+| 〔邮箱地址〕 | 专用收信邮箱 | 已注册；填 `remote.mailbox` |
+| 〔IMAP 主机〕 | 服务商收信服务器 | 待你提供（QQ/163/自建） |
+| 〔token〕 | 32 位随机串 | 待定生成方式（§10-2） |
+| 〔N〕 | 展示行数 / 月数等阈值 | `digest.max_lines_per_section`、`digest.trend_months` |
+
 ## 8. 分步实施
 
 | 步 | 内容 | 验收 | 估时 |
@@ -183,6 +202,17 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 | **P5** | `mail reports` 报表归档（可选） | 近 7 天报表落到 `exports/mail-reports/` | 0.5 天 |
 
 合计约 **3.5 天**。P1 不通（收信/校验）后面都不用做；P3 可以独立先做（不依赖邮箱）。
+
+## 8.1 失败与例外
+
+| 现象 | 处置 |
+|---|---|
+| 收信登录失败（授权码过期） | 不发回信；日志 `remote_reject reason=auth`；提示重新生成授权码（专用邮箱） |
+| IMAP 不允许建 `processed_folder` | 退化为只标记已读，日志里 `moved=false` |
+| 服务商不给 `Authentication-Results` 头 | 记 `auth_headers=none` 后放行（白名单 + 口令仍在） |
+| 同一封邮件被重复投递 | 按 `Message-ID` 哈希跳过，日志 `duplicate=true`，不再回信 |
+| 指令解析失败 / 字段不认识 | 回信列出可用键与示例，**不写库** |
+| 写库失败（库被占用等） | 回信说明原因；`Message-ID` 不落日志 → 下次还会重试 |
 
 ## 9. 验收清单
 

@@ -1,6 +1,6 @@
 # 任务文件（docs/tasks）索引与写法
 
-> 最后核对：2026-12-05（v6.3.3）
+> 最后核对：2026-12-07（v6.20.0）
 > 验证方式：本文件为索引类，验收"不适用"；文件与 `AGENTS.md` ④ 的索引双向一致
 > 用途：放 `AGENTS.md` 之外的一切——实现机制、脚本参数、测试名、命令序列、
 > 某个任务的完整步骤。不适用时回 [AGENTS.md](../../AGENTS.md)。
@@ -19,6 +19,7 @@
 | [task_pr_discipline.md](task_pr_discipline.md) | PR 纪律：分支形态、自检清单、返工记录 |
 | [task_docs_maintenance.md](task_docs_maintenance.md) | AGENTS 与 task 的维护规矩（本目录怎么长） |
 | [task_release.md](task_release.md) | 版本规则、CHANGELOG 写法、打包与部署 |
+| [task_mail.md](task_mail.md) | 邮件模块：发信 / 收信 / 远程两命令 / 日报零项目信息 / 流水账 |
 | [task_pitfalls.md](task_pitfalls.md) | 历史 BUG、踩过的坑、排查顺序 |
 
 ## 骨架（每个文件统一）
