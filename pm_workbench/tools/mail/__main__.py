@@ -65,7 +65,14 @@ def _send_once(dry_run: bool = False) -> int:
     db = _open_db()
     try:
         if dry_run:
-            subject, body = core.build_digest(db)
+            # 预览也按 mail.json 的 digest 段渲染；没有配置文件就用默认区块
+            preview_conf: "dict | None"
+            try:
+                preview_conf = core.load_config()
+            except errors.UserError:
+                # 凭据还没填全也照样按区块渲染（preview 不联网）
+                preview_conf = core.load_digest_conf() or None
+            subject, body = core.build_digest(db, preview_conf)
             print(f"标题：{subject}")
             print()
             print(body)
@@ -106,6 +113,111 @@ def _cmd_log(a: argparse.Namespace) -> int:
                          if k not in ("ts", "level", "event"))
         print(f"{it.get('ts', '')}  {it.get('level', 'INFO'):<5} "
               f"{it.get('event', '')}".rstrip() + (f"  {extra}" if extra else ""))
+    return 0
+
+
+# 把发出去的报表邮件收回本地：只存正文，不落附件（用户定）
+def _cmd_reports(a: argparse.Namespace) -> int:
+    import os
+    import re
+    from pm_workbench.tools.mail import inbox_core
+    conf = core.load_config()
+    days = 30
+    m = re.fullmatch(r"\s*(\d+)\s*d?\s*", str(a.since or ""))
+    if m:
+        days = max(1, int(m.group(1)))
+    from pm_workbench.core.config import BASE_DIR
+    out_dir = a.out or os.path.join(BASE_DIR, "exports", "mail-reports")
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+    except OSError as e:
+        print(f"建不了目录：{e}", file=sys.stderr)
+        return 1
+    try:
+        mails = inbox_core.fetch_reports(conf, str(conf["prefix"]),
+                                         since_days=days, limit=a.limit)
+    except errors.UserError as e:
+        print(errors.render(e), file=sys.stderr)
+        return 1
+    if not mails:
+        print(f"最近 {days} 天没有找到主题带「{conf['prefix']}」的邮件。")
+        return 0
+    saved = 0
+    for msg in mails:
+        stamp = (str(msg.get("date") or "")[:31] or "").strip()
+        safe = re.sub(r"[^0-9A-Za-z_.-]+", "_", stamp)[:40] or "report"
+        path = os.path.join(out_dir, f"{safe}-{saved + 1:02d}.txt")
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("主题：" + str(msg.get("subject") or "") + "\n")
+                f.write("日期：" + stamp + "\n\n")
+                f.write(str(msg.get("body") or ""))
+        except OSError as e:
+            print(f"写不了文件：{e}", file=sys.stderr)
+            return 1
+        saved += 1
+    mail_log.record("reports", saved=saved, days=days)
+    print(f"已收回 {saved} 封报表正文 → {out_dir}")
+    return 0
+
+
+# 常驻：每 N 分钟一轮，每轮结束报「本次 N / 还有 M」
+def _cmd_watch(a: argparse.Namespace) -> int:
+    from pm_workbench.tools.mail import remote_core
+    conf = core.load_config()
+    rc = conf.get("remote") or {}
+    if not rc.get("enabled"):
+        print("收信是关着的：mail.json 的 remote.enabled 改成 true 再试。",
+              file=sys.stderr)
+        return 1
+    interval = a.interval or int(rc.get("poll_minutes") or 30)
+    limit = a.limit or int(rc.get("max_per_run") or 20)
+    dry = not a.apply
+    print(f"常驻中：每 {interval} 分钟收一轮"
+          + ("（dry-run：只回信不写库）" if dry else "（apply：真写库）")
+          + "，Ctrl+C 退出")
+
+    def report(result: "dict") -> None:
+        print(f"{time.strftime('%H:%M:%S')}  本次处理 {result['processed']} 封"
+              f" / 还有 {result.get('remaining', 0)} 封待处理")
+
+    try:
+        remote_core.watch(conf, interval=interval, limit=limit,
+                          dry_run=dry, on_round=report)
+    except KeyboardInterrupt:
+        print("\n已退出。")
+        return 0
+    except errors.UserError as e:
+        print(errors.render(e), file=sys.stderr)
+        return 1
+    return 0
+
+
+# 处理一轮收信：dry-run 默认；--apply 才真写库
+def _cmd_remote(a: argparse.Namespace) -> int:
+    from pm_workbench.tools.mail import remote_core
+    conf = core.load_config()
+    if not (conf.get("remote") or {}).get("enabled"):
+        print("收信是关着的：mail.json 的 remote.enabled 改成 true 再试。",
+              file=sys.stderr)
+        return 1
+    dry = True if a.force_dry else not a.apply
+    if a.apply and conf["remote"].get("mode") != "apply":
+        print("提醒：配置里 mode 还是 dry-run；本轮按 --apply 真写库。")
+    limit = a.limit or int(conf["remote"].get("max_per_run") or 20)
+    try:
+        result = remote_core.run_once(conf, limit=limit, dry_run=dry)
+    except errors.UserError as e:
+        print(errors.render(e), file=sys.stderr)
+        return 1
+    if result.get("skipped"):
+        print("收信是关着的（remote.enabled=false）。")
+        return 0
+    print(f"本轮处理 {result['processed']} 封"
+          f" / 还有 {result.get('remaining', 0)} 封待处理"
+          + ("（dry-run：没有写库）" if dry else ""))
+    for action, reason in result["actions"]:
+        print(f"  · {action}：{reason}")
     return 0
 
 
@@ -189,6 +301,19 @@ def main(argv: "list | None" = None) -> int:
             ("--subject-prefix", "prefix", "标题前缀")):
         cf.add_argument(opt, dest="cfg_" + key, default=None, help=hint)
 
+    cf.add_argument("--ask-password", dest="ask_password", action="store_true",
+                    help="交互式输入授权码，直接存进系统凭据管理器（推荐）")
+    cf.add_argument("--migrate", dest="migrate", action="store_true",
+                    help="把 mail.json 里的明文授权码搬进系统凭据管理器并清空该字段")
+    cf.add_argument("--show", dest="show", action="store_true",
+                    help="打印生效配置（密码只报来源，口令打码）")
+    cf.add_argument("--explain", dest="explain", default=None, metavar="键",
+                    help="解释某个配置键是什么意思、能填什么")
+    cf.add_argument("--check", dest="check", action="store_true",
+                    help="只校验 mail.json（不连接、不发信）")
+    cf.add_argument("--purge-backups", dest="purge_backups",
+                    action="store_true",
+                    help="删掉 mail.json.*.bak 历史备份（里面可能留着明文授权码）")
     cf.add_argument("--weekdays-only", dest="cfg_weekdays_only",
                     action="store_true", default=None, help="只在工作日发（默认）")
     cf.add_argument("--any-day", dest="cfg_weekdays_only",
@@ -198,6 +323,36 @@ def main(argv: "list | None" = None) -> int:
                     help="允许 tls=none 连非本机服务器（会把授权码明文发出去）")
     cf.add_argument("--no-allow-plaintext", dest="cfg_allow_plaintext",
                     action="store_false", help="收回明文许可（默认就是关）")
+
+    rp = sub.add_parser(
+        "remote", help="处理一轮收信指令（模板 / 跟进）；默认 dry-run")
+    rp.add_argument("--limit", type=int, default=None,
+                    help="本轮最多处理几封（默认取 remote.max_per_run）")
+    rp.add_argument("--apply", action="store_true",
+                    help="无视 remote.mode，本轮真写库（谨慎）")
+    rp.add_argument("--dry-run", dest="force_dry", action="store_true",
+                    help="强制只回信不写库")
+    rsub = rp.add_subparsers(dest="remote_cmd")
+    rsub.add_parser("token", help="生成新的远程口令并写进 mail.json")
+
+    gu = sub.add_parser("gui", help="打开图形界面：配置编辑器 + 流水账查看器")
+    gu.add_argument("--path", default=None, help="mail.json 路径（默认程序目录）")
+
+    rpt = sub.add_parser(
+        "reports", help="把发出去的日报/周报邮件收回本地（只存正文，不落附件）")
+    rpt.add_argument("--since", default="30d",
+                     help="最近多少天，如 30d / 7d（默认 30d）")
+    rpt.add_argument("--out", default=None,
+                     help="输出目录（默认 exports/mail-reports）")
+    rpt.add_argument("--limit", type=int, default=200, help="最多取多少封")
+
+    wc = sub.add_parser(
+        "watch", help="常驻：每 N 分钟处理一轮收信（电脑开着才跑）")
+    wc.add_argument("--interval", type=int, default=None,
+                    help="多少分钟一轮（默认取 remote.poll_minutes，缺省 30）")
+    wc.add_argument("--limit", type=int, default=None,
+                    help="每轮最多处理几封（默认取 remote.max_per_run）")
+    wc.add_argument("--apply", action="store_true", help="真写库（默认 dry-run）")
 
     lg = sub.add_parser(
         "log", help="查询流水账（只记动作与结果，不含邮件内容）")
@@ -227,10 +382,86 @@ def main(argv: "list | None" = None) -> int:
               "mail send 真发")
         return 0
     if cmd == "config":
+        from pm_workbench.tools.mail import config_core
+        if a.explain:
+            print(config_core.explain(a.explain))
+            return 0
+        if a.check:
+            ok, lines = config_core.check_file(core.config_path())
+            for line in lines:
+                print(line)
+            return 0 if ok else 1
+        if a.show or not any([a.migrate, a.ask_password, a.force,
+                              getattr(a, "cfg_user", None),
+                              getattr(a, "cfg_password", None),
+                              getattr(a, "cfg_host", None)]):
+            ok, lines = config_core.describe_file(core.config_path())
+            for line in lines:
+                print(line)
+            return 0 if ok else 1
+        if a.purge_backups:
+            _count, msg = core.purge_backups()
+            print(msg)
+            return 0
+        if a.migrate:
+            user, msg = core.migrate_to_keyring()
+            print(msg)
+            if user:
+                print("提醒：历史 .bak 备份里可能还有明文授权码，"
+                      "建议跑一次 mail config --purge-backups")
+            return 0 if user else 1
+        updates = _updates(a)
+        if a.ask_password:
+            import getpass
+            secret = getpass.getpass("邮箱第三方授权码（输入不回显）：").strip()
+            if not secret:
+                print("没有输入授权码，配置未改动。", file=sys.stderr)
+                return 1
+            conf_user = updates.get("user") or ""
+            if not conf_user:
+                try:
+                    conf_user = core.load_config().get("user", "")
+                except errors.UserError:
+                    conf_user = ""
+            if not conf_user:
+                print("先用 --user 指定邮箱地址，再把授权码存进凭据管理器。",
+                      file=sys.stderr)
+                return 1
+            if not core.store_password(conf_user, secret):
+                print("写不进系统凭据管理器：装好 keyring 后端再试。",
+                      file=sys.stderr)
+                return 1
+            updates.pop("password", None)
+            updates["password_source"] = "keyring"
+            path = core.write_config(updates, force=a.force)
+            print(f"已写入邮件配置：{path}")
+            print(f"授权码已存进系统凭据管理器（{conf_user}），文件里没有明文。")
+            return 0
+        if updates.get("password"):
+            print("提醒：--password 会让授权码留在 shell 历史与进程列表里；"
+                  "推荐改用 mail config --ask-password（存进凭据管理器）。")
         path = core.write_config(_updates(a), force=a.force)
         print(f"已写入邮件配置：{path}")
         print("这个文件含凭据，已 gitignore；别提交")
         return 0
+    if cmd == "gui":
+        try:
+            from pm_workbench.tools.mail import mail_gui
+        except ImportError as e:
+            print(f"打不开图形界面（缺 tkinter）：{e}", file=sys.stderr)
+            return 1
+        return mail_gui.run_gui(a.path)
+    if cmd == "reports":
+        return _cmd_reports(a)
+    if cmd == "watch":
+        return _cmd_watch(a)
+    if cmd == "remote":
+        if getattr(a, "remote_cmd", None) == "token":
+            token = core.new_remote_token()
+            print(f"新口令（已写进 mail.json 的 remote.token）：{token}")
+            print("把它存进手机备忘录；每封信最后一行写 `口令=" + token + "`")
+            return 0
+        return _cmd_remote(a)
     if cmd == "log":
         return _cmd_log(a)
     if cmd == "test":
@@ -245,9 +476,17 @@ def main(argv: "list | None" = None) -> int:
         return 0
     if cmd == "check":
         conf = core.load_config()
+        src_label = {"keyring": "系统凭据管理器（keyring）✓",
+                     "env": "环境变量 PW_MAIL_PASSWORD",
+                     "file": "mail.json 明文（不推荐，跑 mail config --migrate）"}
         print("配置没问题：" + f"{conf['protocol']} / "
               f"{conf['smtp_host']}:{conf['smtp_port']} / "
               f"收件人 {len(conf['to'])} 个")
+        print("授权码来源：" + src_label.get(conf.get("password_source", ""),
+                                            "未知"))
+        if not core.keyring_available():
+            print("提示：当前环境没有可用的系统凭据管理器后端",
+                  file=sys.stderr)
         if a.connect:
             print(core.check_connection(conf))
         else:

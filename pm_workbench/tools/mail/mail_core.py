@@ -13,6 +13,8 @@
 import os
 import re
 import smtplib
+
+import keyring
 import ssl
 from email.message import EmailMessage
 from email.utils import formatdate
@@ -26,6 +28,19 @@ from pm_workbench.tools.mail import mail_log
 
 
 CONFIG_NAME = "mail.json"
+
+# 凭据（v6.22.0）：授权码存系统凭据管理器，mail.json 里不再放明文。
+# service 固定；username 用邮箱地址，一个账号一条。
+KEYRING_SERVICE = "pm_workbench/mail"
+PASSWORD_SOURCES = ("auto", "keyring", "env", "file")
+
+# 远程命令（v6.22.7）：动词与 workbench_ui 的子命令对齐——
+# template（邮件专属）/ new（=workbench_ui new）/ follow（=follow）/ list（=list）
+# 本期只开 template 与 new；follow / list 留接口不响应
+REMOTE_COMMANDS = ("template", "new", "follow", "list", "reports")
+
+# 日报正文的五个区块（v6.21.0）：只出计数，不给项目标题/客户名/id
+DIGEST_SECTIONS = ("due", "health", "stats", "funnel", "trend")
 
 # 常见邮箱的预设：协议 → (收信端口, 发信端口)。smtp 没有收信，只给发信。
 PRESETS = {
@@ -46,6 +61,8 @@ TEMPLATE = {
     "port": 993,
     "user": "me@qq.com",
     "password": "",
+    "password_source": "auto",
+    "allow_env_password": False,
     "smtp_host": "smtp.qq.com",
     "smtp_port": 465,
     "tls": "ssl",
@@ -54,7 +71,147 @@ TEMPLATE = {
     "subject_prefix": "[项目跟进]",
     "weekdays_only": True,
     "allow_plaintext": False,
+    # 每日报告邮件的内容区块（v6.21.0）：只出计数，不含任何项目信息。
+    "digest": {
+        "sections": ["due", "health", "stats", "funnel", "trend"],
+        "max_lines_per_section": 8,
+        "trend_months": 3,
+    },
+    # 邮件驱动的远程操作（v6.22.1）：默认全关。口令写进指令最后一行 `口令=…`。
+    "remote": {
+        "enabled": False,
+        "mode": "dry-run",
+        "mailbox": "",
+        "allowed_senders": [],
+        "token": "",          # 8~16 位；放在主题里，正文不放
+        # 主题必须以这个标记开头（v6.22.10）：不打开邮件也能按主题筛选
+        "subject_tag": "pm_workbench",
+        "commands": {"template": True, "new": True,
+                     "follow": False, "list": False, "reports": False},
+        "folder": "INBOX",
+        "processed_folder": "pm_workbench",
+        "poll_minutes": 30,
+        "max_per_run": 20,
+        # 加固参数（v6.22.14）：单封大小上限、写库频率、错口令回信频率
+        "max_mail_kb": 256,
+        "max_writes_per_hour": 20,
+        "max_writes_per_day": 50,
+        "bad_token_replies_per_hour": 1,
+    },
 }
+
+
+# ---------- 凭据：keyring 优先，环境变量可选，明文只作兼容 ----------
+
+def keyring_available() -> bool:
+    try:
+        backend = keyring.get_keyring()
+    except Exception:
+        return False
+    name = (type(backend).__module__ + "." + type(backend).__name__).lower()
+    return "fail" not in name and "null" not in name
+
+
+def store_password(user: str, password: str) -> bool:
+    if not user or not password:
+        return False
+    try:
+        keyring.set_password(KEYRING_SERVICE, user, password)
+    except Exception:
+        return False
+    return True
+
+
+def forget_password(user: str) -> bool:
+    try:
+        keyring.delete_password(KEYRING_SERVICE, user)
+    except Exception:
+        return False
+    return True
+
+
+def keyring_password(user: str) -> str:
+    if not user:
+        return ""
+    try:
+        return keyring.get_password(KEYRING_SERVICE, user) or ""
+    except Exception:
+        return ""
+
+
+# 按配置解析密码：返回 (密码, 来源)。来源用于 mail check 展示与警示。
+def resolve_password(data: dict) -> tuple:
+    src = str(data.get("password_source") or "auto").lower()
+    user = str(data.get("user") or "").strip()
+    if src in ("auto", "keyring"):
+        got = keyring_password(user)
+        if got:
+            return got, "keyring"
+    if src in ("auto", "env") and data.get("allow_env_password"):
+        got = os.environ.get("PW_MAIL_PASSWORD", "")
+        if got:
+            return got, "env"
+    plain = str(data.get("password") or "")
+    if plain:
+        return plain, "file"
+    return "", ""
+
+
+# 生成一个新的远程口令（32 位十六进制），顺便写进 mail.json
+def new_remote_token(path: "str | None" = None) -> str:
+    import json
+    import secrets
+    token = secrets.token_hex(8)      # 16 位十六进制，落在 8~16 位限制内
+    target = path or config_path()
+    try:
+        with open(target, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return token
+    if not isinstance(data, dict):
+        return token
+    data.setdefault("remote", {})["token"] = token
+    try:
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except OSError:
+        pass
+    return token
+
+
+# 删掉 mail.json 的历史备份（H3）：备份里可能留着迁移前的明文授权码
+def purge_backups(path: "str | None" = None) -> tuple:
+    import glob
+    import os
+    target = path or config_path()
+    removed = 0
+    for name in glob.glob(target + ".*.bak"):
+        try:
+            os.remove(name)
+            removed += 1
+        except OSError:
+            continue
+    return (removed, f"已删除 {removed} 个配置备份（{os.path.basename(target)}.*.bak）")
+
+
+# 把 mail.json 里的明文密码搬进 keyring，然后清空该字段
+def migrate_to_keyring(path: "str | None" = None) -> tuple:
+    import json
+    target = path or config_path()
+    with open(target, encoding="utf-8") as f:
+        data = json.load(f)
+    user = str(data.get("user") or "").strip()
+    plain = str(data.get("password") or "")
+    if not plain:
+        return ("", "mail.json 里没有明文密码，不需要迁移")
+    if not store_password(user, plain):
+        return ("", f"写不进系统凭据管理器（{user}），先确认后端可用：kimi 环境外可跑 "
+                    "mail check 看后端名")
+    data["password"] = ""
+    data["password_source"] = "keyring"
+    with open(target, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    return (user, f"已把 {user} 的授权码搬进系统凭据管理器，mail.json 里的明文已清空")
 
 
 def config_path(base: "str | None" = None) -> str:
@@ -162,8 +319,69 @@ def validate(data: dict) -> list:
     sender = str(data.get("from") or "").strip()
     if sender and "@" not in sender:
         out.append(f"from 应该是邮箱地址，现在是 {sender!r}")
-    if data.get("password") == "":
-        out.append("password 是空的——填邮箱的第三方授权码（不是登录密码）")
+    src = str(data.get("password_source") or "auto").lower()
+    if src not in PASSWORD_SOURCES:
+        out.append(f"password_source 只能是 {' / '.join(PASSWORD_SOURCES)}，"
+                   f"现在是 {src!r}")
+    elif src == "file" and not data.get("password"):
+        out.append("password_source=file 时 password 不能为空"
+                   "（推荐改成 auto 或 keyring，把授权码存进系统凭据管理器）")
+    elif src == "env" and not data.get("allow_env_password"):
+        out.append("password_source=env 时要同时把 allow_env_password 设成 true")
+    rm = data.get("remote")
+    if rm is not None and not isinstance(rm, dict):
+        out.append("remote 要写成一个对象（见 mail init 的模板）")
+        return out
+    rm = rm or {}
+    if rm.get("enabled"):
+        if not str(rm.get("mailbox") or "").strip():
+            out.append("remote.enabled=true 时必须填 remote.mailbox"
+                       "（本邮箱地址，用于校验收件人）")
+        token_len = len(str(rm.get("token") or ""))
+        if not 8 <= token_len <= 16:
+            out.append("remote.token 要 8~16 位（生成：mail remote token）")
+        if not (rm.get("allowed_senders") or []):
+            out.append("remote.enabled=true 时 remote.allowed_senders "
+                       "至少要一个发件人")
+        for key, label in (("subject_tag", "remote.subject_tag"),
+                           ("folder", "remote.folder"),
+                           ("processed_folder", "remote.processed_folder")):
+            value = str(rm.get(key) or "")
+            bad = [c for c in value if c in ('"', chr(92), chr(13), chr(10))]
+            if bad:
+                out.append(f"{label} 不能有引号/反斜/换行：{value!r}")
+        if "subject_tag" in rm and not str(rm.get("subject_tag") or "").strip():
+            out.append("remote.subject_tag 不能写成空串"
+                       "（主题靠它筛选；不写就默认 pm_workbench）")
+    if str(rm.get("mode") or "dry-run") not in ("dry-run", "apply"):
+        out.append(f"remote.mode 只能是 dry-run / apply，现在是 {rm.get('mode')!r}")
+    cmds = rm.get("commands")
+    if cmds is not None and not isinstance(cmds, dict):
+        out.append("remote.commands 要写成一个对象")
+    elif isinstance(cmds, dict):
+        unknown = [k for k in cmds if k not in REMOTE_COMMANDS]
+        if unknown:
+            out.append(f"remote.commands 里有不认识的命令："
+                       f"{'、'.join(map(str, unknown))}"
+                       f"（认识的是 {'、'.join(REMOTE_COMMANDS)}）")
+    dg = data.get("digest")
+    if dg is not None and not isinstance(dg, dict):
+        out.append("digest 要写成一个对象（见 mail init 的模板）")
+        return out
+    dg = dg or {}
+    secs = dg.get("sections")
+    if secs is not None:
+        if not isinstance(secs, list) or not secs:
+            out.append('digest.sections 要写数组，例如 ["due", "health", "stats"]')
+        else:
+            unknown = [x for x in secs if x not in DIGEST_SECTIONS]
+            if unknown:
+                out.append(f"digest.sections 里有不认识的区块："
+                           f"{'、'.join(map(str, unknown))}"
+                           f"（认识的是 {'、'.join(DIGEST_SECTIONS)}）")
+    months = dg.get("trend_months")
+    if months is not None and not (isinstance(months, int) and 2 <= months <= 24):
+        out.append(f"digest.trend_months 要写 2~24 的整数，现在是 {months!r}")
     return out
 
 
@@ -195,6 +413,13 @@ def load_config(path: "str | None" = None) -> dict:
         raise UserError(
             f"邮件配置有 {len(problems)} 处要改",
             "；".join(problems) + f"。改完用 mail check 复核（{CONFIG_NAME}）")
+    password, password_source = resolve_password(data)
+    if not password:
+        raise UserError(
+            "取不到邮箱授权码",
+            "三条路：① mail config --password 存进系统凭据管理器（推荐）；"
+            "② mail.json 里把 allow_env_password 设成 true 并设环境变量 "
+            "PW_MAIL_PASSWORD；③ 直接把 password 写进 mail.json（明文，不推荐）")
     protocol = str(data.get("protocol") or "imap").lower()
     ps = preset(protocol)
     to = data["to"]
@@ -209,7 +434,8 @@ def load_config(path: "str | None" = None) -> dict:
         "host": str(data["host"]).strip(),
         "port": int(data.get("port") or ps["port"]),
         "user": str(data["user"]).strip(),
-        "password": str(data["password"]),
+        "password": password,
+        "password_source": password_source,
         "smtp_host": smtp_host,
         "smtp_port": int(data.get("smtp_port") or ps["smtp_port"]),
         "tls": str(data.get("tls") or ps["tls"]).lower(),
@@ -218,7 +444,62 @@ def load_config(path: "str | None" = None) -> dict:
         "prefix": str(data.get("subject_prefix") or "[项目跟进]"),
         "weekdays_only": bool(data.get("weekdays_only", True)),
         "allow_plaintext": bool(data.get("allow_plaintext", False)),
+        "remote": {
+            "enabled": bool((data.get("remote") or {}).get("enabled", False)),
+            "mode": str((data.get("remote") or {}).get("mode") or "dry-run"),
+            "mailbox": str((data.get("remote") or {}).get("mailbox") or "").strip(),
+            "allowed_senders": [
+                str(x).strip().lower()
+                for x in ((data.get("remote") or {}).get("allowed_senders") or [])],
+            "token": str((data.get("remote") or {}).get("token") or ""),
+            "subject_tag": str(
+                (data.get("remote") or {}).get("subject_tag")
+                or "pm_workbench").strip(),
+            "commands": {str(k): bool(v) for k, v in
+                         ((data.get("remote") or {}).get("commands")
+                          or {"template": True, "new": True}).items()
+                         if k in REMOTE_COMMANDS},
+            "folder": str((data.get("remote") or {}).get("folder") or "INBOX"),
+            "processed_folder": str(
+                (data.get("remote") or {}).get("processed_folder")
+                or "pm_workbench"),
+            "poll_minutes": int(
+                (data.get("remote") or {}).get("poll_minutes") or 30),
+            "max_per_run": int(
+                (data.get("remote") or {}).get("max_per_run") or 20),
+            "max_mail_kb": int(
+                (data.get("remote") or {}).get("max_mail_kb") or 256),
+            "max_writes_per_hour": int(
+                (data.get("remote") or {}).get("max_writes_per_hour") or 20),
+            "max_writes_per_day": int(
+                (data.get("remote") or {}).get("max_writes_per_day") or 50),
+            "bad_token_replies_per_hour": int(
+                (data.get("remote") or {}).get("bad_token_replies_per_hour") or 1),
+        },
+        "digest": {
+            "sections": [x for x in ((data.get("digest") or {}).get("sections")
+                                     or DIGEST_SECTIONS)
+                         if x in DIGEST_SECTIONS],
+            "max_lines_per_section": int(
+                (data.get("digest") or {}).get("max_lines_per_section") or 8),
+            "trend_months": int(
+                (data.get("digest") or {}).get("trend_months") or 3),
+        },
     }
+
+
+# 只读 digest 段（不校验凭据）：预览时配置还没填全也能按区块渲染
+def load_digest_conf(path: "str | None" = None) -> dict:
+    import json
+    target = path or config_path()
+    try:
+        with open(target, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or not isinstance(data.get("digest"), dict):
+        return {}
+    return {"digest": data["digest"]}
 
 
 # 今天是工作日吗（周一到周五）；配置 weekdays_only=false 时永远算工作日
@@ -301,24 +582,126 @@ def write_config(updates: "dict | None" = None, path: "str | None" = None,
     return target
 
 
-# 正文：待跟进三档 + 一句"从哪儿改"。db 传 None 时只出说明（preview 无库也能看）
-def build_digest(db: Any) -> tuple:
+# ---------- 日报正文（v6.21.0）：只出计数，零项目信息 ----------
+# 每个区块返回若干行纯文本；谁都不许把项目标题/客户名/id 塞进来。
+
+def _digest_conf(conf: "dict | None") -> dict:
+    raw = (conf or {}).get("digest") or {}
+    secs = [x for x in (raw.get("sections") or DIGEST_SECTIONS)
+            if x in DIGEST_SECTIONS]
+    return {"sections": secs,
+            "max_lines": max(1, int(raw.get("max_lines_per_section") or 8)),
+            "months": max(2, min(24, int(raw.get("trend_months") or 3)))}
+
+
+# 待跟进：四档计数（逾期/今天/本周/未排期）
+def _sec_due(due: dict) -> list:
+    title, _lines = notifier.build_due_message(due)
+    return [f"  {title} / 未排期 {int(due.get('unscheduled') or 0)}"]
+
+
+# 健康度：分档计数 + 停滞计数（不算具体项目）
+def _sec_health(db: Any) -> list:
+    from datetime import date as _date, timedelta as _td
+    from pm_workbench.tools.db_analysis import algo_health
+
+    rows = db.conn.execute(
+        """SELECT p.title AS title,
+                  (SELECT MAX(s.snapshot_at) FROM snapshots s
+                    WHERE s.project_id = p.id) AS last_at
+           FROM projects p WHERE p.status = 'open'""").fetchall()
+    data = algo_health.compute(rows)
+    lines = [f"  {label}：{n} 个" for label, n in data["buckets"]]
+    cutoff = (_date.today() - _td(days=int(data["stale_days"]))).isoformat()
+    stale = db.conn.execute(
+        """SELECT COUNT(*) FROM projects p
+           WHERE p.status='open' AND date(COALESCE(
+             (SELECT MAX(s.snapshot_at) FROM snapshots s
+               WHERE s.project_id = p.id), '')) <= ?""", (cutoff,)).fetchone()[0]
+    lines.append(f"  停滞 ≥{data['stale_days']} 天：{int(stale)} 个")
+    return lines
+
+
+# 周期：本周 vs 上周的新增/跟进/关闭（只给计数与增减）
+def _sec_stats(db: Any) -> list:
+    from pm_workbench.tools.db_analysis import algo_stats
+
+    data = algo_stats.compute(db)
+
+    def fmt(now: int, before: int) -> str:
+        diff = int(now) - int(before)
+        tail = "持平" if diff == 0 else (f"+{diff}" if diff > 0 else f"{diff}")
+        return f"{int(now)}（{tail}）"
+
+    return ["  新增 " + fmt(data["this"]["new"], data["last"]["new"])
+            + "  跟进 " + fmt(data["this"]["snaps"], data["last"]["snaps"])
+            + "  关闭 " + fmt(data["this"]["closed"], data["last"]["closed"])]
+
+
+# 漏斗：各阶段数量与转化率（阶段名是配置里的类型，不是项目信息）
+def _sec_funnel(db: Any, max_lines: int) -> list:
+    from pm_workbench.core.config import CFG
+    from pm_workbench.tools.db_analysis import algo_funnel
+
+    statuses = [str(x) for x in (getattr(CFG, "status_options", None) or [])]
+    if not statuses:
+        return ["  （fields.json 里没有 status 类型的可选项）"]
+    rows = db.conn.execute(
+        """SELECT s.project_id, s.status, s.snapshot_at
+           FROM snapshots s JOIN projects p ON p.id = s.project_id
+           WHERE p.status = 'open'
+           ORDER BY s.project_id, s.snapshot_at""").fetchall()
+    entries = algo_funnel.entry_times(rows)
+    if not entries:
+        return ["  （还没有可统计的项目）"]
+    data = algo_funnel.stages(statuses, entries)[:max_lines]
+    return [f"  {s['status']}：{s['count']} 个（{s['rate']:.0f}%，"
+            f"平均 {s['avg_days']:.1f} 天）" for s in data]
+
+
+# 趋势：近 N 个月的新增/跟进/关闭（只给计数）
+def _sec_trend(db: Any, months: int) -> list:
+    from pm_workbench.tools.db_analysis import algo_trend
+
+    data = algo_trend.compute(db, months)
+    return [f"  {r['ym']}  新增 {r['new']}  跟进 {r['snaps']}  "
+            f"关闭 {r['closed']}" for r in data["rows"]]
+
+
+# 正文：五个区块按配置拼；db 传 None 时只出说明（preview 无库也能看）
+def build_digest(db: Any, conf: "dict | None" = None) -> tuple:
     if db is None:
-        return ("（没有打开数据库）", "没有可用的库，先确认 fields.json 与 .db 在同一目录。")
+        return ("（没有打开数据库）",
+                "没有可用的库，先确认 fields.json 与 .db 在同一目录。")
     due = db.due_projects()
     if not due.get("field"):
         return ("待跟进字段没配置",
-                "fields.json 里没有 role=next_followup 的日期字段，邮件没有内容可发。")
-    title, lines = notifier.build_due_message(due)
-    body = [f"待跟进（{title}）", ""]
-    body += [f"- {line}" for line in lines]
-    body += ["", f"数据日期：{due.get('today')}；本周截止 {due.get('week_end')}"]
-    for item in (due.get("overdue") or [])[:10]:
-        body.append(f"  逾期：{item['title']}（{item['days_overdue']} 天）")
-    for item in (due.get("today_items") or [])[:10]:
-        body.append(f"  今天：{item['title']}")
-    body += ["", "—— 由 pm_workbench 自动发送，回复不进系统。"]
-    return (f"{title}", "\n".join(body))
+                "fields.json 里没有 role=next_followup 的日期字段，"
+                "邮件没有内容可发。")
+    title, _lines = notifier.build_due_message(due)
+    cfg = _digest_conf(conf)
+    heads = {"due": "待跟进", "health": "跟进健康度（距上次跟进天数）",
+             "stats": "本周 vs 上周", "funnel": "阶段漏斗",
+             "trend": f"近 {cfg['months']} 个月趋势"}
+    body: list = []
+    for sec in cfg["sections"]:
+        if sec == "due":
+            lines = _sec_due(due)
+        elif sec == "health":
+            lines = _sec_health(db)
+        elif sec == "stats":
+            lines = _sec_stats(db)
+        elif sec == "funnel":
+            lines = _sec_funnel(db, cfg["max_lines"])
+        else:
+            lines = _sec_trend(db, cfg["months"])
+        body.append(heads[sec])
+        body.extend(lines)
+        body.append("")
+    body.append(f"数据日期：{due.get('today')}；本周截止 {due.get('week_end')}")
+    body.append("—— 由 pm_workbench 自动发送；回复不进系统"
+                "（要改数据请用 模板 / 跟进 两个命令）。")
+    return (title, chr(10).join(body))
 
 
 # 测试邮件正文：只报配置摘要（**不含密码**），用来确认 SMTP 通不通
@@ -342,7 +725,10 @@ def build_test_message(conf: "dict | None" = None) -> tuple:
 
 # 真正发信：SMTP + TLS；失败一律翻成 UserError（附怎么排查）
 # 每封记一笔结构化日志：动作/结果/收件人数/耗时——正文与主题不入日志。
-def send(subject: str, body: str, conf: "dict | None" = None) -> str:
+# to / in_reply_to / references 是给远程回信用的：挂在原邮件下、只回给发件人
+def send(subject: str, body: str, conf: "dict | None" = None,
+         to: "list | None" = None, in_reply_to: "str | None" = None,
+         references: "str | None" = None) -> str:
     import time as _time
     started = _time.perf_counter()
     c = conf or load_config()
@@ -356,7 +742,11 @@ def send(subject: str, body: str, conf: "dict | None" = None) -> str:
     msg = EmailMessage()
     msg["Subject"] = f"{c['prefix']} {subject}" if c["prefix"] else subject
     msg["From"] = c["sender"]
-    msg["To"] = ", ".join(c["to"])
+    msg["To"] = ", ".join(to or c["to"])
+    if in_reply_to:
+        msg["In-Reply-To"] = in_reply_to
+    if references or in_reply_to:
+        msg["References"] = references or in_reply_to or ""
     msg["Date"] = formatdate(localtime=True)
     msg.set_content(body)
     server: Any
@@ -389,12 +779,13 @@ def send(subject: str, body: str, conf: "dict | None" = None) -> str:
             f"检查 {c['smtp_host']}:{c['smtp_port']} 是否可达、tls 设置是否为 "
             f"ssl/starttls/none 之一、网络是否需要代理", detail=str(e)) from e
     mail_log.record("send", host=c["smtp_host"], port=c["smtp_port"],
-                    tls=c["tls"], to_count=len(c["to"]),
+                    tls=c["tls"], to_count=len(to or c["to"]),
                     elapsed_ms=int((_time.perf_counter() - started) * 1000))
     return f"{c['smtp_host']}:{c['smtp_port']} → {len(c['to'])} 人"
 
 
 # 一步到位：组装 + 发送；返回 (subject, 发送摘要)
 def send_due_digest(db: Any, conf: "dict | None" = None) -> tuple:
-    subject, body = build_digest(db)
-    return subject, send(subject, body, conf)
+    c = conf or load_config()
+    subject, body = build_digest(db, c)
+    return subject, send(subject, body, c)

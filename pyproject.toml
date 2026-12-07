@@ -1,6 +1,6 @@
 [project]
 name = "pm-workbench"
-version = "6.20.0"
+version = "6.22.15"
 description = "日历表格聚合项目跟进工作台：Tkinter 桌面端 + 单 SQLite 文件的数据跟进工具"
 readme = "README.md"
 license = "MIT"
@@ -10,6 +10,8 @@ dependencies = [
     "openpyxl>=3.1",
     "scipy>=1.10",
     "windows-toasts>=1.1; sys_platform == 'win32'",
+    # 必装（v6.22.0）：邮箱授权码存系统凭据管理器，不再明文写 mail.json
+    "keyring>=25",
 ]
 
 [project.optional-dependencies]

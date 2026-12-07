@@ -220,6 +220,15 @@ def selfcheck(db_name: str = "") -> tuple:
                 problems += _column_problems(target)
 
     # 4) 可选依赖（缺了只是功能降级，不算问题）
+    # keyring 是必装依赖（v6.22.0）：邮箱授权码靠它存，缺了邮件功能用不了
+    try:
+        import keyring
+        backend = keyring.get_keyring()
+        notes.append("依赖就绪：keyring（凭据存储，后端 "
+                     f"{type(backend).__name__}）")
+    except Exception as e:
+        problems.append(f"系统凭据存储不可用（keyring）：{e}；"
+                        "邮件模块要靠它保存授权码；重装依赖或装系统凭据后端")
     for mod, what in (("openpyxl", "Excel 导入导出"),
                       ("tkinter", "图形界面"),
                       ("windows_toasts", "Windows 通知"),

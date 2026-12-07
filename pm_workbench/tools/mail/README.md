@@ -53,6 +53,65 @@ macOS/Linux 不擅自改 crontab，`mail schedule status` 会把该加的那行�
 事后调整：改时间就重跑一次 `install --at 18:30`（同名覆盖）；临时不想发用 `pause`，
 第二天 `resume`；彻底不要用 `uninstall`。
 
+## 日报内容：只出计数（v6.21.0）
+
+每日/每周摘要邮件**不含任何项目信息**——没有项目标题、客户名、产品名、项目 id。
+邮件正文对邮箱服务商和收件箱长期可见，日报不值得带业务明细；要看具体项目请开电脑。
+
+五个区块，`mail.json` 的 `digest.sections` 里增删哪项，正文就少哪段：
+
+```json
+"digest": {
+  "sections": ["due", "health", "stats", "funnel", "trend"],
+  "max_lines_per_section": 8,
+  "trend_months": 3
+}
+```
+
+| 区块 | 内容 | 数据来源 |
+|---|---|---|
+| `due` | 逾期 / 今天 / 本周 / 未排期 四个计数 | `db.due_projects()` |
+| `health` | 距上次跟进天数分档计数 + 停滞条数 | `algo_health.compute()`，分档取自 `fields.json` 的 `analysis.health.buckets` |
+| `stats` | 本周 vs 上周：新增 / 跟进 / 关闭 及增减 | `algo_stats.compute()` |
+| `funnel` | 各阶段数量与转化率（阶段名是配置里的类型） | `algo_funnel.stages()` |
+| `trend` | 近 N 个月新增 / 跟进 / 关闭 | `algo_trend.compute()` |
+
+```bash
+mail preview     # 先看渲染结果（不需要凭据填全）
+```
+
+> 期望：输出里 grep 不到任何项目标题 / 客户名 / 项目 id；`digest.sections` 改完再 preview，
+> 对应段落消失或出现。
+
+## 图形界面：`mail gui`（v6.22.6）
+
+一个独立窗口，两个页签——**不用记命令行**：
+
+```bash
+mail gui            # 配置编辑器 + 流水账查看器
+mail gui --path D:/别处/mail.json
+```
+
+**配置页**能改：收信/发信服务器与端口、加密方式、主题前缀、三个开关
+（只在工作日发 / 允许明文 SMTP / 允许环境变量供密码）、远程收信的
+邮箱地址/文件夹/模式、日报区块勾选。
+
+凭据区有两个按钮：
+- **设置授权码…**：弹窗输入（`*` 掩码），直接存进系统凭据管理器，文件里的
+  `password` 字段清空
+- **明文迁移到凭据管理器**：等价于 `mail config --migrate`
+
+底部三个按钮：
+- **保存配置**：先过 `validate()`，有问题不保存并指出来；保存前自动备份
+  `mail.json.<时间戳>.bak`
+- **预览日报**：用当前勾选的区块渲染一份正文（不联网、不发信）
+- **测试连接**：等价于 `mail check --connect`，验证端口/TLS/授权码
+
+**流水账页**按「最近 N 天 + 级别」过滤 `logs/mail-*.log`，顶部显示总数与异常数。
+
+> 期望：`mail gui` 打开后改主题前缀 → 保存 → 窗口提示「已保存」且目录里多一个
+> `mail.json.<时间戳>.bak`；把级别选成 ERROR 后只剩失败记录。
+
 ## 流水账：`mail log`（v6.20.0）
 
 每次发信、预览、体检、常驻启动、跳过周末都会往 `logs/mail-YYYYMMDD.log` **追加一行纯文本**
@@ -86,7 +145,7 @@ mail log --prune                # 顺手删掉 30 天前的流水账
 
 写盘失败一律静默——日志坏了不能连累发信。
 
-## 安全边界（传什么、谁看得见）## 安全边界（传什么、谁看得见）
+## 安全边界（传什么、谁看得见）
 
 **传输是加密的，内容是明文**——这是 SMTP 邮件的常态，不是本工具的疏漏。
 
@@ -98,9 +157,155 @@ mail log --prune                # 顺手删掉 30 天前的流水账
   收发双方都得配证书/密钥，成本不划算）。
 - **结论**：摘要里有客户名、产品、跟进要点。**邮件服务商看得见这些内容**，
   对方邮箱也一样。需要保密的材料别指望这封邮件。
-- **凭据**：`mail.json` 里 `password`（第三方授权码）是**明文**，保护手段只有
-  "不进版本库"（已 gitignore）。别把它拷给别人、别提交、别放进共享盘。
-  `mail config --password xxx` 会留在 shell 历史里，共享机器上注意。
+- **凭据**：v6.22.0 起授权码存**系统凭据管理器**（`mail config --ask-password`），
+  `mail.json` 里不再有明文；旧配置用 `mail config --migrate` 搬过去。
+  环境变量 `PW_MAIL_PASSWORD` 默认关闭，要用得显式 `allow_env_password: true`。
+
+## 凭据怎么存（v6.22.0，keyring 必装）
+
+授权码存进操作系统的凭据管理器（Windows 凭据管理器 / macOS Keychain /
+Linux Secret Service），`mail.json` 只留 `password_source` 说明从哪儿取。
+
+```bash
+mail config                                   # 打印生效配置（口令打码，密码只报来源）
+mail config --explain remote.token            # 这个键干什么、能填什么
+mail config --check                           # 只校验 JSON 与规则，不连接
+mail config --user me@qq.com --ask-password   # 交互输入（不回显），直接进凭据管理器
+mail config --migrate                         # 旧明文一键搬进凭据管理器并清空文件字段
+mail check                                    # 连一次试试（--connect），会打印「授权码来源」
+```
+
+`mail config` 的定位和 `quick_config` 对 `fields.json` 一样：**配置出问题时给人话，
+而不是让人去翻 JSON**。没填全也能看——排障时正是这个状态。
+
+解析顺序：**keyring → 环境变量（默认关）→ `mail.json` 明文兜底**。
+取不到密码会报「取不到邮箱授权码」并列出三条路。
+
+> 期望：`--migrate` 之后 `mail.json` 里 `password` 为空、`password_source` 是 `keyring`。
+
+## 远程收信：只开两个命令（v6.22.1）
+
+程序可以读你自己的邮箱，执行**两个**指令：`template` 与 `new`。
+
+动词和 `workbench_ui` 的子命令**同名**，好记：
+
+| 动词 | 对应 workbench_ui | 本期 |
+|---|---|---|
+| `NEW` | `workbench_ui new` | ✅ 开 |
+| `FOLLOW` | `workbench_ui follow` | ⛔ 关（留接口） |
+| `LIST` | `workbench_ui list` | ⛔ 关（留接口） |
+| `TEMPLATE` | ——（邮件专属：要一份填写模板） | ✅ 开 |
+
+中文（新建 / 跟进 / 查 / 模板）仍可当别名用，但文档一律用英文。
+
+```json
+"remote": {
+  "enabled": true,
+  "mode": "dry-run",
+  "mailbox": "pm-x7k2@your-mail.com",
+  "allowed_senders": ["you@qq.com"],
+  "token": "<mail remote token 生成>",
+  "subject_tag": "pm_workbench",
+  "commands": {"template": true, "new": true,
+               "follow": false, "list": false, "reports": false},
+  "folder": "INBOX", "processed_folder": "pm_workbench",
+  "poll_minutes": 30, "max_per_run": 20
+}
+```
+
+**主题必须带标记**（`remote.subject_tag`，默认 `pm_workbench`）。这个专用邮箱里还会有
+大量**厂家来信**，所以：
+
+- 程序检索时就带条件：`UID SEARCH UNSEEN SUBJECT "pm_workbench"`——厂家信连正文都不拉
+- 没标记的信**静默忽略**：不回信、不写库（给厂家回「主题格式不对」等于骚扰）
+- 邮箱里也可以自己配一条过滤器「主题包含 pm_workbench → 移到某文件夹」，两边都筛
+
+标记支持三种写法：`pm_workbench NEW …`、`[pm_workbench] NEW …`、`【pm_workbench】NEW …`。
+
+**主题格式：`pm_workbench <动作> <口令> [标识]`**——口令 8~16 位；标识是**不带空格**的
+一段文字（项目 8 位 id 或标题关键词），方便在邮箱列表里一眼认出是哪条。正文不再写口令。
+
+```text
+主题：pm_workbench TEMPLATE K7p2Xq9v
+正文：（空着就行）
+```
+
+```text
+主题：pm_workbench NEW K7p2Xq9v 甲方报价单
+正文：
+客户=甲方集团
+产品=报价单
+```
+
+```text
+主题：pm_workbench FOLLOW K7p2Xq9v 3f9a12cd
+正文：
+上周已发报价，等回复。
+```
+
+主题不带标记 → **直接拒绝**（回信告诉你正确写法）。动词也可以写在正文第一行，
+但主题里的标记不能省。回信主题同样带 `pm_workbench`，在邮箱里是一串。
+
+```bash
+mail remote token     # 生成 32 位口令并写进 mail.json
+mail remote           # 处理一轮未读（默认 dry-run：只回信不写库）
+mail remote --apply   # 这一轮真写库
+mail watch --interval 30   # 常驻：每 30 分钟一轮（Ctrl+C 退出）
+```
+
+电脑不常开也不要紧：开着的时候 `mail watch` 每 30 分钟处理一轮，或者手动 `mail remote`
+补一轮。每轮结束会报「本次处理 N 封 / 还有 M 封待处理」——按收信时间**正序**处理，
+每轮最多 `remote.max_per_run` 封。
+
+> 期望：`mail watch` 启动后打印「常驻中：每 30 分钟收一轮」，每轮一行
+> 「HH:MM:SS  本次处理 N 封 / 还有 M 封待处理」。
+
+### 把报表收回本地（v6.22.4）
+
+```bash
+mail reports                 # 最近 30 天的日报/周报正文 → exports/mail-reports/
+mail reports --since 7d --out D:/备份/邮件
+```
+
+按主题前缀（`subject_prefix`）检索自己发出的邮件，**只存正文、不下载附件**；
+文件名用邮件日期，方便按时间翻。
+
+**三道身份关**：白名单（外人丢弃、不回信）→ 口令（`hmac.compare_digest`，错就回信说明）
+→ 服务商 `Authentication-Results` 里 **spf / dkim / dmarc 任一明确 fail 就丢**。
+另外一律拒绝自动回复、邮件列表、**转发信**；`To`/`Cc` 必须含 `remote.mailbox`（纯 Bcc 拒绝）。
+
+> 这三项依赖**收信服务商**在邮件头里写 `Authentication-Results`（QQ/163/Gmail 都写；
+> 自建 Postfix 要另装 OpenDKIM/OpenDMARC）。不写就记一条 `auth_headers=none` 放行——
+> 真正把关的是白名单 + 口令。SPF 只覆盖信封发件人、DKIM 只覆盖签名域，
+> **DMARC 才把 `From` 域名与两者对齐**，所以三项一起挡。
+
+**签名会被剥掉**（v6.22.5）：解析前先切掉邮件签名与引用块（`-- ` / `——` /
+`发自我的…` / `Sent from my…` / `在 2026年… 写道：` / `>` 引用行），
+只从第一个标记处截断，正文中间的短横线不受影响。
+
+**收信只走 TLS**：`tls: none` 直接拒绝（明文登录等于交授权码），证书用
+`create_default_context()` 校验。
+
+**`new` / `follow` 写库**：`remote.mode=apply` 且对应 `commands` 为 true 时才真写。
+项目定位三级——8 位 id 前缀 → 标题全等 → 关键词模糊；**多命中不猜**，回信列出候选 id。
+写入时**先继承当前快照的全部字段**，再覆盖邮件里给的：只写一句话不会把客户名、金额
+这些列抹成空。回信只给三项：`快照：xxxxxxxx` / `状态：…` / `下次跟进：…`。
+
+**幂等与节流（v6.22.14）**：指令合法时**先落 `Message-ID` 再写库**，回信失败也不会重复
+执行；`logs/mail-remote-seen.txt` 超过 5000 行只留最近一半。写库有频率上限
+（`max_writes_per_hour` 20 / `max_writes_per_day` 50），错口令回信同一发件人每小时一次。
+
+**取信边界**：只取 `HEADER + TEXT`，**不拉附件**；单封超过 `max_mail_kb`（默认 256KB）
+直接跳过。`folder` / `processed_folder` / `subject_tag` 里不许有引号、反斜与换行。
+
+**备份**：`mail config --purge-backups` 清掉 `mail.json.*.bak`——历史备份里可能留着
+迁移前的明文授权码。
+
+**幂等**：`Message-ID` 短哈希记在 `logs/mail-remote-seen.txt`，重放不再执行；
+先记日志再回信，回信失败也不会重复写库。处理完挪进 `processed_folder`（挪不了就标已读）。
+
+> 期望：发一封 `模板` → 回信字段清单来自 `fields.json`；口令错 → 回「口令不对」且库不变；
+> 外人发信 → 没有回信，`logs/mail-*.log` 只有一条 `remote_reject reason=not_allowed`。
 
 ### `tls` 三个值怎么选
 
@@ -120,9 +325,6 @@ mail config --no-allow-plaintext   # 收回许可
 
 `mail check` 会核对端口与 `tls` 是否匹配（465 配 `ssl`、587 配 `starttls`），
 `tls=none` 连公网会被当成配置错误直接报出来。
-
-`mail check` 会核对端口与 `tls` 是否匹配（465 配 `ssl`、587 配 `starttls`），
-配错了会直接指出来。
 
 ## 风险与边界（装之前先看一眼）
 

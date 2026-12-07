@@ -1,0 +1,104 @@
+# -*- coding: utf-8 -*-
+"""mail 配置体检工具（v6.22.8，类比 quick_config）：打印生效值、解释键、校验文件。
+
+钉住三件事：
+① 打印出来的配置里，口令与密码永远只有打码；
+② 不认识的键直接说"没找到"，并给出可查的键，不猜；
+③ 配置没填全（比如还没设授权码）也能看，不抛异常。
+"""
+import json
+
+import pytest
+
+from pm_workbench.tools.mail import config_core
+
+
+def _conf(**over):
+    data = {"protocol": "imap", "host": "imap.qq.com", "port": 993,
+            "user": "me@qq.com", "password": "明文授权码",
+            "password_source": "file",
+            "smtp_host": "smtp.qq.com", "smtp_port": 465, "tls": "ssl",
+            "to": ["me@qq.com"], "from": "", "subject_prefix": "[项目跟进]",
+            "weekdays_only": True, "digest": {"sections": ["due", "trend"]},
+            "remote": {"enabled": True, "mode": "dry-run",
+                       "mailbox": "me@qq.com",
+                       "allowed_senders": ["me@qq.com"],
+                       "token": "abcdef0123456789",
+                       "commands": {"template": True, "new": True,
+                                    "follow": False}}}
+    data.update(over)
+    return data
+
+
+def test_describe_masks_token():
+    lines = "\n".join(config_core.describe(_conf()))
+    assert "abcdef0123456789" not in lines          # 口令不能整串出现
+    assert "ab" in lines and "cdef0123456789" not in lines
+    assert "系统凭据管理器" in lines or "mail.json 明文" in lines
+
+
+def test_describe_lists_enabled_commands():
+    lines = "\n".join(config_core.describe(_conf()))
+    assert "template、new" in lines
+    assert "follow" not in lines.split("已开命令：")[1].split("\n")[0]
+
+
+def test_explain_known_and_unknown():
+    assert "收信服务器" in config_core.explain("host")
+    assert "口令" in config_core.explain("remote.token")
+    unknown = config_core.explain("remote.tokenx")
+    assert "没找到" in unknown
+
+
+def test_check_file_reports_problems(tmp_path):
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps({"tls": "bogus", "protocol": "imap",
+                             "host": "h", "user": "u", "to": ["a@b.c"],
+                             "password": "x"}),
+                 encoding="utf-8")
+    ok, lines = config_core.check_file(str(p))
+    assert ok is False
+    assert any("tls" in line for line in lines)
+
+
+def test_check_file_passes_on_good_config(tmp_path):
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps(_conf(), ensure_ascii=False), encoding="utf-8")
+    ok, lines = config_core.check_file(str(p))
+    assert ok is True and "通过" in lines[0]
+
+
+def test_describe_file_works_without_password(tmp_path):
+    """还没设授权码也能看配置——这正是用它排障的时机。"""
+    p = tmp_path / "mail.json"
+    data = _conf(password="", password_source="keyring")
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    ok, lines = config_core.describe_file(str(p))
+    assert ok is True
+    assert any("收信" in ln for ln in lines)
+
+
+def test_describe_file_handles_bad_json(tmp_path):
+    p = tmp_path / "mail.json"
+    p.write_text("{ 坏 json", encoding="utf-8")
+    ok, lines = config_core.describe_file(str(p))
+    assert ok is False and "JSON" in lines[0]
+
+
+def test_cli_show_explain_check(tmp_path, monkeypatch, capsys):
+    from pm_workbench.tools.mail import mail_core
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps(_conf(), ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(mail_core, "config_path", lambda base=None: str(p))
+
+    assert mail_cli.main(["config", "--show"]) == 0
+    out = capsys.readouterr().out
+    assert "收信：" in out and "abcdef0123456789" not in out
+
+    assert mail_cli.main(["config", "--explain", "remote.mode"]) == 0
+    assert "dry-run" in capsys.readouterr().out
+
+    assert mail_cli.main(["config", "--check"]) == 0
+    assert "通过" in capsys.readouterr().out
