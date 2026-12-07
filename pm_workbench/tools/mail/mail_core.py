@@ -22,6 +22,7 @@ from typing import Any
 from pm_workbench.core.config import CFG
 from pm_workbench.core.errors import UserError
 from pm_workbench.core import notifier
+from pm_workbench.tools.mail import mail_log
 
 
 CONFIG_NAME = "mail.json"
@@ -340,7 +341,10 @@ def build_test_message(conf: "dict | None" = None) -> tuple:
 
 
 # 真正发信：SMTP + TLS；失败一律翻成 UserError（附怎么排查）
+# 每封记一笔结构化日志：动作/结果/收件人数/耗时——正文与主题不入日志。
 def send(subject: str, body: str, conf: "dict | None" = None) -> str:
+    import time as _time
+    started = _time.perf_counter()
     c = conf or load_config()
     _ensure_transport_safe(c)
     password = c["password"]
@@ -369,15 +373,24 @@ def send(subject: str, body: str, conf: "dict | None" = None) -> str:
             server.login(c["user"], password)
             server.send_message(msg)
     except smtplib.SMTPAuthenticationError as e:
+        mail_log.record("send", level="ERROR", reason="auth",
+                        host=c["smtp_host"], port=c["smtp_port"],
+                        elapsed_ms=int((_time.perf_counter() - started) * 1000))
         raise UserError(
             "邮箱认证没通过",
             f"多半是授权码不对或已过期：重新生成后更新环境变量 "
             "重新生成授权码后更新 mail.json 的 password", detail=str(e)) from e
     except (smtplib.SMTPException, OSError) as e:
+        mail_log.record("send", level="ERROR", reason=type(e).__name__,
+                        host=c["smtp_host"], port=c["smtp_port"],
+                        elapsed_ms=int((_time.perf_counter() - started) * 1000))
         raise UserError(
             f"发信失败：{type(e).__name__}",
             f"检查 {c['smtp_host']}:{c['smtp_port']} 是否可达、tls 设置是否为 "
             f"ssl/starttls/none 之一、网络是否需要代理", detail=str(e)) from e
+    mail_log.record("send", host=c["smtp_host"], port=c["smtp_port"],
+                    tls=c["tls"], to_count=len(c["to"]),
+                    elapsed_ms=int((_time.perf_counter() - started) * 1000))
     return f"{c['smtp_host']}:{c['smtp_port']} → {len(c['to'])} 人"
 
 
