@@ -65,7 +65,14 @@ def _send_once(dry_run: bool = False) -> int:
     db = _open_db()
     try:
         if dry_run:
-            subject, body = core.build_digest(db)
+            # 预览也按 mail.json 的 digest 段渲染；没有配置文件就用默认区块
+            preview_conf: "dict | None"
+            try:
+                preview_conf = core.load_config()
+            except errors.UserError:
+                # 凭据还没填全也照样按区块渲染（preview 不联网）
+                preview_conf = core.load_digest_conf() or None
+            subject, body = core.build_digest(db, preview_conf)
             print(f"标题：{subject}")
             print()
             print(body)

@@ -27,6 +27,9 @@ from pm_workbench.tools.mail import mail_log
 
 CONFIG_NAME = "mail.json"
 
+# 日报正文的五个区块（v6.21.0）：只出计数，不给项目标题/客户名/id
+DIGEST_SECTIONS = ("due", "health", "stats", "funnel", "trend")
+
 # 常见邮箱的预设：协议 → (收信端口, 发信端口)。smtp 没有收信，只给发信。
 PRESETS = {
     "imap": {"port": 993, "smtp_port": 465, "tls": "ssl"},
@@ -54,6 +57,13 @@ TEMPLATE = {
     "subject_prefix": "[项目跟进]",
     "weekdays_only": True,
     "allow_plaintext": False,
+    # 每日报告邮件的内容区块（v6.21.0）：只出计数，不含任何项目信息。
+    # sections 里删掉哪项，正文就少哪一段；max_lines_per_section 控展示行数。
+    "digest": {
+        "sections": ["due", "health", "stats", "funnel", "trend"],
+        "max_lines_per_section": 8,
+        "trend_months": 3,
+    },
 }
 
 
@@ -164,6 +174,24 @@ def validate(data: dict) -> list:
         out.append(f"from 应该是邮箱地址，现在是 {sender!r}")
     if data.get("password") == "":
         out.append("password 是空的——填邮箱的第三方授权码（不是登录密码）")
+    dg = data.get("digest")
+    if dg is not None and not isinstance(dg, dict):
+        out.append("digest 要写成一个对象（见 mail init 的模板）")
+        return out
+    dg = dg or {}
+    secs = dg.get("sections")
+    if secs is not None:
+        if not isinstance(secs, list) or not secs:
+            out.append('digest.sections 要写数组，例如 ["due", "health", "stats"]')
+        else:
+            unknown = [x for x in secs if x not in DIGEST_SECTIONS]
+            if unknown:
+                out.append(f"digest.sections 里有不认识的区块："
+                           f"{'、'.join(map(str, unknown))}"
+                           f"（认识的是 {'、'.join(DIGEST_SECTIONS)}）")
+    months = dg.get("trend_months")
+    if months is not None and not (isinstance(months, int) and 2 <= months <= 24):
+        out.append(f"digest.trend_months 要写 2~24 的整数，现在是 {months!r}")
     return out
 
 
@@ -218,7 +246,29 @@ def load_config(path: "str | None" = None) -> dict:
         "prefix": str(data.get("subject_prefix") or "[项目跟进]"),
         "weekdays_only": bool(data.get("weekdays_only", True)),
         "allow_plaintext": bool(data.get("allow_plaintext", False)),
+        "digest": {
+            "sections": [x for x in ((data.get("digest") or {}).get("sections")
+                                     or DIGEST_SECTIONS) if x in DIGEST_SECTIONS],
+            "max_lines_per_section": int(
+                (data.get("digest") or {}).get("max_lines_per_section") or 8),
+            "trend_months": int(
+                (data.get("digest") or {}).get("trend_months") or 3),
+        },
     }
+
+
+# 只读 digest 段（不校验凭据）：预览时配置还没填全也能按区块渲染
+def load_digest_conf(path: "str | None" = None) -> dict:
+    import json
+    target = path or config_path()
+    try:
+        with open(target, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or not isinstance(data.get("digest"), dict):
+        return {}
+    return {"digest": data["digest"]}
 
 
 # 今天是工作日吗（周一到周五）；配置 weekdays_only=false 时永远算工作日
@@ -301,24 +351,126 @@ def write_config(updates: "dict | None" = None, path: "str | None" = None,
     return target
 
 
-# 正文：待跟进三档 + 一句"从哪儿改"。db 传 None 时只出说明（preview 无库也能看）
-def build_digest(db: Any) -> tuple:
+# ---------- 日报正文（v6.21.0）：只出计数，零项目信息 ----------
+# 每个区块返回若干行纯文本；谁都不许把项目标题/客户名/id 塞进来。
+
+def _digest_conf(conf: "dict | None") -> dict:
+    raw = (conf or {}).get("digest") or {}
+    secs = [x for x in (raw.get("sections") or DIGEST_SECTIONS)
+            if x in DIGEST_SECTIONS]
+    return {"sections": secs,
+            "max_lines": max(1, int(raw.get("max_lines_per_section") or 8)),
+            "months": max(2, min(24, int(raw.get("trend_months") or 3)))}
+
+
+# 待跟进：四档计数（逾期/今天/本周/未排期）
+def _sec_due(due: dict) -> list:
+    title, _lines = notifier.build_due_message(due)
+    return [f"  {title} / 未排期 {int(due.get('unscheduled') or 0)}"]
+
+
+# 健康度：分档计数 + 停滞计数（不算具体项目）
+def _sec_health(db: Any) -> list:
+    from datetime import date as _date, timedelta as _td
+    from pm_workbench.tools.db_analysis import algo_health
+
+    rows = db.conn.execute(
+        """SELECT p.title AS title,
+                  (SELECT MAX(s.snapshot_at) FROM snapshots s
+                    WHERE s.project_id = p.id) AS last_at
+           FROM projects p WHERE p.status = 'open'""").fetchall()
+    data = algo_health.compute(rows)
+    lines = [f"  {label}：{n} 个" for label, n in data["buckets"]]
+    cutoff = (_date.today() - _td(days=int(data["stale_days"]))).isoformat()
+    stale = db.conn.execute(
+        """SELECT COUNT(*) FROM projects p
+           WHERE p.status='open' AND date(COALESCE(
+             (SELECT MAX(s.snapshot_at) FROM snapshots s
+               WHERE s.project_id = p.id), '')) <= ?""", (cutoff,)).fetchone()[0]
+    lines.append(f"  停滞 ≥{data['stale_days']} 天：{int(stale)} 个")
+    return lines
+
+
+# 周期：本周 vs 上周的新增/跟进/关闭（只给计数与增减）
+def _sec_stats(db: Any) -> list:
+    from pm_workbench.tools.db_analysis import algo_stats
+
+    data = algo_stats.compute(db)
+
+    def fmt(now: int, before: int) -> str:
+        diff = int(now) - int(before)
+        tail = "持平" if diff == 0 else (f"+{diff}" if diff > 0 else f"{diff}")
+        return f"{int(now)}（{tail}）"
+
+    return ["  新增 " + fmt(data["this"]["new"], data["last"]["new"])
+            + "  跟进 " + fmt(data["this"]["snaps"], data["last"]["snaps"])
+            + "  关闭 " + fmt(data["this"]["closed"], data["last"]["closed"])]
+
+
+# 漏斗：各阶段数量与转化率（阶段名是配置里的类型，不是项目信息）
+def _sec_funnel(db: Any, max_lines: int) -> list:
+    from pm_workbench.core.config import CFG
+    from pm_workbench.tools.db_analysis import algo_funnel
+
+    statuses = [str(x) for x in (getattr(CFG, "status_options", None) or [])]
+    if not statuses:
+        return ["  （fields.json 里没有 status 类型的可选项）"]
+    rows = db.conn.execute(
+        """SELECT s.project_id, s.status, s.snapshot_at
+           FROM snapshots s JOIN projects p ON p.id = s.project_id
+           WHERE p.status = 'open'
+           ORDER BY s.project_id, s.snapshot_at""").fetchall()
+    entries = algo_funnel.entry_times(rows)
+    if not entries:
+        return ["  （还没有可统计的项目）"]
+    data = algo_funnel.stages(statuses, entries)[:max_lines]
+    return [f"  {s['status']}：{s['count']} 个（{s['rate']:.0f}%，"
+            f"平均 {s['avg_days']:.1f} 天）" for s in data]
+
+
+# 趋势：近 N 个月的新增/跟进/关闭（只给计数）
+def _sec_trend(db: Any, months: int) -> list:
+    from pm_workbench.tools.db_analysis import algo_trend
+
+    data = algo_trend.compute(db, months)
+    return [f"  {r['ym']}  新增 {r['new']}  跟进 {r['snaps']}  "
+            f"关闭 {r['closed']}" for r in data["rows"]]
+
+
+# 正文：五个区块按配置拼；db 传 None 时只出说明（preview 无库也能看）
+def build_digest(db: Any, conf: "dict | None" = None) -> tuple:
     if db is None:
-        return ("（没有打开数据库）", "没有可用的库，先确认 fields.json 与 .db 在同一目录。")
+        return ("（没有打开数据库）",
+                "没有可用的库，先确认 fields.json 与 .db 在同一目录。")
     due = db.due_projects()
     if not due.get("field"):
         return ("待跟进字段没配置",
-                "fields.json 里没有 role=next_followup 的日期字段，邮件没有内容可发。")
-    title, lines = notifier.build_due_message(due)
-    body = [f"待跟进（{title}）", ""]
-    body += [f"- {line}" for line in lines]
-    body += ["", f"数据日期：{due.get('today')}；本周截止 {due.get('week_end')}"]
-    for item in (due.get("overdue") or [])[:10]:
-        body.append(f"  逾期：{item['title']}（{item['days_overdue']} 天）")
-    for item in (due.get("today_items") or [])[:10]:
-        body.append(f"  今天：{item['title']}")
-    body += ["", "—— 由 pm_workbench 自动发送，回复不进系统。"]
-    return (f"{title}", "\n".join(body))
+                "fields.json 里没有 role=next_followup 的日期字段，"
+                "邮件没有内容可发。")
+    title, _lines = notifier.build_due_message(due)
+    cfg = _digest_conf(conf)
+    heads = {"due": "待跟进", "health": "跟进健康度（距上次跟进天数）",
+             "stats": "本周 vs 上周", "funnel": "阶段漏斗",
+             "trend": f"近 {cfg['months']} 个月趋势"}
+    body: list = []
+    for sec in cfg["sections"]:
+        if sec == "due":
+            lines = _sec_due(due)
+        elif sec == "health":
+            lines = _sec_health(db)
+        elif sec == "stats":
+            lines = _sec_stats(db)
+        elif sec == "funnel":
+            lines = _sec_funnel(db, cfg["max_lines"])
+        else:
+            lines = _sec_trend(db, cfg["months"])
+        body.append(heads[sec])
+        body.extend(lines)
+        body.append("")
+    body.append(f"数据日期：{due.get('today')}；本周截止 {due.get('week_end')}")
+    body.append("—— 由 pm_workbench 自动发送；回复不进系统"
+                "（要改数据请用 模板 / 跟进 两个命令）。")
+    return (title, chr(10).join(body))
 
 
 # 测试邮件正文：只报配置摘要（**不含密码**），用来确认 SMTP 通不通
@@ -396,5 +548,6 @@ def send(subject: str, body: str, conf: "dict | None" = None) -> str:
 
 # 一步到位：组装 + 发送；返回 (subject, 发送摘要)
 def send_due_digest(db: Any, conf: "dict | None" = None) -> tuple:
-    subject, body = build_digest(db)
-    return subject, send(subject, body, conf)
+    c = conf or load_config()
+    subject, body = build_digest(db, c)
+    return subject, send(subject, body, c)

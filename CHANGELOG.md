@@ -2,6 +2,21 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.21.0**（2026-12-07，日报改版：只出计数，零项目信息）
+  - **改了行为**：`build_digest()` 以前会列「逾期：<项目标题>（N 天）」最多 10 条，
+    现在**正文不含任何项目级信息**——没有项目标题、客户名、产品名、项目 id。
+    邮件正文对服务商与收件箱长期可见，日报不值得带业务明细
+  - 正文改成五个可配区块：`due`（四档计数）/ `health`（跟进天数分档 + 停滞数）/
+    `stats`（本周 vs 上周的新增、跟进、关闭）/ `funnel`（各阶段数量与转化率）/
+    `trend`（近 N 月计数）；`mail.json` 的 `digest.sections` 增删即生效
+  - `digest` 段支持 `sections` / `max_lines_per_section` / `trend_months`（2~24），
+    写错区块名或越界会在配置校验里报出来
+  - `mail preview` 不再要求凭据填全：没有合法 `mail.json` 时只读 `digest` 段渲染
+  - 复用分析模块的 compute 层（`algo_health` / `algo_stats` / `algo_funnel` /
+    `algo_trend`），不解析 CLI 文本
+  - 新增测试 8 条：正文无项目信息、区块开关、计数对账、健康度分档、空库不炸、
+    配置校验、预览不需要凭据
+
 - **v6.20.0**（2026-12-07，mail 模块有了可查的流水账）
   - 新增 `tools/mail/mail_log.py`：一行一条纯文本，追加到
     `logs/mail-YYYYMMDD.log`（保留 30 天）。格式沿用 `logs/run-*.log`：
