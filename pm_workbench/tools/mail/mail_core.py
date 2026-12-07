@@ -34,6 +34,9 @@ CONFIG_NAME = "mail.json"
 KEYRING_SERVICE = "pm_workbench/mail"
 PASSWORD_SOURCES = ("auto", "keyring", "env", "file")
 
+# 远程命令（v6.22.1）：本期只实现 模板 / 跟进；新建、查只留接口不响应
+REMOTE_COMMANDS = ("template", "followup", "create", "query", "reports")
+
 # 常见邮箱的预设：协议 → (收信端口, 发信端口)。smtp 没有收信，只给发信。
 PRESETS = {
     "imap": {"port": 993, "smtp_port": 465, "tls": "ssl"},
@@ -63,6 +66,20 @@ TEMPLATE = {
     "subject_prefix": "[项目跟进]",
     "weekdays_only": True,
     "allow_plaintext": False,
+    # 邮件驱动的远程操作（v6.22.1）：默认全关。口令写进指令最后一行 `口令=…`。
+    "remote": {
+        "enabled": False,
+        "mode": "dry-run",
+        "mailbox": "",
+        "allowed_senders": [],
+        "token": "",
+        "commands": {"template": True, "followup": False,
+                     "create": False, "query": False, "reports": False},
+        "folder": "INBOX",
+        "processed_folder": "pm-workbench",
+        "poll_minutes": 30,
+        "max_per_run": 20,
+    },
 }
 
 
@@ -120,6 +137,28 @@ def resolve_password(data: dict) -> tuple:
     if plain:
         return plain, "file"
     return "", ""
+
+
+# 生成一个新的远程口令（32 位十六进制），顺便写进 mail.json
+def new_remote_token(path: "str | None" = None) -> str:
+    import json
+    import secrets
+    token = secrets.token_hex(16)
+    target = path or config_path()
+    try:
+        with open(target, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return token
+    if not isinstance(data, dict):
+        return token
+    data.setdefault("remote", {})["token"] = token
+    try:
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except OSError:
+        pass
+    return token
 
 
 # 把 mail.json 里的明文密码搬进 keyring，然后清空该字段
@@ -256,6 +295,32 @@ def validate(data: dict) -> list:
                    "（推荐改成 auto 或 keyring，把授权码存进系统凭据管理器）")
     elif src == "env" and not data.get("allow_env_password"):
         out.append("password_source=env 时要同时把 allow_env_password 设成 true")
+    rm = data.get("remote")
+    if rm is not None and not isinstance(rm, dict):
+        out.append("remote 要写成一个对象（见 mail init 的模板）")
+        return out
+    rm = rm or {}
+    if rm.get("enabled"):
+        if not str(rm.get("mailbox") or "").strip():
+            out.append("remote.enabled=true 时必须填 remote.mailbox"
+                       "（本邮箱地址，用于校验收件人）")
+        if len(str(rm.get("token") or "")) < 16:
+            out.append("remote.enabled=true 时 remote.token 至少 16 位随机串"
+                       "（生成：mail remote token）")
+        if not (rm.get("allowed_senders") or []):
+            out.append("remote.enabled=true 时 remote.allowed_senders "
+                       "至少要一个发件人")
+    if str(rm.get("mode") or "dry-run") not in ("dry-run", "apply"):
+        out.append(f"remote.mode 只能是 dry-run / apply，现在是 {rm.get('mode')!r}")
+    cmds = rm.get("commands")
+    if cmds is not None and not isinstance(cmds, dict):
+        out.append("remote.commands 要写成一个对象")
+    elif isinstance(cmds, dict):
+        unknown = [k for k in cmds if k not in REMOTE_COMMANDS]
+        if unknown:
+            out.append(f"remote.commands 里有不认识的命令："
+                       f"{'、'.join(map(str, unknown))}"
+                       f"（认识的是 {'、'.join(REMOTE_COMMANDS)}）")
     return out
 
 
@@ -318,6 +383,27 @@ def load_config(path: "str | None" = None) -> dict:
         "prefix": str(data.get("subject_prefix") or "[项目跟进]"),
         "weekdays_only": bool(data.get("weekdays_only", True)),
         "allow_plaintext": bool(data.get("allow_plaintext", False)),
+        "remote": {
+            "enabled": bool((data.get("remote") or {}).get("enabled", False)),
+            "mode": str((data.get("remote") or {}).get("mode") or "dry-run"),
+            "mailbox": str((data.get("remote") or {}).get("mailbox") or "").strip(),
+            "allowed_senders": [
+                str(x).strip().lower()
+                for x in ((data.get("remote") or {}).get("allowed_senders") or [])],
+            "token": str((data.get("remote") or {}).get("token") or ""),
+            "commands": {str(k): bool(v) for k, v in
+                         ((data.get("remote") or {}).get("commands")
+                          or {"template": True}).items()
+                         if k in REMOTE_COMMANDS},
+            "folder": str((data.get("remote") or {}).get("folder") or "INBOX"),
+            "processed_folder": str(
+                (data.get("remote") or {}).get("processed_folder")
+                or "pm-workbench"),
+            "poll_minutes": int(
+                (data.get("remote") or {}).get("poll_minutes") or 30),
+            "max_per_run": int(
+                (data.get("remote") or {}).get("max_per_run") or 20),
+        },
     }
 
 
@@ -442,7 +528,10 @@ def build_test_message(conf: "dict | None" = None) -> tuple:
 
 # 真正发信：SMTP + TLS；失败一律翻成 UserError（附怎么排查）
 # 每封记一笔结构化日志：动作/结果/收件人数/耗时——正文与主题不入日志。
-def send(subject: str, body: str, conf: "dict | None" = None) -> str:
+# to / in_reply_to / references 是给远程回信用的：挂在原邮件下、只回给发件人
+def send(subject: str, body: str, conf: "dict | None" = None,
+         to: "list | None" = None, in_reply_to: "str | None" = None,
+         references: "str | None" = None) -> str:
     import time as _time
     started = _time.perf_counter()
     c = conf or load_config()
@@ -456,7 +545,11 @@ def send(subject: str, body: str, conf: "dict | None" = None) -> str:
     msg = EmailMessage()
     msg["Subject"] = f"{c['prefix']} {subject}" if c["prefix"] else subject
     msg["From"] = c["sender"]
-    msg["To"] = ", ".join(c["to"])
+    msg["To"] = ", ".join(to or c["to"])
+    if in_reply_to:
+        msg["In-Reply-To"] = in_reply_to
+    if references or in_reply_to:
+        msg["References"] = references or in_reply_to or ""
     msg["Date"] = formatdate(localtime=True)
     msg.set_content(body)
     server: Any
@@ -489,7 +582,7 @@ def send(subject: str, body: str, conf: "dict | None" = None) -> str:
             f"检查 {c['smtp_host']}:{c['smtp_port']} 是否可达、tls 设置是否为 "
             f"ssl/starttls/none 之一、网络是否需要代理", detail=str(e)) from e
     mail_log.record("send", host=c["smtp_host"], port=c["smtp_port"],
-                    tls=c["tls"], to_count=len(c["to"]),
+                    tls=c["tls"], to_count=len(to or c["to"]),
                     elapsed_ms=int((_time.perf_counter() - started) * 1000))
     return f"{c['smtp_host']}:{c['smtp_port']} → {len(c['to'])} 人"
 

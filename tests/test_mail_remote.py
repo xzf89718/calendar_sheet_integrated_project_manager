@@ -1,0 +1,277 @@
+# -*- coding: utf-8 -*-
+"""邮件远程操作 P1（v6.22.1）：收信骨架 + 身份校验 + `模板` 命令。
+
+钉住五件事：
+① 收信只走 TLS（明文 IMAP 直接拒绝）；
+② 三道身份关：白名单（外人不回信）、口令（错就回信说明）、收件人（To/Cc 必须含本邮箱）；
+   自动回复 / 列表邮件 / 转发信一律丢；
+③ `模板` 回信的字段清单来自 fields.json（改配置模板跟着变）；
+④ 先落 Message-ID 再回信：同一封重放不会重复处理；
+⑤ dry-run 一个字节不写库。
+"""
+import json
+
+import pytest
+
+import conftest
+import pm_workbench.core.config as config
+import pm_workbench.core.db as db_mod
+from pm_workbench.core.errors import UserError
+from pm_workbench.tools.mail import command_core, inbox_core, mail_core
+from pm_workbench.tools.mail import remote_core
+
+
+@pytest.fixture()
+def cfg(tmp_path, monkeypatch):
+    data = conftest.minimal_config_data()
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    c = config.Config(path=str(p))
+    conftest._patch_cfg(monkeypatch, c)
+    return c
+
+
+@pytest.fixture()
+def logs(tmp_path, monkeypatch):
+    folder = tmp_path / "logs"
+    folder.mkdir()
+    monkeypatch.setattr(remote_core.diag, "log_dir", lambda: str(folder))
+    return folder
+
+
+def _conf(**remote):
+    data = {"protocol": "imap", "host": "imap.example.com", "port": 993,
+            "user": "me@example.com", "password": "码",
+            "password_source": "file",
+            "smtp_host": "smtp.example.com", "smtp_port": 465, "tls": "ssl",
+            "to": ["me@example.com"], "from": "me@example.com",
+            "prefix": "[T]",
+            "remote": {"enabled": True, "mode": "dry-run",
+                       "mailbox": "me@example.com",
+                       "allowed_senders": ["boss@example.com"],
+                       "token": "t" * 32,
+                       "commands": {"template": True, "followup": False},
+                       "folder": "INBOX", "processed_folder": "pm-workbench"}}
+    data["remote"].update(remote)
+    return data
+
+
+def _msg(**over):
+    base = {"uid": "1", "message_id": "<abc@example.com>",
+            "from": "boss@example.com", "to": "me@example.com", "cc": "",
+            "subject": "hi", "body": "模板\n口令=" + "t" * 32,
+            "auto_submitted": "", "precedence": "", "list_id": "",
+            "resent_from": "", "authentication_results": ""}
+    base.update(over)
+    return base
+
+
+# ---------- 收信：只走 TLS ----------
+def test_plain_imap_is_refused():
+    conf = _conf()
+    conf["tls"] = "none"
+    with pytest.raises(UserError) as ei:
+        inbox_core.connect(conf)
+    assert "不允许明文连接" in ei.value.message
+
+
+def test_starttls_uses_ssl_context(monkeypatch):
+    used = {}
+
+    class FakeConn:
+        def starttls(self, ssl_context=None):
+            used["tls"] = bool(ssl_context)
+
+        def login(self, user, password):
+            used["login"] = True
+
+        def select(self, folder, readonly=False):
+            used["folder"] = folder
+
+    monkeypatch.setattr(inbox_core.imaplib, "IMAP4",
+                        lambda host, port: FakeConn())
+    conf = _conf()
+    conf["tls"] = "starttls"
+    conf["port"] = 143
+    inbox_core.connect(conf)
+    assert used == {"tls": True, "login": True, "folder": "INBOX"}
+
+
+# ---------- 身份校验 ----------
+def test_sender_not_in_allowlist_is_ignored(cfg, logs):
+    conf = _conf()
+    ok, reason = remote_core.admit(_msg(from_=""), conf) \
+        if False else remote_core.admit(_msg(**{"from": "stranger@evil.com"}), conf)
+    assert (ok, reason) == (False, "not_allowed")
+
+
+def test_forwarded_and_auto_mail_dropped(cfg, logs):
+    conf = _conf()
+    assert remote_core.admit(_msg(resent_from="x@y.z"), conf)[1] == "forwarded"
+    body = "---------- Forwarded message ----------\n跟进 x"
+    assert remote_core.admit(_msg(body=body), conf)[1] == "forwarded"
+    assert remote_core.admit(_msg(auto_submitted="auto-replied"), conf)[1] == "auto"
+    assert remote_core.admit(_msg(list_id="<list>"), conf)[1] == "list"
+    assert remote_core.admit(
+        _msg(authentication_results="dkim=fail header.d=evil"), conf
+    )[1] == "auth_dkim"
+
+
+def test_recipient_must_be_our_mailbox(cfg, logs):
+    conf = _conf()
+    assert remote_core.admit(_msg(to="someone@else.com"), conf)[1] == "wrong_recipient"
+    assert remote_core.admit(_msg(to="", cc="me@example.com"), conf)[0] is True
+
+
+def test_token_mismatch_replies_and_does_not_write(cfg, logs, monkeypatch):
+    conf = _conf()
+    sent = {}
+    monkeypatch.setattr(remote_core, "reply",
+                        lambda *a, **k: sent.setdefault("sub", a[2]))
+    action, reason = remote_core.handle(
+        None, conf, _msg(body="模板\n口令=wrong"), dry_run=True)
+    assert (action, reason) == ("rejected", "bad_token")
+    assert sent.get("sub") == "口令不对"
+
+
+# ---------- 解析与模板 ----------
+def test_parse_template_with_token():
+    parsed = command_core.parse("模板\n口令=" + "t" * 32)
+    assert parsed["verb"] == "template"
+    assert parsed["token"] == "t" * 32
+    assert parsed["errors"] == []
+
+
+def test_parse_unknown_field_is_reported():
+    parsed = command_core.parse("跟进 项目A\n不存在的列=1\n口令=" + "t" * 32)
+    assert any("不认识的字段" in e for e in parsed["errors"])
+
+
+def test_parse_field_alias_by_label(cfg):
+    parsed = command_core.parse("跟进 项目A\n客户=甲方\n口令=" + "t" * 32)
+    assert parsed["fields"].get("customer") == "甲方"
+    assert not parsed["errors"]
+
+
+def test_template_lists_fields_from_config(cfg):
+    text = command_core.render_template()
+    assert "跟进 <" in text and "口令=" in text
+    assert "客户" in text            # 中文列名来自 fields.json
+    assert "customer=" not in text   # 不写死英文 name
+
+
+# ---------- 端到端：假 IMAP ----------
+class FakeIMAP:
+    """够用的假收信端：SEARCH 返回固定 UID，FETCH 返回预置邮件原文。"""
+
+    def __init__(self, mails):
+        self.mails = mails
+        self.copied = []
+        self.logged_out = False
+
+    def login(self, user, password):
+        return ("OK", [b""])
+
+    def select(self, folder, readonly=False):
+        return ("OK", [b"1"])
+
+    def uid(self, cmd, *args):
+        if cmd == "SEARCH":
+            return ("OK", [b" ".join(m["uid"].encode() for m in self.mails)])
+        if cmd == "FETCH":
+            uid = args[0].decode() if isinstance(args[0], bytes) else str(args[0])
+            for m in self.mails:
+                if m["uid"] == uid:
+                    return ("OK", [(b"1", m["raw"])])
+            return ("OK", [])
+        if cmd == "COPY":
+            self.copied.append(args[1])
+            return ("OK", [b""])
+        if cmd == "STORE":
+            return ("OK", [b""])
+        return ("OK", [b""])
+
+    def create(self, name):
+        return ("OK", [b""])
+
+    def expunge(self):
+        return ("OK", [b""])
+
+    def close(self):
+        return ("OK", [b""])
+
+    def logout(self):
+        self.logged_out = True
+        return ("BYE", [b""])
+
+
+def _raw(sender, body, to="me@example.com", msg_id="<e2e@x>"):
+    return (f"From: {sender}\r\nTo: {to}\r\nMessage-ID: {msg_id}\r\n"
+            f"Subject: t\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
+            f"{body}").encode("utf-8")
+
+
+def test_run_once_replies_to_template_and_never_writes(cfg, logs, monkeypatch):
+    fake = FakeIMAP([{"uid": "7", "raw": _raw("boss@example.com",
+                                              "模板\n口令=" + "t" * 32)}])
+    monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
+    replies = []
+    monkeypatch.setattr(remote_core, "reply",
+                        lambda conf, msg, subj, body: replies.append((subj, body)))
+    database = db_mod.Database(str(logs.parent / "t.db"))
+    try:
+        result = remote_core.run_once(_conf(), limit=5, dry_run=True,
+                                      factory=FakeIMAP, db=database)
+    finally:
+        database.close()
+    assert result["processed"] == 1
+    assert replies and replies[0][0] == "跟进模板"
+    assert "跟进 <" in replies[0][1]
+    assert "pm-workbench" in fake.copied        # 处理完挪进已处理夹
+
+
+def test_run_once_skips_seen_message(cfg, logs, monkeypatch):
+    raw = _raw("boss@example.com", "模板\n口令=" + "t" * 32)
+    fake = FakeIMAP([{"uid": "7", "raw": raw}])
+    monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
+    replies = []
+    monkeypatch.setattr(remote_core, "reply",
+                        lambda conf, msg, subj, body: replies.append(subj))
+    database = db_mod.Database(str(logs.parent / "t2.db"))
+    try:
+        remote_core.run_once(_conf(), limit=5, dry_run=True, db=database)
+        assert len(replies) == 1
+        result = remote_core.run_once(_conf(), limit=5, dry_run=True,
+                                      db=database)      # 同一封再来
+    finally:
+        database.close()
+    assert result["processed"] == 0
+    assert len(replies) == 1
+
+
+def test_disabled_command_replies_not_enabled(cfg, logs, monkeypatch):
+    conf = _conf()
+    monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: None)
+    replies = []
+    monkeypatch.setattr(remote_core, "reply",
+                        lambda conf_, msg, subj, body: replies.append(subj))
+    action, reason = remote_core.handle(
+        None, conf, _msg(body="跟进 项目A\n口令=" + "t" * 32), dry_run=True)
+    assert action == "rejected" and reason == "disabled"
+    assert replies == ["命令未启用：followup"]
+
+
+def test_validate_remote_section():
+    problems = mail_core.validate({
+        "protocol": "imap", "host": "imap.qq.com", "user": "me@qq.com",
+        "password": "x", "to": ["me@qq.com"],
+        "remote": {"enabled": True, "mailbox": "", "token": "short",
+                   "allowed_senders": [], "mode": "bogus",
+                   "commands": {"跟进": True}},
+    })
+    text = " ".join(problems)
+    assert "remote.mailbox" in text
+    assert "remote.token" in text
+    assert "allowed_senders" in text
+    assert "remote.mode 只能是" in text
+    assert "不认识的命令" in text

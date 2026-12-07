@@ -109,6 +109,33 @@ def _cmd_log(a: argparse.Namespace) -> int:
     return 0
 
 
+# 处理一轮收信：dry-run 默认；--apply 才真写库
+def _cmd_remote(a: argparse.Namespace) -> int:
+    from pm_workbench.tools.mail import remote_core
+    conf = core.load_config()
+    if not (conf.get("remote") or {}).get("enabled"):
+        print("收信是关着的：mail.json 的 remote.enabled 改成 true 再试。",
+              file=sys.stderr)
+        return 1
+    dry = True if a.force_dry else not a.apply
+    if a.apply and conf["remote"].get("mode") != "apply":
+        print("提醒：配置里 mode 还是 dry-run；本轮按 --apply 真写库。")
+    limit = a.limit or int(conf["remote"].get("max_per_run") or 20)
+    try:
+        result = remote_core.run_once(conf, limit=limit, dry_run=dry)
+    except errors.UserError as e:
+        print(errors.render(e), file=sys.stderr)
+        return 1
+    if result.get("skipped"):
+        print("收信是关着的（remote.enabled=false）。")
+        return 0
+    print(f"本轮处理 {result['processed']} 封"
+          + ("（dry-run：没有写库）" if dry else ""))
+    for action, reason in result["actions"]:
+        print(f"  · {action}：{reason}")
+    return 0
+
+
 def _parse_at(at: str) -> tuple:
     hour, _, minute = str(at).partition(":")
     try:
@@ -203,6 +230,17 @@ def main(argv: "list | None" = None) -> int:
     cf.add_argument("--no-allow-plaintext", dest="cfg_allow_plaintext",
                     action="store_false", help="收回明文许可（默认就是关）")
 
+    rp = sub.add_parser(
+        "remote", help="处理一轮收信指令（模板 / 跟进）；默认 dry-run")
+    rp.add_argument("--limit", type=int, default=None,
+                    help="本轮最多处理几封（默认取 remote.max_per_run）")
+    rp.add_argument("--apply", action="store_true",
+                    help="无视 remote.mode，本轮真写库（谨慎）")
+    rp.add_argument("--dry-run", dest="force_dry", action="store_true",
+                    help="强制只回信不写库")
+    rsub = rp.add_subparsers(dest="remote_cmd")
+    rsub.add_parser("token", help="生成新的远程口令并写进 mail.json")
+
     lg = sub.add_parser(
         "log", help="查询流水账（只记动作与结果，不含邮件内容）")
     lg.add_argument("--days", type=int, default=1, help="看最近几天（默认 1）")
@@ -269,6 +307,13 @@ def main(argv: "list | None" = None) -> int:
         print(f"已写入邮件配置：{path}")
         print("这个文件含凭据，已 gitignore；别提交")
         return 0
+    if cmd == "remote":
+        if getattr(a, "remote_cmd", None) == "token":
+            token = core.new_remote_token()
+            print(f"新口令（已写进 mail.json 的 remote.token）：{token}")
+            print("把它存进手机备忘录；每封信最后一行写 `口令=" + token + "`")
+            return 0
+        return _cmd_remote(a)
     if cmd == "log":
         return _cmd_log(a)
     if cmd == "test":

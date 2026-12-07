@@ -2,6 +2,22 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.22.1**（2026-12-07，收信骨架 + 两个远程命令）
+  - 新增 `tools/mail/inbox_core.py`：IMAP 收信（**只走 TLS**，明文连接直接拒绝），
+    取未读、只取 text/plain 正文、处理完挪进 `processed_folder`（挪不了就标记已读）
+  - 新增 `tools/mail/command_core.py`：指令解析（纯函数）——只认 `模板` / `跟进`；
+    字段键认 `fields.json` 的 name / 中文 label / 导入别名，不认识的键整条报错
+  - 新增 `tools/mail/remote_core.py`：三道身份关（白名单 + 口令 +
+    `Authentication-Results`）、收件人校验、拒绝转发/自动回复/列表邮件；
+    `Message-ID` 幂等；先记日志再回信
+  - 新增命令：`mail remote [--limit N] [--dry-run|--apply]`、`mail remote token`
+  - `mail.json` 加 `remote` 段：默认 `enabled=false`、`mode=dry-run`，
+    `commands` 逐项开关（本期只有 template 默认开）
+  - 本期**不写库**：`跟进` 在 dry-run 下只回演练结果，`apply` 留到下一步
+  - 顺手修 README 里重复的小标题与重复段落
+  - 新增测试 14 条：明文 IMAP 拒绝、starttls 走证书校验、白名单/转发/自动回复/收件人、
+    口令错只回信、模板字段来自配置、假 IMAP 端到端、Message-ID 去重、命令未启用回信
+
 - **v6.22.0**（2026-12-07，授权码改存系统凭据管理器）
   - **keyring 变必装依赖**：`uv sync` 自动装；打包脚本 `--collect-all keyring`，
     打后自检会打印凭据后端名，后端不可用直接算「问题」

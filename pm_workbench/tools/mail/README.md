@@ -86,7 +86,7 @@ mail log --prune                # 顺手删掉 30 天前的流水账
 
 写盘失败一律静默——日志坏了不能连累发信。
 
-## 安全边界（传什么、谁看得见）## 安全边界（传什么、谁看得见）
+## 安全边界（传什么、谁看得见）
 
 **传输是加密的，内容是明文**——这是 SMTP 邮件的常态，不是本工具的疏漏。
 
@@ -98,9 +98,76 @@ mail log --prune                # 顺手删掉 30 天前的流水账
   收发双方都得配证书/密钥，成本不划算）。
 - **结论**：摘要里有客户名、产品、跟进要点。**邮件服务商看得见这些内容**，
   对方邮箱也一样。需要保密的材料别指望这封邮件。
-- **凭据**：`mail.json` 里 `password`（第三方授权码）是**明文**，保护手段只有
-  "不进版本库"（已 gitignore）。别把它拷给别人、别提交、别放进共享盘。
-  `mail config --password xxx` 会留在 shell 历史里，共享机器上注意。
+- **凭据**：v6.22.0 起授权码存**系统凭据管理器**（`mail config --ask-password`），
+  `mail.json` 里不再有明文；旧配置用 `mail config --migrate` 搬过去。
+  环境变量 `PW_MAIL_PASSWORD` 默认关闭，要用得显式 `allow_env_password: true`。
+
+## 凭据怎么存（v6.22.0，keyring 必装）
+
+授权码存进操作系统的凭据管理器（Windows 凭据管理器 / macOS Keychain /
+Linux Secret Service），`mail.json` 只留 `password_source` 说明从哪儿取。
+
+```bash
+mail config --user me@qq.com --ask-password   # 交互输入（不回显），直接进凭据管理器
+mail config --migrate                         # 旧明文一键搬进凭据管理器并清空文件字段
+mail check                                    # 会打印「授权码来源：…」
+```
+
+解析顺序：**keyring → 环境变量（默认关）→ `mail.json` 明文兜底**。
+取不到密码会报「取不到邮箱授权码」并列出三条路。
+
+> 期望：`--migrate` 之后 `mail.json` 里 `password` 为空、`password_source` 是 `keyring`。
+
+## 远程收信：只开两个命令（v6.22.1）
+
+程序可以读你自己的邮箱，执行**两个**指令：`模板` 与 `跟进`。其余（新建 / 查 / 报表）
+只留接口，`remote.commands` 默认 false，收到只回「这条命令没启用」。
+
+```json
+"remote": {
+  "enabled": true,
+  "mode": "dry-run",
+  "mailbox": "pm-x7k2@your-mail.com",
+  "allowed_senders": ["you@qq.com"],
+  "token": "<mail remote token 生成>",
+  "commands": {"template": true, "followup": false,
+               "create": false, "query": false, "reports": false},
+  "folder": "INBOX", "processed_folder": "pm-workbench",
+  "poll_minutes": 30, "max_per_run": 20
+}
+```
+
+指令（**口令单独一行、放最后**）：
+
+```text
+模板
+口令=32位随机串
+```
+
+```text
+跟进 3f9a12cd
+上周已发报价，等回复。
+口令=32位随机串
+```
+
+```bash
+mail remote token     # 生成 32 位口令并写进 mail.json
+mail remote           # 处理一轮未读（默认 dry-run：只回信不写库）
+mail remote --apply   # 这一轮真写库
+```
+
+**三道身份关**：白名单（外人丢弃、不回信）→ 口令（`hmac.compare_digest`，错就回信说明）
+→ 服务商 `Authentication-Results` 里 spf/dkim 明确 fail 就丢。另外一律拒绝自动回复、
+邮件列表、**转发信**；`To`/`Cc` 必须含 `remote.mailbox`（纯 Bcc 拒绝）。
+
+**收信只走 TLS**：`tls: none` 直接拒绝（明文登录等于交授权码），证书用
+`create_default_context()` 校验。
+
+**幂等**：`Message-ID` 短哈希记在 `logs/mail-remote-seen.txt`，重放不再执行；
+先记日志再回信，回信失败也不会重复写库。处理完挪进 `processed_folder`（挪不了就标已读）。
+
+> 期望：发一封 `模板` → 回信字段清单来自 `fields.json`；口令错 → 回「口令不对」且库不变；
+> 外人发信 → 没有回信，`logs/mail-*.log` 只有一条 `remote_reject reason=not_allowed`。
 
 ### `tls` 三个值怎么选
 
@@ -120,9 +187,6 @@ mail config --no-allow-plaintext   # 收回许可
 
 `mail check` 会核对端口与 `tls` 是否匹配（465 配 `ssl`、587 配 `starttls`），
 `tls=none` 连公网会被当成配置错误直接报出来。
-
-`mail check` 会核对端口与 `tls` 是否匹配（465 配 `ssl`、587 配 `starttls`），
-配错了会直接指出来。
 
 ## 风险与边界（装之前先看一眼）
 
