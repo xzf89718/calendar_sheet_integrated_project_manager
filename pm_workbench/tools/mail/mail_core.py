@@ -77,7 +77,8 @@ TEMPLATE = {
         "max_lines_per_section": 8,
         "trend_months": 3,
     },
-    # 邮件驱动的远程操作（v6.22.1）：默认全关。口令写进指令最后一行 `口令=…`。
+    # 邮件驱动的远程操作：默认全关。口令写在**主题**里：
+    # pm_workbench 动作 口令 [标识]（8~16 位，正文不放口令）。
     "remote": {
         "enabled": False,
         "mode": "dry-run",
@@ -157,7 +158,7 @@ def resolve_password(data: dict) -> tuple:
     return "", ""
 
 
-# 生成一个新的远程口令（32 位十六进制），顺便写进 mail.json
+# 生成一个新的远程口令（16 位十六进制，落在 8~16 位限制内），写进 mail.json
 def new_remote_token(path: "str | None" = None) -> str:
     import json
     import secrets

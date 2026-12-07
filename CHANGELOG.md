@@ -2,6 +2,21 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.22.19**（2026-12-08，配置说明全面对账）
+  - **mail 侧**：`mail config --explain` 的 `remote.token` 还写着"32 位随机串、
+    每封信最后一行写口令=…"——已改成「8~16 位，写在**主题**里」；补齐
+    `remote.subject_tag` / `max_mail_kb` / `max_writes_per_hour` / `max_writes_per_day` /
+    `bad_token_replies_per_hour` 五项说明；`remote.commands` 注明动作写大写、本期只开两个
+  - `tls` 说明补一句"收信（IMAP）一律要求 TLS，none 只可能用于本机 SMTP"
+  - 源码里三处过时注释（`mail_core` 模板注释、`new_remote_token` 的"32 位"、
+    `command_core`/`remote_core` 的"口令=… 单独一行"）一并改掉
+  - `mail remote token` 的输出提示改成主题写法
+  - **quick_config 侧**：`search.fts_fields` 的报错示例不再写死 `followup_note`/`brief`
+    （改用占位名），并补"改完要跑 db_migrate reindex"；README 里虚构的
+    `KNOWN_FEATURES` 换成真实实现 `FEATURE_DEFAULTS` / `missing_features()` / `audit()`，
+    并写清"哪些段属于案例特定、不在检测范围"
+  - `docs/tasks/task_mail.md` 里三处 32 位/最后一行同步更新
+
 - **v6.22.18**（2026-12-08，`--ask-password` 在 Git Bash 下读不到键盘）
   - 根因：Windows 的 `getpass` 走 `msvcrt` 读**控制台**，在 mintty/Git Bash 里拿不到按键，
     用户敲完回车只看到"没读到内容"，或者干脆以为存进去了

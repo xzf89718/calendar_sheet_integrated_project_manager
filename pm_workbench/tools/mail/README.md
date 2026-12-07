@@ -248,7 +248,7 @@ mail check                                    # 连一次试试（--connect）�
 但主题里的标记不能省。回信主题同样带 `pm_workbench`，在邮箱里是一串。
 
 ```bash
-mail remote token     # 生成 32 位口令并写进 mail.json
+mail remote token     # 生成 16 位口令（8~16 位合法）并写进 mail.json
 mail remote           # 处理一轮未读（默认 dry-run：只回信不写库）
 mail remote --apply   # 这一轮真写库
 mail watch --interval 30   # 常驻：每 30 分钟一轮（Ctrl+C 退出）

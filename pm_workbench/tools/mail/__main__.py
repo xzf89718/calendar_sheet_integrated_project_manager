@@ -542,7 +542,7 @@ def main(argv: "list | None" = None) -> int:
         if getattr(a, "remote_cmd", None) == "token":
             token = core.new_remote_token()
             print(f"新口令（已写进 mail.json 的 remote.token）：{token}")
-            print("把它存进手机备忘录；每封信最后一行写 `口令=" + token + "`")
+            print("把它存进手机备忘录；主题写成 `pm_workbench 动作 " + token + " [标识]`")
             return 0
         return _cmd_remote(a)
     if cmd == "log":

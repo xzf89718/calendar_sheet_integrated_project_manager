@@ -319,7 +319,9 @@ def validate_config_issues(data: object) -> list[dict]:
         if list_fields is not None:
             if not isinstance(list_fields, list) or not list_fields:
                 add("search.fts_fields", "search.fts_fields 要写字段名数组",
-                    '例如 ["followup_note", "brief"]；不写=所有长文本字段')
+                    '例如 ["字段一", "字段二"]（填 fields 里的 name）；'
+                    '不写=所有 text/longtext 字段。改完要跑 '
+                    'db_migrate reindex 才生效')
             else:
                 for f in list_fields:
                     if f not in names:
