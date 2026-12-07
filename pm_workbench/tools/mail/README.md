@@ -222,7 +222,8 @@ mail check                                    # 连一次试试（--connect）�
 
 标记支持三种写法：`pm_workbench NEW …`、`[pm_workbench] NEW …`、`【pm_workbench】NEW …`。
 
-**主题只有三样东西：标记 + 动作 + 口令（8~16 位）**；正文不再写口令。
+**主题格式：`pm_workbench <动作> <口令> [标识]`**——口令 8~16 位；标识是**不带空格**的
+一段文字（项目 8 位 id 或标题关键词），方便在邮箱列表里一眼认出是哪条。正文不再写口令。
 
 ```text
 主题：pm_workbench TEMPLATE K7p2Xq9v
@@ -230,15 +231,15 @@ mail check                                    # 连一次试试（--connect）�
 ```
 
 ```text
-主题：pm_workbench NEW K7p2Xq9v
+主题：pm_workbench NEW K7p2Xq9v 甲方报价单
 正文：
 客户=甲方集团
 产品=报价单
 ```
 
 ```text
-主题：pm_workbench FOLLOW K7p2Xq9v
-正文第一行：3f9a12cd
+主题：pm_workbench FOLLOW K7p2Xq9v 3f9a12cd
+正文：
 上周已发报价，等回复。
 ```
 

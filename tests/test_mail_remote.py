@@ -131,22 +131,24 @@ def test_fetch_uses_subject_criteria(logs):
     assert TAG in str(seen["criteria"])
 
 
-# ---------- 主题三件套 ----------
-def test_subject_has_tag_verb_token():
+# ---------- 主题四段：标记 / 动作 / 口令 / 标识 ----------
+def test_subject_has_tag_verb_token_ident():
+    assert command_core.parse_subject(f"{TAG} NEW {TOKEN} 甲方报价单", TAG) == \
+        ("new", TOKEN, "甲方报价单", "")
     assert command_core.parse_subject(f"{TAG} NEW {TOKEN}", TAG) == \
-        ("new", TOKEN, "")
+        ("new", TOKEN, "", "")
 
 
 def test_subject_without_token_is_rejected():
-    verb, token, err = command_core.parse_subject(f"{TAG} NEW", TAG)
+    verb, token, _ident, err = command_core.parse_subject(f"{TAG} NEW", TAG)
     assert verb == "" and token == ""
     assert "少了口令" in err
 
 
 def test_token_length_is_bounded():
-    assert "8~16" in command_core.parse_subject(f"{TAG} NEW short", TAG)[2]
-    assert command_core.parse_subject(f"{TAG} NEW " + "x" * 17, TAG)[2]
-    assert command_core.parse_subject(f"{TAG} NEW " + "x" * 8, TAG)[2] == ""
+    assert "8~16" in command_core.parse_subject(f"{TAG} NEW short", TAG)[3]
+    assert command_core.parse_subject(f"{TAG} NEW " + "x" * 17, TAG)[3]
+    assert command_core.parse_subject(f"{TAG} NEW " + "x" * 8, TAG)[3] == ""
 
 
 def test_subject_tag_case_insensitive_and_brackets():
@@ -179,7 +181,7 @@ def test_unknown_field_is_reported(cfg):
 
 def test_template_uses_subject_and_lists_fields(cfg):
     text = command_core.render_template()
-    assert "pm_workbench FOLLOW <你的口令>" in text
+    assert "pm_workbench FOLLOW <口令> <项目标识>" in text
     assert "客户" in text                # 中文列名来自 fields.json
     assert "口令=" not in text           # 正文不再要口令
 
@@ -319,7 +321,7 @@ def test_run_once_replies_to_template_and_never_writes(tmp_path, cfg, logs,
         db.close()
     assert result["processed"] == 1
     assert replies and replies[0][0] == "跟进模板"
-    assert "pm_workbench FOLLOW <你的口令>" in replies[0][1]
+    assert "pm_workbench FOLLOW <口令> <项目标识>" in replies[0][1]
     assert "pm-workbench" in fake.copied       # 挪进已处理夹
 
 
