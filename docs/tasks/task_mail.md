@@ -1,0 +1,210 @@
+# 任务：mail 模块（发信 / 收信 / 流水账 / 日报改版）
+
+> 最后核对：2026-12-07（v6.20.0 基线）
+> 验证方式：`uv run python -m pytest tests/test_runlog_mailer.py tests/test_mail_log.py -q`
+> 用途：动邮件相关的东西先读这里；口径与"哪些能做、哪些只留接口"都在本文。
+> 相关红线：AGENTS ①-11（不读仓库外配置）、②（危险动作）、⑨（可变框架）
+
+## 1. 定位
+
+mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
+**把待跟进摘要发到邮箱，并（可选）从邮箱读回指令改库**。
+
+产品承诺不变：不联网监听端口、不上传数据、无遥测。邮件是唯一进出口。
+
+## 2. 现状（v6.20.0）
+
+| 能力 | 实现 | 备注 |
+|---|---|---|
+| 发信 | `mail_core.send()` | SMTP + TLS（ssl/starttls），`tls=none` 有明文护栏（非本机拒绝） |
+| 预览 | `mail preview` / `mail send --dry-run` | 只打印，不发 |
+| 体检 | `mail check [--connect]` | 连一次不发信 |
+| 常驻 / 计划任务 | `mail serve` / `mail schedule install` | 只在工作日发（`weekdays_only`） |
+| 流水账 | `mail_log.record()` + `mail log` | 一行一条纯文本，只追加，`grep` 可读（见 §6） |
+| **收信** | **没有** | 全仓无 `imaplib` / `poplib` |
+
+配置在 `<BASE_DIR>/mail.json`（已 gitignore：含第三方授权码）。`fields.json` 管业务形态，两者不混。
+
+## 3. 每日/每周报告邮件（**改版口径**）
+
+### 3.1 安全口径（硬性）
+
+**正文里不得出现任何项目级信息**：不出现项目标题、客户名、产品名、项目 id、跟进正文片段。
+只允许出现**类型与数量**：分档名、阶段名、月份、计数、百分比、天数阈值。
+
+理由：邮件正文对服务商与邮箱长期可见；日报是"每天的例行推送"，不值得带业务明细。
+
+> 现状与差距：`build_digest()` 现在会列「逾期：<项目标题>（N 天）」最多 10 条，
+> **改版时要删掉这段**，换成计数。
+
+### 3.2 内容区块（全部可配置开关）
+
+`mail.json` 新增：
+
+```json
+"digest": {
+  "sections": ["due", "health", "stats", "funnel", "trend"],
+  "max_lines_per_section": 8,
+  "trend_months": 3
+}
+```
+
+| 区块 | 内容（只出数字） | 数据来源（复用 compute 层，别解析 CLI 文本） |
+|---|---|---|
+| `due` | 逾期 / 今天 / 本周 / 未排期四个计数 | `db.due_projects()` |
+| `health` | 距上次跟进天数分档计数 + "停滞"条数 | `db_analysis/algo_health.compute()`；分档来自 `fields.json` 的 `analysis.health.buckets`、`stale_days` |
+| `stats` | 本周 vs 上周：新增 / 跟进 / 关闭三个计数与增减 | `db_analysis/algo_stats.compute()` |
+| `funnel` | 各阶段项目数与相邻阶段转化率（阶段名来自 `status` 的 choices） | `db_analysis/algo_funnel.stages()` |
+| `trend` | 近 N 个月：每月新增 / 跟进 / 关闭计数（+ 环比） | `db_analysis/algo_trend.months()` 与 `delta()` |
+
+渲染规则：纯文本窄表，数字右对齐；某区块无数据就写一句"（无）"，不要空段落；
+区块顺序按 `sections` 数组；`max_lines_per_section` 限制漏斗/趋势的展示行数。
+
+### 3.3 主题与落款
+
+- 主题：`<subject_prefix> 待跟进 逾期3/今天2/本周5`（仍是计数，不带项目）
+- 落款固定一句："—— 由 pm_workbench 自动发送；回复不进系统（要改数据请用 §4 的两个命令）。"
+
+## 4. 远程命令（**只开两个**）
+
+已注册专用邮箱（收信只用它）。**本期只实现两个命令**，其余一律只留函数接口。
+
+### 4.1 启用的命令
+
+| 命令 | 用途 | 回信 |
+|---|---|---|
+| `模板`（别名 `template`） | 要一份"跟进填写模板" | 回一份照着填就能用的模板（字段来自 `fields.json`：`label`、是否多行、choices） |
+| `跟进 <项目选择器>` + 正文 | 给已有项目加一条跟进 | 回"已记录 + 快照 id + 该项目当前状态摘要（只到字段级）" |
+
+`模板` 的样子（由配置生成，不写死字段名）：
+
+```text
+跟进 <这里填项目：8 位 id 或标题关键词>
+（下面写这次跟进的内容，可多行）
+
+—— 可选：逐字段写
+客户=甲方集团
+产品=报价单
+下次跟进=2026-12-15
+```
+
+回填后回信即可；字段键认 `fields.json` 的 `name` / 中文 `label` / 导入别名表；
+值走 `validate_snapshot_fields()`，报错回信指到字段。
+
+### 4.2 只留接口、不响应
+
+以下命令**留函数签名与配置位**，`enabled=false` 时收到对应指令只回一句
+「这条命令没启用（mail.json 的 remote.commands）」，**不执行、不写库**：
+
+| 命令 | 现状 |
+|---|---|
+| `新建` | 有解析函数与建库函数（`Database.create_project`），默认关闭 |
+| `查` | 有解析函数与查询函数，默认关闭 |
+| `报表` | 留给 §5 的报表归档，默认关闭 |
+
+### 4.3 启用哪些命令也由 mail.json 决定
+
+```json
+"remote": {
+  "enabled": true,
+  "mode": "dry-run",
+  "mailbox": "you@your-mail.com",
+  "allowed_senders": ["you@qq.com"],
+  "token": "<32 位随机串>",
+  "commands": {"template": true, "followup": true,
+               "create": false, "query": false, "reports": false},
+  "folder": "INBOX",
+  "processed_folder": "pm-workbench",
+  "poll_minutes": 30,
+  "max_per_run": 20
+}
+```
+
+规则：`remote.enabled=false` → 完全不收信；某命令 `false` → 不执行只回"未启用"；
+`mode=dry-run` → 全部只回"将会做什么"，一个字节不写库。
+
+### 4.4 身份校验（三道关，缺一不可）
+
+| 关 | 做法 | 失败时 |
+|---|---|---|
+| 白名单 | `allowed_senders` 精确地址（大小写不敏感），不做域名通配 | **丢弃、不回信**（避免被探测邮箱活性） |
+| 口令 | 指令最后一行 `口令=xxxx`，`hmac.compare_digest` 比较 | 回信"口令不对"，不执行 |
+| 认证头 | 服务商写的 `Authentication-Results`：`spf`/`dkim` 明确 fail → 丢；头不存在 → 记日志放行 | 同上 |
+
+另外**一律拒绝**：`Auto-Submitted` / `Precedence: bulk|auto_reply`、带 `List-Id`、
+**转发信**（`Resent-From` 或正文出现转发分隔线）。收件人校验：`To`/`Cc` 必须含
+`remote.mailbox`；纯 Bcc 投递拒绝。
+
+### 4.5 调度与积压
+
+电脑不常开：开着时 `mail watch --interval 30` 每 30 分钟一轮；也可以
+`mail remote [--limit N] [--since 7d] [--dry-run]` 手动补一轮。
+
+- 按收信时间**正序**处理；每轮最多 `max_per_run` 封；
+- **先落 `Message-ID` 日志、再回信**：回信失败也不能重复执行；
+- 每轮结束记一笔「本次 N 封 / 还有 M 封」。
+
+## 5. 报表邮件归档（可选，最后做）
+
+`mail reports [--since 30d]`：把主题带 `subject_prefix` 的**自己发出的**报表邮件取回，
+正文落 `exports/mail-reports/YYYY-MM-DD.txt`，周报 xlsx 附件一并落盘。默认关闭
+（`remote.commands.reports=false` 与 `mail reports` 都按需开）。
+
+## 6. 流水账（已实现，v6.20.0）
+
+- 文件：`logs/mail-YYYYMMDD.log`，**一行一条纯文本**，只追加不覆盖，保留 30 天
+- 格式：`时间 级别 事件 k=v ... pid=N`
+- 事件名约定：`send` / `preview` / `digest` / `check` / `serve_start` / `skip` /
+  `schedule` / `remote_reject` / `remote_ok` / `remote_err`
+- 查询：`mail log [--days N] [--event E] [--level L] [--limit N] [--stats] [--prune]`，
+  也可以直接 `grep ERROR logs/mail-*.log`
+- **隐私红线（代码强制）**：`DENY_KEYS` 丢弃正文/主题/字段值/口令/附件名；
+  邮箱打码成 `a***@example.com`；Message-ID 只存 12 位哈希；单值超 120 字截断
+
+## 7. 安全红线（实现必须守）
+
+1. 只读 `remote.folder`；不下载附件（§5 的归档除外，且只从**自己发出的**邮件取）；不解析 HTML。
+2. 发件人三道关 + 收件人校验 + 拒绝转发/自动回复/列表邮件（§4.4）。
+3. 邮件内容一律不可信：字段名必须来自 `fields.json`；值走 `validate_snapshot_fields()`；
+   SQL 全参数化；绝不拼 shell / 路径。
+4. 写库只走 `Database` 公开方法（快照父指针、FTS、回收站语义自动正确）。
+5. 限流：每封 ≤1 条指令、每轮 ≤20 封、每小时 ≤20 次写操作、每天 ≤50。
+6. **专用邮箱**：IMAP 授权码通常能读整箱邮件，禁止用常用邮箱；文档与配置示例都要写这句。
+7. 日志不记内容（§6）；回信回显字段值截断 200 字。
+
+## 8. 分步实施
+
+| 步 | 内容 | 验收 | 估时 |
+|---|---|---|---|
+| **P1** | `inbox_core`（IMAP 取未读/标记/移动）+ 三道校验 + `模板` 命令 + `mail remote --dry-run` | 发一封 `模板`，收到模板；白名单外/口令错/转发信都没反应或明确拒绝；库不动 | 1 天 |
+| **P2** | `跟进` 命令：项目定位（8 位 id → 标题 → 关键词）+ 歧义回信 + `apply` 写入 | 手机发一封，桌面端能看到新快照（带父指针、进 FTS） | 1 天 |
+| **P3** | **日报改版**（§3）：去掉项目标题，只出计数；五个区块可配置 | `mail preview` 正文里不出现任何项目标题/客户名；关掉某区块后该段消失 | 0.5 天 |
+| **P4** | `mail watch --interval 30` + `mail schedule` 接入 + 积压调优 | 攒 20 封按序处理、不重复；回信带积压数 | 0.5 天 |
+| **P5** | `mail reports` 报表归档（可选） | 近 7 天报表落到 `exports/mail-reports/` | 0.5 天 |
+
+合计约 **3.5 天**。P1 不通（收信/校验）后面都不用做；P3 可以独立先做（不依赖邮箱）。
+
+## 9. 验收清单
+
+- [ ] 日报正文零项目信息：`grep` 不到任何项目标题、客户名、项目 id
+- [ ] `digest.sections` 增删区块后，`mail preview` 的输出跟着变
+- [ ] 白名单外发信 → 无回信、无写库、日志只有 `remote_reject` 一条
+- [ ] 口令错 → 回信"口令不对"，库不变
+- [ ] `模板` 回信里的字段与 `fields.json` 一致（改配置后模板跟着变）
+- [ ] `跟进` 成功 → 回信含快照 id；桌面端能看到该快照且父指针正确
+- [ ] 同一封邮件重跑一次 → 不重复写（`Message-ID` 日志生效）
+- [ ] `remote.commands.create=false` 时发 `新建` → 回"未启用"，库不变
+- [ ] 日志无正文、地址打码、超长截断
+
+## 10. 待补信息
+
+1. 专用邮箱地址与 IMAP 服务商（QQ / 163 / 自建？）——配 `remote.mailbox/host` 用
+2. `remote.token` 的生成方式：给 `mail remote token` 子命令生成 32 位随机串？
+3. 日报的发送频率：仍按 `weekdays_only`（工作日每天一封）？
+4. `跟进` 成功后回信的摘要粒度：只回"已记录 + 快照 id"，还是回该项目的字段摘要？
+5. 报表归档要不要连周报 xlsx 附件一起落盘
+
+## 11. 变更记录
+
+- 2026-12-07：建文件。汇总此前讨论：只开两个远程命令（模板 / 跟进）、其余留接口；
+  日报改版为零项目信息、五区块可配置；流水账已落地（v6.20.0）；收信仍是空白。
