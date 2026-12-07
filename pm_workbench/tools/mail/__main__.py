@@ -40,6 +40,60 @@ def _open_db() -> "Database":
     return Database(os.path.join(BASE_DIR, CFG.db_name))
 
 
+# 交互输入授权码：不回显、输两次比对；终端不支持隐藏时明确告知会显示
+def _ask_secret() -> str:
+    import getpass
+    import sys
+    import warnings
+
+    # 管道/重定向里 getpass 读不到键盘（Git Bash 常见）：先说清楚，别让人白敲
+    try:
+        interactive = sys.stdin.isatty()
+    except Exception:
+        interactive = False
+    if not interactive:
+        print("这个终端不是交互终端（stdin 被重定向，Git Bash 常见），"
+              "键盘输入拿不到。")
+        print("两条路：① 用 mail gui 的「设置授权码…」（弹窗里输入，最稳）；"
+              "② 在 CMD / PowerShell 里重跑本命令。")
+        return ""
+
+    print("邮箱第三方授权码（输入时屏幕不显示任何字符，这是正常的；"
+          "输完按回车）。")
+    for attempt in range(3):
+        try:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                first = getpass.getpass("  授权码：").strip()
+            if any(issubclass(w.category, getpass.GetPassWarning)
+                   for w in caught):
+                print("  提示：这个终端不支持隐藏输入，你打的字会显示出来。")
+        except (EOFError, KeyboardInterrupt):
+            print("已取消。")
+            return ""
+        if not first:
+            print("  没读到内容（这个终端挡了隐藏输入）。")
+            if attempt < 1:
+                continue                    # 先再试一次隐藏输入
+            print("  改用可见输入：你打的字会显示在屏幕上。")
+            try:
+                first = input("  授权码（会显示）：").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("已取消。")
+                return ""
+            if not first:
+                continue
+        try:
+            second = getpass.getpass("  再输一次确认：").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("已取消。")
+            return ""
+        if first == second:
+            return first
+        print(f"  两次不一致（第 {attempt + 1} 次），请重输。")
+    return ""
+
+
 def _updates(a: argparse.Namespace) -> dict:
     out = {}
     for key in CONFIG_KEYS + ("weekdays_only", "allow_plaintext"):
@@ -311,6 +365,11 @@ def main(argv: "list | None" = None) -> int:
                     help="解释某个配置键是什么意思、能填什么")
     cf.add_argument("--check", dest="check", action="store_true",
                     help="只校验 mail.json（不连接、不发信）")
+    cf.add_argument("--forget-password", dest="forget_password",
+                    action="store_true",
+                    help="删掉系统凭据管理器里的授权码（换邮箱/怀疑泄漏时用）")
+    cf.add_argument("--yes", dest="yes", action="store_true",
+                    help="配合 --forget-password：不问确认直接删")
     cf.add_argument("--purge-backups", dest="purge_backups",
                     action="store_true",
                     help="删掉 mail.json.*.bak 历史备份（里面可能留着明文授权码）")
@@ -383,6 +442,7 @@ def main(argv: "list | None" = None) -> int:
         return 0
     if cmd == "config":
         from pm_workbench.tools.mail import config_core
+        updates = _updates(a)
         if a.explain:
             print(config_core.explain(a.explain))
             return 0
@@ -392,6 +452,7 @@ def main(argv: "list | None" = None) -> int:
                 print(line)
             return 0 if ok else 1
         if a.show or not any([a.migrate, a.ask_password, a.force,
+                              a.forget_password, a.purge_backups,
                               getattr(a, "cfg_user", None),
                               getattr(a, "cfg_password", None),
                               getattr(a, "cfg_host", None)]):
@@ -399,6 +460,24 @@ def main(argv: "list | None" = None) -> int:
             for line in lines:
                 print(line)
             return 0 if ok else 1
+        if a.forget_password:
+            user = (updates.get("user") or core.configured_user())
+            if not user:
+                print("不知道要删哪个账号：先用 --user 指定邮箱地址。",
+                      file=sys.stderr)
+                return 1
+            if not a.yes and sys.stdin.isatty():
+                answer = input(f"确认删除 {user} 在系统凭据管理器里的授权码？"
+                               "[y/N] ").strip().lower()
+                if answer not in ("y", "yes"):
+                    print("已取消，凭据没有改动。")
+                    return 1
+            if not core.forget_password(user):
+                print(f"凭据管理器里没有 {user} 的授权码（或后端不可用）。")
+                return 1
+            print(f"已删除 {user} 的授权码。下次收发信前要重新 "
+                  "mail config --ask-password。")
+            return 0
         if a.purge_backups:
             _count, msg = core.purge_backups()
             print(msg)
@@ -410,12 +489,14 @@ def main(argv: "list | None" = None) -> int:
                 print("提醒：历史 .bak 备份里可能还有明文授权码，"
                       "建议跑一次 mail config --purge-backups")
             return 0 if user else 1
-        updates = _updates(a)
         if a.ask_password:
             import getpass
-            secret = getpass.getpass("邮箱第三方授权码（输入不回显）：").strip()
+            # 输入不回显是故意的（防旁人看到）；但每个人都会问"我到底输了没"——
+            # 所以：说明清楚、输两次比对、存完报长度（不报内容）。
+            secret = _ask_secret()
             if not secret:
-                print("没有输入授权码，配置未改动。", file=sys.stderr)
+                print("没有输入授权码（或两次不一致），配置未改动。",
+                      file=sys.stderr)
                 return 1
             conf_user = updates.get("user") or ""
             if not conf_user:
@@ -435,7 +516,9 @@ def main(argv: "list | None" = None) -> int:
             updates["password_source"] = "keyring"
             path = core.write_config(updates, force=a.force)
             print(f"已写入邮件配置：{path}")
-            print(f"授权码已存进系统凭据管理器（{conf_user}），文件里没有明文。")
+            print(f"授权码已存进系统凭据管理器：账号 {conf_user}，"
+                  f"长度 {len(secret)} 位（内容不回显，可用 "
+                  f"`mail config --show` 核对来源）")
             return 0
         if updates.get("password"):
             print("提醒：--password 会让授权码留在 shell 历史与进程列表里；"

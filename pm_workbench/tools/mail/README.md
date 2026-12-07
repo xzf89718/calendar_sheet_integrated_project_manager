@@ -170,8 +170,9 @@ Linux Secret Service），`mail.json` 只留 `password_source` 说明从哪儿�
 mail config                                   # 打印生效配置（口令打码，密码只报来源）
 mail config --explain remote.token            # 这个键干什么、能填什么
 mail config --check                           # 只校验 JSON 与规则，不连接
-mail config --user me@qq.com --ask-password   # 交互输入（不回显），直接进凭据管理器
+mail config --user me@qq.com --ask-password   # 交互输入：不回显、输两次比对，直接进凭据管理器
 mail config --migrate                         # 旧明文一键搬进凭据管理器并清空文件字段
+mail config --forget-password [--yes]         # 删掉凭据管理器里的授权码（会先问 y/N）
 mail check                                    # 连一次试试（--connect），会打印「授权码来源」
 ```
 
