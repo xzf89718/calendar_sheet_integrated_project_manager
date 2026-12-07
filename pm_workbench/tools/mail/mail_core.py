@@ -440,7 +440,6 @@ def load_config(path: "str | None" = None) -> dict:
             "trend_months": int(
                 (data.get("digest") or {}).get("trend_months") or 3),
         },
-        },
     }
 
 
