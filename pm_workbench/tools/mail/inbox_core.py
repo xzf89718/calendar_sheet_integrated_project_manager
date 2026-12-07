@@ -130,6 +130,19 @@ def fetch_unread(conf: dict, limit: int = 20,
     return out
 
 
+# 还剩多少封未读（用于回信里的"还有 M 封待处理"）
+def count_unseen(conn: "Any | None") -> int:
+    if conn is None:
+        return 0
+    try:
+        typ, data = conn.uid("SEARCH", None, "UNSEEN")
+    except (imaplib.IMAP4.error, OSError):
+        return 0
+    if typ != "OK" or not data or not data[0]:
+        return 0
+    return len(data[0].split())
+
+
 # 处理完：优先挪进 processed_folder，挪不了就标记已读
 def mark_done(conf: dict, uid: str, conn: "Any | None" = None) -> str:
     c = conf.get("remote") or {}

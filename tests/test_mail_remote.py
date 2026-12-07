@@ -167,6 +167,7 @@ class FakeIMAP:
     def __init__(self, mails):
         self.mails = mails
         self.copied = []
+        self.removed = set()          # 标记 \Deleted 的 uid（模拟挪走）
         self.logged_out = False
 
     def login(self, user, password):
@@ -177,7 +178,8 @@ class FakeIMAP:
 
     def uid(self, cmd, *args):
         if cmd == "SEARCH":
-            return ("OK", [b" ".join(m["uid"].encode() for m in self.mails)])
+            left = [m["uid"] for m in self.mails if m["uid"] not in self.removed]
+            return ("OK", [b" ".join(u.encode() for u in left)])
         if cmd == "FETCH":
             uid = args[0].decode() if isinstance(args[0], bytes) else str(args[0])
             for m in self.mails:
@@ -188,6 +190,9 @@ class FakeIMAP:
             self.copied.append(args[1])
             return ("OK", [b""])
         if cmd == "STORE":
+            uid = args[0].decode() if isinstance(args[0], bytes) else str(args[0])
+            if any("Deleted" in str(x) for x in args[2:]):
+                self.removed.add(uid)
             return ("OK", [b""])
         return ("OK", [b""])
 
@@ -394,3 +399,40 @@ def test_followup_without_content_is_refused(tmp_path, cfg, logs, monkeypatch):
         assert "没内容" in replies[0][1]
     finally:
         db.close()
+
+
+# ---------- v6.22.3：常驻与积压语义 ----------
+def test_run_once_reports_remaining(tmp_path, cfg, logs, monkeypatch):
+    """每轮结束要能说出"本次 N / 还有 M"。"""
+    raws = [{"uid": str(i), "raw": _raw("boss@example.com",
+                                        "模板\n口令=" + "t" * 32,
+                                        msg_id=f"<m{i}@x>")} for i in (1, 2, 3)]
+    fake = FakeIMAP(raws)
+    monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
+    monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+    db = db_mod.Database(str(tmp_path / "r.db"))
+    try:
+        result = remote_core.run_once(_conf(), limit=2, dry_run=True, db=db)
+    finally:
+        db.close()
+    assert result["processed"] == 2
+    assert result["remaining"] == 1       # 3 封里处理掉 2 封，还剩 1 封
+
+
+def test_watch_runs_rounds_and_stops(tmp_path, cfg, logs, monkeypatch):
+    """常驻：跑满 rounds 就停，每轮回调一次。"""
+    fake = FakeIMAP([{"uid": "1", "raw": _raw("boss@example.com",
+                                              "模板\n口令=" + "t" * 32)}])
+    monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
+    monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+    slept = []
+    rounds = []
+    db = db_mod.Database(str(tmp_path / "w.db"))
+    try:
+        remote_core.watch(_conf(), interval=30, limit=5, dry_run=True,
+                          rounds=2, sleep=lambda s: slept.append(s),
+                          on_round=lambda r: rounds.append(r["processed"]))
+    finally:
+        db.close()
+    assert len(rounds) == 2
+    assert slept == [1800]                # 30 分钟 = 1800 秒，且最后一轮不再睡

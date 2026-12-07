@@ -154,7 +154,15 @@ mail check                                    # 会打印「授权码来源：�
 mail remote token     # 生成 32 位口令并写进 mail.json
 mail remote           # 处理一轮未读（默认 dry-run：只回信不写库）
 mail remote --apply   # 这一轮真写库
+mail watch --interval 30   # 常驻：每 30 分钟一轮（Ctrl+C 退出）
 ```
+
+电脑不常开也不要紧：开着的时候 `mail watch` 每 30 分钟处理一轮，或者手动 `mail remote`
+补一轮。每轮结束会报「本次处理 N 封 / 还有 M 封待处理」——按收信时间**正序**处理，
+每轮最多 `remote.max_per_run` 封。
+
+> 期望：`mail watch` 启动后打印「常驻中：每 30 分钟收一轮」，每轮一行
+> 「HH:MM:SS  本次处理 N 封 / 还有 M 封待处理」。
 
 **三道身份关**：白名单（外人丢弃、不回信）→ 口令（`hmac.compare_digest`，错就回信说明）
 → 服务商 `Authentication-Results` 里 spf/dkim 明确 fail 就丢。另外一律拒绝自动回复、

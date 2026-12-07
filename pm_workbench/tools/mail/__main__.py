@@ -109,6 +109,38 @@ def _cmd_log(a: argparse.Namespace) -> int:
     return 0
 
 
+# 常驻：每 N 分钟一轮，每轮结束报「本次 N / 还有 M」
+def _cmd_watch(a: argparse.Namespace) -> int:
+    from pm_workbench.tools.mail import remote_core
+    conf = core.load_config()
+    rc = conf.get("remote") or {}
+    if not rc.get("enabled"):
+        print("收信是关着的：mail.json 的 remote.enabled 改成 true 再试。",
+              file=sys.stderr)
+        return 1
+    interval = a.interval or int(rc.get("poll_minutes") or 30)
+    limit = a.limit or int(rc.get("max_per_run") or 20)
+    dry = not a.apply
+    print(f"常驻中：每 {interval} 分钟收一轮"
+          + ("（dry-run：只回信不写库）" if dry else "（apply：真写库）")
+          + "，Ctrl+C 退出")
+
+    def report(result: "dict") -> None:
+        print(f"{time.strftime('%H:%M:%S')}  本次处理 {result['processed']} 封"
+              f" / 还有 {result.get('remaining', 0)} 封待处理")
+
+    try:
+        remote_core.watch(conf, interval=interval, limit=limit,
+                          dry_run=dry, on_round=report)
+    except KeyboardInterrupt:
+        print("\n已退出。")
+        return 0
+    except errors.UserError as e:
+        print(errors.render(e), file=sys.stderr)
+        return 1
+    return 0
+
+
 # 处理一轮收信：dry-run 默认；--apply 才真写库
 def _cmd_remote(a: argparse.Namespace) -> int:
     from pm_workbench.tools.mail import remote_core
@@ -130,6 +162,7 @@ def _cmd_remote(a: argparse.Namespace) -> int:
         print("收信是关着的（remote.enabled=false）。")
         return 0
     print(f"本轮处理 {result['processed']} 封"
+          f" / 还有 {result.get('remaining', 0)} 封待处理"
           + ("（dry-run：没有写库）" if dry else ""))
     for action, reason in result["actions"]:
         print(f"  · {action}：{reason}")
@@ -241,6 +274,14 @@ def main(argv: "list | None" = None) -> int:
     rsub = rp.add_subparsers(dest="remote_cmd")
     rsub.add_parser("token", help="生成新的远程口令并写进 mail.json")
 
+    wc = sub.add_parser(
+        "watch", help="常驻：每 N 分钟处理一轮收信（电脑开着才跑）")
+    wc.add_argument("--interval", type=int, default=None,
+                    help="多少分钟一轮（默认取 remote.poll_minutes，缺省 30）")
+    wc.add_argument("--limit", type=int, default=None,
+                    help="每轮最多处理几封（默认取 remote.max_per_run）")
+    wc.add_argument("--apply", action="store_true", help="真写库（默认 dry-run）")
+
     lg = sub.add_parser(
         "log", help="查询流水账（只记动作与结果，不含邮件内容）")
     lg.add_argument("--days", type=int, default=1, help="看最近几天（默认 1）")
@@ -307,6 +348,8 @@ def main(argv: "list | None" = None) -> int:
         print(f"已写入邮件配置：{path}")
         print("这个文件含凭据，已 gitignore；别提交")
         return 0
+    if cmd == "watch":
+        return _cmd_watch(a)
     if cmd == "remote":
         if getattr(a, "remote_cmd", None) == "token":
             token = core.new_remote_token()

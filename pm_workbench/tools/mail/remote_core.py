@@ -223,10 +223,12 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
         db = Database(os.path.join(BASE_DIR, conf_db_name()))
     seen = seen_ids()
     done: list = []
+    remaining = 0
     try:
         conn = inbox_core.connect(conf, factory)
         try:
-            mails = inbox_core.fetch_unread(conf, limit, factory)
+            # 一个连接走完：取未读（按 UID 升序 = 收信时间正序）→ 逐封处理 → 数剩余
+            mails = inbox_core.fetch_unread(conf, limit, factory, conn=conn)
             for msg in mails:
                 hid = mail_log.hash_id(msg.get("message_id"))
                 if hid and hid in seen:
@@ -235,13 +237,35 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
                 if action != "ignored":
                     inbox_core.mark_done(conf, str(msg.get("uid")), conn)
                 done.append((action, reason))
+            remaining = inbox_core.count_unseen(conn)
         finally:
             inbox_core.close(conn)
     finally:
         if own_db and db is not None:
             db.close()
+    mail_log.record("remote_round", processed=len(done),
+                    remaining=remaining, dry_run=bool(dry_run))
     return {"skipped": False, "processed": len(done),
-            "actions": done, "dry_run": dry_run}
+            "actions": done, "dry_run": dry_run, "remaining": remaining}
+
+
+# 常驻：每 interval 分钟跑一轮；rounds 给测试用（None = 一直跑）
+def watch(conf: dict, interval: int = 30, limit: int = 20,
+          dry_run: bool = True, rounds: "int | None" = None,
+          sleep: Any = None, factory: "Any | None" = None,
+          on_round: Any = None) -> None:
+    import time as _time
+    wait = max(1, int(interval)) * 60
+    sleeper = sleep or _time.sleep
+    count = 0
+    while rounds is None or count < rounds:
+        result = run_once(conf, limit=limit, dry_run=dry_run, factory=factory)
+        count += 1
+        if on_round:
+            on_round(result)
+        if rounds is not None and count >= rounds:
+            break
+        sleeper(wait)
 
 
 def conf_db_name() -> str:
