@@ -40,6 +40,38 @@ def _open_db() -> "Database":
     return Database(os.path.join(BASE_DIR, CFG.db_name))
 
 
+# 交互输入授权码：不回显、输两次比对；终端不支持隐藏时明确告知会显示
+def _ask_secret() -> str:
+    import getpass
+    import warnings
+
+    print("邮箱第三方授权码（输入时屏幕不显示任何字符，这是正常的；"
+          "输完按回车）。")
+    for attempt in range(3):
+        try:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                first = getpass.getpass("  授权码：").strip()
+            if any(issubclass(w.category, getpass.GetPassWarning)
+                   for w in caught):
+                print("  提示：这个终端不支持隐藏输入，你打的字会显示出来。")
+        except (EOFError, KeyboardInterrupt):
+            print("已取消。")
+            return ""
+        if not first:
+            print("  没读到内容，再试一次。")
+            continue
+        try:
+            second = getpass.getpass("  再输一次确认：").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("已取消。")
+            return ""
+        if first == second:
+            return first
+        print(f"  两次不一致（第 {attempt + 1} 次），请重输。")
+    return ""
+
+
 def _updates(a: argparse.Namespace) -> dict:
     out = {}
     for key in CONFIG_KEYS + ("weekdays_only", "allow_plaintext"):
@@ -413,9 +445,12 @@ def main(argv: "list | None" = None) -> int:
         updates = _updates(a)
         if a.ask_password:
             import getpass
-            secret = getpass.getpass("邮箱第三方授权码（输入不回显）：").strip()
+            # 输入不回显是故意的（防旁人看到）；但每个人都会问"我到底输了没"——
+            # 所以：说明清楚、输两次比对、存完报长度（不报内容）。
+            secret = _ask_secret()
             if not secret:
-                print("没有输入授权码，配置未改动。", file=sys.stderr)
+                print("没有输入授权码（或两次不一致），配置未改动。",
+                      file=sys.stderr)
                 return 1
             conf_user = updates.get("user") or ""
             if not conf_user:
@@ -435,7 +470,9 @@ def main(argv: "list | None" = None) -> int:
             updates["password_source"] = "keyring"
             path = core.write_config(updates, force=a.force)
             print(f"已写入邮件配置：{path}")
-            print(f"授权码已存进系统凭据管理器（{conf_user}），文件里没有明文。")
+            print(f"授权码已存进系统凭据管理器：账号 {conf_user}，"
+                  f"长度 {len(secret)} 位（内容不回显，可用 "
+                  f"`mail config --show` 核对来源）")
             return 0
         if updates.get("password"):
             print("提醒：--password 会让授权码留在 shell 历史与进程列表里；"

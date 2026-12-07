@@ -102,3 +102,63 @@ def test_cli_show_explain_check(tmp_path, monkeypatch, capsys):
 
     assert mail_cli.main(["config", "--check"]) == 0
     assert "通过" in capsys.readouterr().out
+
+
+# ---------- v6.22.16：--ask-password 的输入体验 ----------
+def _fake_getpass(monkeypatch, values):
+    import getpass
+    seq = list(values)
+
+    def fake(prompt=""):
+        return seq.pop(0) if seq else ""
+    monkeypatch.setattr(getpass, "getpass", fake)
+    return fake
+
+
+def test_ask_secret_needs_two_matching_entries(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    _fake_getpass(monkeypatch, ["abc12345", "abc12345"])
+    assert mail_cli._ask_secret() == "abc12345"
+
+
+def test_ask_secret_reprompts_on_mismatch(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    _fake_getpass(monkeypatch, ["abc12345", "abc99999", "ok888888", "ok888888"])
+    assert mail_cli._ask_secret() == "ok888888"
+    assert "两次不一致" in capsys.readouterr().out
+
+
+def test_ask_secret_gives_up_after_three_mismatches(monkeypatch):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    _fake_getpass(monkeypatch, ["a1", "b1", "a2", "b2", "a3", "b3"])
+    assert mail_cli._ask_secret() == ""
+
+
+def test_ask_secret_handles_empty_first_try(monkeypatch):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    _fake_getpass(monkeypatch, ["", "abc12345", "abc12345"])
+    assert mail_cli._ask_secret() == "abc12345"
+
+
+def test_ask_password_reports_length_not_content(tmp_path, monkeypatch, capsys):
+    """存完只报长度，不把授权码打到屏幕上。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps(_conf(password="", password_source="file"),
+                            ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(mail_cli.core, "config_path", lambda base=None: str(p))
+    monkeypatch.setattr(mail_cli.core, "load_config", lambda path=None: {
+        "user": "me@qq.com", "protocol": "imap", "host": "imap.qq.com",
+        "port": 993, "to": ["me@qq.com"], "prefix": "[T]",
+        "smtp_host": "smtp.qq.com", "smtp_port": 465, "tls": "ssl"})
+    stored = {}
+    monkeypatch.setattr(mail_cli.core, "store_password",
+                        lambda user, secret: stored.setdefault(user, secret) or True)
+    monkeypatch.setattr(mail_cli, "_ask_secret", lambda: "abc12345")
+
+    assert mail_cli.main(["config", "--user", "me@qq.com", "--ask-password"]) == 0
+    out = capsys.readouterr().out
+    assert stored["me@qq.com"] == "abc12345"
+    assert "长度 8 位" in out
+    assert "abc12345" not in out          # 内容不回显
