@@ -436,3 +436,26 @@ def test_watch_runs_rounds_and_stops(tmp_path, cfg, logs, monkeypatch):
         db.close()
     assert len(rounds) == 2
     assert slept == [1800]                # 30 分钟 = 1800 秒，且最后一轮不再睡
+
+
+# ---------- v6.22.4：报表归档（只存正文） ----------
+def test_reports_saves_body_only(tmp_path, cfg, logs, monkeypatch):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    reports = [{"uid": "1", "date": "Mon, 07 Dec 2026 09:00:00 +0800",
+                "subject": "[T] 待跟进 逾期1/今天0/本周2",
+                "message_id": "<r1@x>",
+                "body": "待跟进\n  逾期 1 / 今天 0 / 本周 2 / 未排期 0\n"}]
+    monkeypatch.setattr(inbox_core, "fetch_reports",
+                        lambda conf, prefix, since_days=30, limit=200: reports)
+    monkeypatch.setattr(mail_cli.core, "load_config", lambda: {
+        "prefix": "[T]", "remote": {}, "protocol": "imap",
+        "host": "imap.x", "port": 993, "user": "u@x", "password": "p",
+        "to": ["u@x"], "sender": "u@x", "smtp_host": "smtp.x",
+        "smtp_port": 465, "tls": "ssl"})
+    out = tmp_path / "reports"
+    assert mail_cli.main(["reports", "--since", "7d", "--out", str(out)]) == 0
+    files = list(out.glob("*.txt"))
+    assert len(files) == 1
+    text = files[0].read_text(encoding="utf-8")
+    assert "逾期 1" in text and "主题：[T]" in text

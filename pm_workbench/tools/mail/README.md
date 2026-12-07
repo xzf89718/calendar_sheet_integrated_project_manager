@@ -164,6 +164,16 @@ mail watch --interval 30   # 常驻：每 30 分钟一轮（Ctrl+C 退出）
 > 期望：`mail watch` 启动后打印「常驻中：每 30 分钟收一轮」，每轮一行
 > 「HH:MM:SS  本次处理 N 封 / 还有 M 封待处理」。
 
+### 把报表收回本地（v6.22.4）
+
+```bash
+mail reports                 # 最近 30 天的日报/周报正文 → exports/mail-reports/
+mail reports --since 7d --out D:/备份/邮件
+```
+
+按主题前缀（`subject_prefix`）检索自己发出的邮件，**只存正文、不下载附件**；
+文件名用邮件日期，方便按时间翻。
+
 **三道身份关**：白名单（外人丢弃、不回信）→ 口令（`hmac.compare_digest`，错就回信说明）
 → 服务商 `Authentication-Results` 里 spf/dkim 明确 fail 就丢。另外一律拒绝自动回复、
 邮件列表、**转发信**；`To`/`Cc` 必须含 `remote.mailbox`（纯 Bcc 拒绝）。

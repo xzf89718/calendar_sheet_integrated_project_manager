@@ -130,6 +130,46 @@ def fetch_unread(conf: dict, limit: int = 20,
     return out
 
 
+# 按主题前缀取最近 N 天的邮件（收回自己发出的报表用）；只取正文与日期
+def fetch_reports(conf: dict, subject_prefix: str, since_days: int = 30,
+                  limit: int = 200, conn: "Any | None" = None,
+                  factory: "Any | None" = None) -> list:
+    from datetime import date, timedelta
+    own = conn is None
+    conn = conn or connect(conf, factory)
+    out: list = []
+    try:
+        conn.select(str((conf.get("remote") or {}).get("folder") or "INBOX"),
+                    readonly=True)
+        since = (date.today() - timedelta(days=max(1, int(since_days)))
+                 ).strftime("%d-%b-%Y")
+        criteria = f'(SINCE {since} SUBJECT "{subject_prefix}")'
+        typ, data = conn.uid("SEARCH", None, criteria)
+        if typ != "OK" or not data or not data[0]:
+            return []
+        for uid in data[0].split()[-max(1, int(limit)):]:
+            typ, raw = conn.uid("FETCH", uid, "(BODY.PEEK[])")
+            if typ != "OK" or not raw:
+                continue
+            chunk = b""
+            for item in raw:
+                if isinstance(item, tuple) and len(item) >= 2:
+                    chunk = item[1]
+                    break
+            if not chunk:
+                continue
+            msg = message_from_bytes(chunk)
+            out.append({"uid": uid.decode() if isinstance(uid, bytes) else str(uid),
+                        "date": _header(msg, "Date"),
+                        "subject": _header(msg, "Subject"),
+                        "message_id": _header(msg, "Message-ID"),
+                        "body": _body_text(msg)})
+    finally:
+        if own:
+            close(conn)
+    return out
+
+
 # 还剩多少封未读（用于回信里的"还有 M 封待处理"）
 def count_unseen(conn: "Any | None") -> int:
     if conn is None:

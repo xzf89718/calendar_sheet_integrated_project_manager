@@ -109,6 +109,51 @@ def _cmd_log(a: argparse.Namespace) -> int:
     return 0
 
 
+# 把发出去的报表邮件收回本地：只存正文，不落附件（用户定）
+def _cmd_reports(a: argparse.Namespace) -> int:
+    import os
+    import re
+    from pm_workbench.tools.mail import inbox_core
+    conf = core.load_config()
+    days = 30
+    m = re.fullmatch(r"\s*(\d+)\s*d?\s*", str(a.since or ""))
+    if m:
+        days = max(1, int(m.group(1)))
+    from pm_workbench.core.config import BASE_DIR
+    out_dir = a.out or os.path.join(BASE_DIR, "exports", "mail-reports")
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+    except OSError as e:
+        print(f"建不了目录：{e}", file=sys.stderr)
+        return 1
+    try:
+        mails = inbox_core.fetch_reports(conf, str(conf["prefix"]),
+                                         since_days=days, limit=a.limit)
+    except errors.UserError as e:
+        print(errors.render(e), file=sys.stderr)
+        return 1
+    if not mails:
+        print(f"最近 {days} 天没有找到主题带「{conf['prefix']}」的邮件。")
+        return 0
+    saved = 0
+    for msg in mails:
+        stamp = (str(msg.get("date") or "")[:31] or "").strip()
+        safe = re.sub(r"[^0-9A-Za-z_.-]+", "_", stamp)[:40] or "report"
+        path = os.path.join(out_dir, f"{safe}-{saved + 1:02d}.txt")
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("主题：" + str(msg.get("subject") or "") + "\n")
+                f.write("日期：" + stamp + "\n\n")
+                f.write(str(msg.get("body") or ""))
+        except OSError as e:
+            print(f"写不了文件：{e}", file=sys.stderr)
+            return 1
+        saved += 1
+    mail_log.record("reports", saved=saved, days=days)
+    print(f"已收回 {saved} 封报表正文 → {out_dir}")
+    return 0
+
+
 # 常驻：每 N 分钟一轮，每轮结束报「本次 N / 还有 M」
 def _cmd_watch(a: argparse.Namespace) -> int:
     from pm_workbench.tools.mail import remote_core
@@ -274,6 +319,14 @@ def main(argv: "list | None" = None) -> int:
     rsub = rp.add_subparsers(dest="remote_cmd")
     rsub.add_parser("token", help="生成新的远程口令并写进 mail.json")
 
+    rpt = sub.add_parser(
+        "reports", help="把发出去的日报/周报邮件收回本地（只存正文，不落附件）")
+    rpt.add_argument("--since", default="30d",
+                     help="最近多少天，如 30d / 7d（默认 30d）")
+    rpt.add_argument("--out", default=None,
+                     help="输出目录（默认 exports/mail-reports）")
+    rpt.add_argument("--limit", type=int, default=200, help="最多取多少封")
+
     wc = sub.add_parser(
         "watch", help="常驻：每 N 分钟处理一轮收信（电脑开着才跑）")
     wc.add_argument("--interval", type=int, default=None,
@@ -348,6 +401,8 @@ def main(argv: "list | None" = None) -> int:
         print(f"已写入邮件配置：{path}")
         print("这个文件含凭据，已 gitignore；别提交")
         return 0
+    if cmd == "reports":
+        return _cmd_reports(a)
     if cmd == "watch":
         return _cmd_watch(a)
     if cmd == "remote":
