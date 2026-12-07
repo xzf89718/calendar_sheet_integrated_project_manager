@@ -163,6 +163,11 @@ mail remote --apply   # 这一轮真写库
 **收信只走 TLS**：`tls: none` 直接拒绝（明文登录等于交授权码），证书用
 `create_default_context()` 校验。
 
+**`跟进` 写库（v6.22.2）**：`remote.mode=apply` 且 `commands.followup=true` 时才真写。
+项目定位三级——8 位 id 前缀 → 标题全等 → 关键词模糊；**多命中不猜**，回信列出候选 id。
+写入时**先继承当前快照的全部字段**，再覆盖邮件里给的：只写一句话不会把客户名、金额
+这些列抹成空。回信只给三项：`快照：xxxxxxxx` / `状态：…` / `下次跟进：…`。
+
 **幂等**：`Message-ID` 短哈希记在 `logs/mail-remote-seen.txt`，重放不再执行；
 先记日志再回信，回信失败也不会重复写库。处理完挪进 `processed_folder`（挪不了就标已读）。
 

@@ -7,7 +7,6 @@
 #   回信失败不会导致重复执行；`dry-run` 下不写库；日志不记正文。
 import hmac
 import os
-from datetime import datetime
 from typing import Any
 
 from pm_workbench.core import diag
@@ -144,15 +143,17 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
             mail_log.record("remote_ok", command="followup", mode="dry-run")
             return ("replied", "followup_dry_run")
         try:
-            pid, sid = _apply_followup(db, parsed)
+            pid, sid, extra = _apply_followup(db, parsed)
         except UserError as e:
             reply(conf, msg, "跟进没写成", e.message + "\n" + (e.hint or ""))
             mail_log.record("remote_err", command="followup",
                             reason=e.message)
             return ("rejected", "followup_error")
+        # 回信只给三项（用户定）：快照 id / 状态 / 下次跟进
         reply(conf, msg, "已记录跟进",
-              f"项目：{pid[:8]}\n快照：{sid[:8]}\n"
-              f"时间：{datetime.now().strftime('%Y-%m-%d %H:%M')}")
+              f"快照：{sid[:8]}\n"
+              f"状态：{extra.get('status') or '（未填）'}\n"
+              f"下次跟进：{extra.get('next') or '（未填）'}")
         remember(str(msg.get("message_id") or ""))
         mail_log.record("remote_ok", command="followup", project=pid[:8],
                         snapshot=sid[:8])
@@ -186,13 +187,27 @@ def _apply_followup(db: Any, parsed: dict) -> tuple:
         if not hits:
             raise UserError(f"没找到项目「{key}」", "确认标题，或改用 8 位 id")
         pid = hits[0]
-    fields = dict(parsed.get("fields") or {})
+    # 先继承当前快照的全部字段，再用邮件里给的覆盖：
+    # 远程只写一句话时，其余列不能变成 NULL（那等于把客户名/金额抹了）
+    from pm_workbench.core import db as db_mod
+    row = db.get_current(pid)
+    base = {f: (dict(row).get(f) if row is not None else None)
+            for f in db_mod.SNAPSHOT_FIELDS}
+    changed = dict(parsed.get("fields") or {})
     note_field = getattr(CFG, "note_field", "")
     text = str(parsed.get("body") or "").strip()
     if text and note_field:
-        fields[note_field] = text
+        changed[note_field] = text
+    if not changed:
+        raise UserError("这封邮件没内容", "正文写一句跟进内容，或按模板逐字段写")
+    fields = {**base, **changed}
     sid = db.add_snapshot(pid, changed_by="邮件远程", **fields)
-    return pid, sid
+    row = db.get_current(pid)
+    cur = dict(row) if row is not None else {}      # sqlite3.Row 没有 .get
+    status_field = getattr(CFG, "status_field", "") or "status"
+    next_field = str((getattr(CFG, "timeline", {}) or {}).get("next") or "")
+    return pid, sid, {"status": str(cur.get(status_field) or ""),
+                      "next": str(cur.get(next_field) or "") if next_field else ""}
 
 
 # 处理一轮：取未读 → 逐封处理；返回摘要

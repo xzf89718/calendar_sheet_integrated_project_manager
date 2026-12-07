@@ -275,3 +275,122 @@ def test_validate_remote_section():
     assert "allowed_senders" in text
     assert "remote.mode 只能是" in text
     assert "不认识的命令" in text
+
+
+# ---------- v6.22.2：跟进真写库 ----------
+def _apply_conf(**remote):
+    conf = _conf(**remote)
+    conf["remote"].update({"mode": "apply",
+                           "commands": {"template": True, "followup": True}})
+    return conf
+
+
+def _db(tmp_path, cfg):
+    return db_mod.Database(str(tmp_path / "apply.db"))
+
+
+def _follow_msg(key, body, token="t" * 32):
+    return _msg(body=f"跟进 {key}\n{body}\n口令={token}")
+
+
+def test_followup_writes_snapshot_by_id_prefix(tmp_path, cfg, logs, monkeypatch):
+    db = _db(tmp_path, cfg)
+    try:
+        pid = db.create_project(manufacturer="甲", customer="客户甲")
+        db.add_snapshot(pid, manufacturer="甲", customer="客户甲",
+                        followup_note="第一条")
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append(body))
+        action, reason = remote_core.handle(
+            db, _apply_conf(), _follow_msg(pid[:8], "第二次沟通，已发样册"),
+            dry_run=False)
+        assert (action, reason) == ("written", "followup")
+        assert "快照：" in replies[0]
+        assert "状态：" in replies[0] and "下次跟进：" in replies[0]
+        # 快照确实落库，正文进"跟进记录"
+        cur = db.get_current(pid)
+        assert "已发样册" in str(cur["followup_note"])
+    finally:
+        db.close()
+
+
+def test_followup_resolves_by_title_and_keyword(tmp_path, cfg, logs, monkeypatch):
+    db = _db(tmp_path, cfg)
+    try:
+        pid = db.create_project(manufacturer="甲", customer="客户甲")
+        title = db.conn.execute("SELECT title FROM projects WHERE id=?",
+                                (pid,)).fetchone()["title"]
+        monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+        assert remote_core.handle(
+            db, _apply_conf(), _follow_msg(title, "按标题命中"), dry_run=False
+        )[0] == "written"
+        assert remote_core.handle(
+            db, _apply_conf(), _follow_msg("客户甲", "按关键词命中"),
+            dry_run=False)[0] == "written"
+    finally:
+        db.close()
+
+
+def test_followup_ambiguous_does_not_write(tmp_path, cfg, logs, monkeypatch):
+    db = _db(tmp_path, cfg)
+    try:
+        for name in ("客户甲A", "客户甲B"):
+            db.create_project(manufacturer="甲", customer=name)
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append((subj, body)))
+        before = db.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
+        action, reason = remote_core.handle(
+            db, _apply_conf(), _follow_msg("客户甲", "想写给谁？"), dry_run=False)
+        after = db.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
+        assert action == "rejected" and reason == "followup_error"
+        assert before == after                      # 一个字节都没写
+        assert "匹配到" in replies[0][1]
+    finally:
+        db.close()
+
+
+def test_followup_unknown_project_replies(tmp_path, cfg, logs, monkeypatch):
+    db = _db(tmp_path, cfg)
+    try:
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append((subj, body)))
+        action, _ = remote_core.handle(
+            db, _apply_conf(), _follow_msg("根本不存在", "内容"), dry_run=False)
+        assert action == "rejected"
+        assert "没找到项目" in replies[0][1]
+    finally:
+        db.close()
+
+
+def test_followup_dry_run_does_not_write(tmp_path, cfg, logs, monkeypatch):
+    db = _db(tmp_path, cfg)
+    try:
+        pid = db.create_project(manufacturer="甲", customer="客户甲")
+        before = db.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
+        monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+        action, reason = remote_core.handle(
+            db, _apply_conf(), _follow_msg(pid[:8], "演练一下"), dry_run=True)
+        after = db.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
+        assert (action, reason) == ("replied", "followup_dry_run")
+        assert before == after
+    finally:
+        db.close()
+
+
+def test_followup_without_content_is_refused(tmp_path, cfg, logs, monkeypatch):
+    db = _db(tmp_path, cfg)
+    try:
+        pid = db.create_project(manufacturer="甲", customer="客户甲")
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append((subj, body)))
+        action, _ = remote_core.handle(
+            db, _apply_conf(), _msg(body=f"跟进 {pid[:8]}\n口令=" + "t" * 32),
+            dry_run=False)
+        assert action == "rejected"
+        assert "没内容" in replies[0][1]
+    finally:
+        db.close()
