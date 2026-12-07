@@ -221,27 +221,25 @@ mail check                                    # 连一次试试（--connect）�
 - 邮箱里也可以自己配一条过滤器「主题包含 pm_workbench → 移到某文件夹」，两边都筛
 
 标记支持三种写法：`pm_workbench NEW …`、`[pm_workbench] NEW …`、`【pm_workbench】NEW …`。
-动词写在主题里：
+
+**主题只有三样东西：标记 + 动作 + 口令（8~16 位）**；正文不再写口令。
 
 ```text
-主题：pm_workbench TEMPLATE
-正文：
-口令=32位随机串
+主题：pm_workbench TEMPLATE K7p2Xq9v
+正文：（空着就行）
 ```
 
 ```text
-主题：pm_workbench NEW 甲方集团报价单
+主题：pm_workbench NEW K7p2Xq9v
 正文：
 客户=甲方集团
 产品=报价单
-口令=32位随机串
 ```
 
 ```text
-主题：pm_workbench FOLLOW 3f9a12cd
-正文：
+主题：pm_workbench FOLLOW K7p2Xq9v
+正文第一行：3f9a12cd
 上周已发报价，等回复。
-口令=32位随机串
 ```
 
 主题不带标记 → **直接拒绝**（回信告诉你正确写法）。动词也可以写在正文第一行，

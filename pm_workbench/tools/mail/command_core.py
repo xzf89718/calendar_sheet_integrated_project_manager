@@ -21,8 +21,6 @@ VERB_ALIASES = {
 # 本期只允许执行这两个（配置还能再关）；follow / list 只留接口
 IMPLEMENTED = ("template", "new")
 
-_TOKEN_RE = re.compile(r"^\s*口令\s*[=:：]\s*(\S+)\s*$")
-
 # 签名与引用块的分隔特征（v6.22.5）：常见客户端都会带，
 # 混进"跟进记录"里就是脏数据，必须在解析前切掉。
 _SIG_LINES = frozenset({
@@ -73,24 +71,30 @@ def matches_tag(subject: str, tag: str) -> bool:
 
 
 # 主题解析：返回 (verb, key, error)。主题必须以 tag 开头。
+# 返回 (verb, token, error)。主题只有三样：标记 + 动作 + 口令
 def parse_subject(subject: str, tag: str) -> tuple:
     text = str(subject or "").strip()
     if not tag:
         return ("", "", "")          # 没配标记：主题不参与解析，只看正文
-    else:
-        rest, ok = strip_tag(text, tag)
-        if not ok:
-            return ("", "", f"主题必须以 {tag} 开头（例：{tag} NEW 甲方报价单）；"
-                            f"这样在邮箱里不打开就能筛出来")
-    parts = rest.split(None, 1)
+    rest, ok = strip_tag(text, tag)
+    if not ok:
+        return ("", "", f"主题必须以 {tag} 开头（例：{tag} NEW 口令）；"
+                        f"这样在邮箱里不打开就能筛出来")
+    parts = rest.split()
     if not parts:
-        return ("", "", "")
+        return ("", "", "主题要写三样：标记 动作 口令，例如 "
+                        f"{tag} NEW K7p2Xq9v")
     word = parts[0]
     verb = VERB_ALIASES.get(word.lower()) or VERB_ALIASES.get(word)
     if not verb:
         return ("", "", f"主题里的「{word}」不是指令：可写 "
                         f"TEMPLATE / NEW / FOLLOW / LIST")
-    return (verb, parts[1].strip() if len(parts) > 1 else "", "")
+    token = parts[1] if len(parts) > 1 else ""
+    if not token:
+        return ("", "", f"主题里少了口令：写成 {tag} {word} <8~16位口令>")
+    if not 8 <= len(token) <= 16:
+        return ("", "", f"口令要 8~16 位，现在是 {len(token)} 位")
+    return (verb, token, "")
 
 
 # 字段键 -> 规范名：认 name / 中文 label / 导入别名表
@@ -118,35 +122,25 @@ def field_map() -> dict:
 def parse(text: str, subject: str = "", tag: str = "") -> dict:
     result: dict = {"verb": "", "key": "", "fields": {}, "token": "",
                     "body": "", "errors": []}
-    subj_verb, subj_key, subj_err = parse_subject(subject, tag)
+    subj_verb, subj_token, subj_err = parse_subject(subject, tag)
+    result["token"] = subj_token
     lines = [ln.rstrip() for ln in strip_signature(text).split("\n")]
     while lines and not lines[0].strip():
         lines.pop(0)
-    # 口令先抠出来：主题不合规时也要能判出"口令对不对"
-    token_line = ""
-    while lines:
-        m = _TOKEN_RE.match(lines[-1])
-        if m:
-            token_line = m.group(1)
-            lines.pop()
-            continue
-        if not lines[-1].strip():
-            lines.pop()
-            continue
-        break
-    result["token"] = token_line
 
     if subj_err:
         result["errors"].append(subj_err)
         return result
     if not lines and not subj_verb:
-        result["errors"].append("邮件是空的：主题写指令（pm_workbench NEW …）"
+        result["errors"].append("邮件是空的：主题写指令（pm_workbench NEW 口令）"
                                 "或正文第一行写 TEMPLATE / NEW")
         return result
 
     if subj_verb:
         result["verb"] = subj_verb
-        result["key"] = subj_key
+        # FOLLOW 的项目选择器写在正文第一行（主题只放标记/动作/口令）
+        if subj_verb == "follow" and lines:
+            result["key"] = lines.pop(0).strip()
     else:
         head = lines.pop(0).strip()
         parts = head.split(None, 1)
@@ -187,9 +181,10 @@ def parse(text: str, subject: str = "", tag: str = "") -> dict:
 # 跟进模板：字段清单全部来自 fields.json，不写死
 def render_template() -> str:
     from pm_workbench.core.config import CFG
-    lines = ["主题：pm_workbench FOLLOW <项目：8 位 id 或标题关键词>",
-             "正文：（下面写这次跟进的内容，可以多行）",
-             "（要新建项目就把主题写成 pm_workbench NEW 项目名，正文写字段）", ""]
+    lines = ["主题：pm_workbench FOLLOW <你的口令>",
+             "正文第一行：<项目：8 位 id 或标题关键词>",
+             "正文后面：这次跟进的内容（可以多行）",
+             "（新建项目：主题写 pm_workbench NEW <口令>，正文逐字段写）", ""]
     optional = []
     for f in getattr(CFG, "fields", []):
         name = f.get("name")
@@ -204,6 +199,4 @@ def render_template() -> str:
     if optional:
         lines.append("—— 逐字段写时用这些键（中文列名就行）：")
         lines.extend(optional[:12])
-    lines.append("")
-    lines.append("口令=<配置里的 remote.token>")
     return "\n".join(lines)

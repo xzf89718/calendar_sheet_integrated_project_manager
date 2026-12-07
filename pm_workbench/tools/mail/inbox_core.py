@@ -15,6 +15,9 @@ from typing import Any
 from pm_workbench.core.errors import UserError
 
 # 只把这些头取回来：够做身份判定与回信，不碰正文之外的任何东西
+# 异常基类先抓下来：imap 对象被替换（测试/代理）时 except 也要能用
+_IMAP_ERRORS = (imaplib.IMAP4.error, OSError)
+
 FETCH_HEADERS = ("Message-ID", "From", "To", "Cc", "Subject",
                  "Auto-Submitted", "Precedence", "List-Id", "Resent-From",
                  "Authentication-Results", "Date")
@@ -43,7 +46,7 @@ def connect(conf: dict, factory: "Any | None" = None) -> Any:
             conn = (factory or imaplib.IMAP4_SSL)(
                 host, port, ssl_context=ssl.create_default_context())
         conn.login(user, password)
-    except (imaplib.IMAP4.error, OSError) as e:
+    except _IMAP_ERRORS as e:
         raise UserError(
             f"连不上收信服务器：{type(e).__name__}",
             f"检查 {host}:{port} 是否可达、tls 设置是否为 ssl/starttls、"
@@ -51,7 +54,7 @@ def connect(conf: dict, factory: "Any | None" = None) -> Any:
     folder = str(c.get("folder") or "INBOX")
     try:
         conn.select(folder, readonly=False)
-    except (imaplib.IMAP4.error, OSError) as e:
+    except _IMAP_ERRORS as e:
         raise UserError(f"选不了邮件夹 {folder}", "确认 remote.folder 写对了") from e
     return conn
 
@@ -188,7 +191,7 @@ def count_unseen(conn: "Any | None") -> int:
         return 0
     try:
         typ, data = conn.uid("SEARCH", None, "UNSEEN")
-    except (imaplib.IMAP4.error, OSError):
+    except _IMAP_ERRORS:
         return 0
     if typ != "OK" or not data or not data[0]:
         return 0
@@ -205,7 +208,7 @@ def mark_done(conf: dict, uid: str, conn: "Any | None" = None) -> str:
         if target:
             try:
                 conn.create(target)
-            except (imaplib.IMAP4.error, OSError):
+            except _IMAP_ERRORS:
                 pass                        # 已存在就忽略
             conn.uid("COPY", uid, target)
             conn.uid("STORE", uid, "+FLAGS", "(\\Deleted)")
@@ -213,7 +216,7 @@ def mark_done(conf: dict, uid: str, conn: "Any | None" = None) -> str:
             return "moved"
         conn.uid("STORE", uid, "+FLAGS", "(\\Seen)")
         return "seen"
-    except (imaplib.IMAP4.error, OSError):
+    except _IMAP_ERRORS:
         return "failed"
 
 
@@ -223,9 +226,9 @@ def close(conn: "Any | None") -> None:
         return
     try:
         conn.close()
-    except (imaplib.IMAP4.error, OSError):
+    except _IMAP_ERRORS:
         pass
     try:
         conn.logout()
-    except (imaplib.IMAP4.error, OSError):
+    except _IMAP_ERRORS:
         pass

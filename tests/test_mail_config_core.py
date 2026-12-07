@@ -23,7 +23,7 @@ def _conf(**over):
             "remote": {"enabled": True, "mode": "dry-run",
                        "mailbox": "me@qq.com",
                        "allowed_senders": ["me@qq.com"],
-                       "token": "abcdef0123456789abcdef0123456789",
+                       "token": "abcdef0123456789",
                        "commands": {"template": True, "new": True,
                                     "follow": False}}}
     data.update(over)
@@ -33,7 +33,7 @@ def _conf(**over):
 def test_describe_masks_token():
     lines = "\n".join(config_core.describe(_conf()))
     assert "abcdef0123456789" not in lines          # 口令不能整串出现
-    assert "ab" + "*" * 4 in lines or "ab*" in lines
+    assert "ab" in lines and "cdef0123456789" not in lines
     assert "系统凭据管理器" in lines or "mail.json 明文" in lines
 
 

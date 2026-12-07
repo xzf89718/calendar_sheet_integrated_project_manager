@@ -83,7 +83,7 @@ TEMPLATE = {
         "mode": "dry-run",
         "mailbox": "",
         "allowed_senders": [],
-        "token": "",
+        "token": "",          # 8~16 位；放在主题里，正文不放
         # 主题必须以这个标记开头（v6.22.10）：不打开邮件也能按主题筛选
         "subject_tag": "pm_workbench",
         "commands": {"template": True, "new": True,
@@ -156,7 +156,7 @@ def resolve_password(data: dict) -> tuple:
 def new_remote_token(path: "str | None" = None) -> str:
     import json
     import secrets
-    token = secrets.token_hex(16)
+    token = secrets.token_hex(8)      # 16 位十六进制，落在 8~16 位限制内
     target = path or config_path()
     try:
         with open(target, encoding="utf-8") as f:
@@ -317,9 +317,9 @@ def validate(data: dict) -> list:
         if not str(rm.get("mailbox") or "").strip():
             out.append("remote.enabled=true 时必须填 remote.mailbox"
                        "（本邮箱地址，用于校验收件人）")
-        if len(str(rm.get("token") or "")) < 16:
-            out.append("remote.enabled=true 时 remote.token 至少 16 位随机串"
-                       "（生成：mail remote token）")
+        token_len = len(str(rm.get("token") or ""))
+        if not 8 <= token_len <= 16:
+            out.append("remote.token 要 8~16 位（生成：mail remote token）")
         if not (rm.get("allowed_senders") or []):
             out.append("remote.enabled=true 时 remote.allowed_senders "
                        "至少要一个发件人")
