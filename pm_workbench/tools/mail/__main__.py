@@ -43,7 +43,20 @@ def _open_db() -> "Database":
 # 交互输入授权码：不回显、输两次比对；终端不支持隐藏时明确告知会显示
 def _ask_secret() -> str:
     import getpass
+    import sys
     import warnings
+
+    # 管道/重定向里 getpass 读不到键盘（Git Bash 常见）：先说清楚，别让人白敲
+    try:
+        interactive = sys.stdin.isatty()
+    except Exception:
+        interactive = False
+    if not interactive:
+        print("这个终端不是交互终端（stdin 被重定向，Git Bash 常见），"
+              "键盘输入拿不到。")
+        print("两条路：① 用 mail gui 的「设置授权码…」（弹窗里输入，最稳）；"
+              "② 在 CMD / PowerShell 里重跑本命令。")
+        return ""
 
     print("邮箱第三方授权码（输入时屏幕不显示任何字符，这是正常的；"
           "输完按回车）。")
@@ -59,8 +72,17 @@ def _ask_secret() -> str:
             print("已取消。")
             return ""
         if not first:
-            print("  没读到内容，再试一次。")
-            continue
+            print("  没读到内容（这个终端挡了隐藏输入）。")
+            if attempt < 1:
+                continue                    # 先再试一次隐藏输入
+            print("  改用可见输入：你打的字会显示在屏幕上。")
+            try:
+                first = input("  授权码（会显示）：").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("已取消。")
+                return ""
+            if not first:
+                continue
         try:
             second = getpass.getpass("  再输一次确认：").strip()
         except (EOFError, KeyboardInterrupt):

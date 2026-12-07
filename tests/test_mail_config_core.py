@@ -112,7 +112,26 @@ def _fake_getpass(monkeypatch, values):
     def fake(prompt=""):
         return seq.pop(0) if seq else ""
     monkeypatch.setattr(getpass, "getpass", fake)
+
+    class Tty:
+        def isatty(self):
+            return True
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    monkeypatch.setattr(mail_cli.sys, "stdin", Tty())
     return fake
+
+
+def test_ask_secret_refuses_non_tty(monkeypatch, capsys):
+    """stdin 被重定向时不假装能输入（Git Bash 常见）。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    class Pipe:
+        def isatty(self):
+            return False
+    monkeypatch.setattr(mail_cli.sys, "stdin", Pipe())
+    assert mail_cli._ask_secret() == ""
+    out = capsys.readouterr().out
+    assert "不是交互终端" in out and "mail gui" in out
 
 
 def test_ask_secret_needs_two_matching_entries(monkeypatch, capsys):
@@ -222,3 +241,28 @@ def test_forget_password_asks_before_delete(tmp_path, monkeypatch, capsys):
     assert mail_cli.main(["config", "--forget-password"]) == 1
     assert called == []                    # 答 n 就不删
     assert "已取消" in capsys.readouterr().out
+
+
+def test_ask_secret_falls_back_to_visible_input(monkeypatch, capsys):
+    """mintty 这类终端 getpass 读不到键盘：第二次空输入后改用可见输入。"""
+    import getpass
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    seq = ["", "", "可见输入的码", "可见输入的码"]
+
+    def fake(prompt=""):
+        return seq.pop(0) if seq else ""
+    monkeypatch.setattr(getpass, "getpass", fake)
+
+    class Tty:
+        def isatty(self):
+            return True
+
+        def readline(self):
+            return ""
+    monkeypatch.setattr(mail_cli.sys, "stdin", Tty())
+
+    answers = iter(["可见输入的码", "可见输入的码"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    assert mail_cli._ask_secret() == "可见输入的码"
+    assert "改用可见输入" in capsys.readouterr().out
