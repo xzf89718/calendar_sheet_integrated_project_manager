@@ -459,3 +459,40 @@ def test_reports_saves_body_only(tmp_path, cfg, logs, monkeypatch):
     assert len(files) == 1
     text = files[0].read_text(encoding="utf-8")
     assert "逾期 1" in text and "主题：[T]" in text
+
+
+# ---------- v6.22.5：DMARC + 邮件签名剥离 ----------
+def test_dmarc_fail_is_dropped(cfg, logs):
+    conf = _conf()
+    ok, reason = remote_core.admit(
+        _msg(authentication_results="dmarc=fail header.from=evil.com"), conf)
+    assert (ok, reason) == (False, "auth_dmarc")
+
+
+def test_strip_signature_markers():
+    body = ("跟进 3f9a12cd\n上周已发报价\n口令=" + "t" * 32 + "\n\n"
+            "-- \n张工\n电话 138xxxx\n公司地址\n")
+    text = command_core.strip_signature(body)
+    assert "张工" not in text and "138xxxx" not in text
+    assert "上周已发报价" in text
+    parsed = command_core.parse(body)
+    assert parsed["body"] == "上周已发报价"
+    assert parsed["token"] == "t" * 32
+
+
+def test_strip_signature_iphone_and_chinese_quote():
+    body = ("跟进 aaaa1111\n电话沟通\n口令=" + "t" * 32 + "\n发自我的iPhone\n")
+    assert "iPhone" not in command_core.strip_signature(body)
+
+    quoted = ("跟进 aaaa1111\n电话沟通\n口令=" + "t" * 32 +
+              "\n\n在 2026年12月7日 10:00，某人 写道：\n> 旧内容\n")
+    parsed = command_core.parse(quoted)
+    assert parsed["body"] == "电话沟通"
+    assert parsed["token"] == "t" * 32
+
+
+def test_strip_signature_keeps_dashes_inside_content():
+    """正文中间出现的短横线不能被当成签名切掉。"""
+    body = "跟进 aaaa1111\n进度 -- 已发样册\n口令=" + "t" * 32
+    parsed = command_core.parse(body)
+    assert "已发样册" in parsed["body"]

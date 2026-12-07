@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 # 职责：把邮件正文解析成指令——纯函数，不联网、不碰数据库，全部单测都打在这里。
-# 对外入口：parse(text) -> {verb, key, fields, token, errors}；render_template()。
+# 对外入口：parse(text)、strip_signature(text)、render_template()。
 # 依赖：core.config（CFG 的字段定义与标签）。
-# 约束：只认白名单里的动词；认不出的键整条报错，绝不猜；口令单独一行 `口令=xxx`。
+# 约束：只认白名单里的动词；认不出的键整条报错，绝不猜；口令单独一行 `口令=xxx`；
+#   解析前先剥掉邮件签名与引用块（否则签名会混进"跟进记录"）。
 import re
 
 VERB_ALIASES = {
@@ -16,6 +17,34 @@ VERB_ALIASES = {
 IMPLEMENTED = ("template", "followup")
 
 _TOKEN_RE = re.compile(r"^\s*口令\s*[=:：]\s*(\S+)\s*$")
+
+# 签名与引用块的分隔特征（v6.22.5）：常见客户端都会带，
+# 混进"跟进记录"里就是脏数据，必须在解析前切掉。
+_SIG_LINES = frozenset({
+    "--", "-- ", "——", "—", "———",
+    "________________________________", "----------",
+    "-----原始邮件", "-----Original Message-----",
+})
+_SIG_REPLY_RE = re.compile(r"^(在\s*\d{4}年.*写道[:：]?$|On\s.+wrote:?$)")
+
+
+# 切掉邮件签名与引用：只从第一个签名/引用标记起截断，绝不动正文
+def strip_signature(text: str) -> str:
+    lines = str(text or "").replace("\r\n", "\n").split("\n")
+    cut = len(lines)
+    for i, line in enumerate(lines):
+        bare = line.strip()
+        if not bare:
+            continue
+        if bare in _SIG_LINES or bare.startswith("发自我的") \
+                or bare.lower().startswith("sent from my"):
+            cut = i
+            break
+        if _SIG_REPLY_RE.match(bare):
+            cut = i
+            break
+    kept = [ln for ln in lines[:cut] if not ln.strip().startswith(">")]
+    return "\n".join(kept).strip("\n")
 
 
 # 字段键 -> 规范名：认 name / 中文 label / 导入别名表
@@ -43,7 +72,7 @@ def field_map() -> dict:
 def parse(text: str) -> dict:
     result: dict = {"verb": "", "key": "", "fields": {}, "token": "",
                     "body": "", "errors": []}
-    lines = [ln.rstrip() for ln in str(text or "").replace("\r\n", "\n").split("\n")]
+    lines = [ln.rstrip() for ln in strip_signature(text).split("\n")]
     while lines and not lines[0].strip():
         lines.pop(0)
     if not lines:
@@ -68,7 +97,7 @@ def parse(text: str) -> dict:
     verb = VERB_ALIASES.get(word.lower()) or VERB_ALIASES.get(word)
     if not verb:
         result["errors"].append(
-            f"不认识的指令「{word}」：本期只有 模板（要一份跟进模板）")
+            f"不认识的指令「{word}」：本期只有 模板 / 跟进")
         return result
     result["verb"] = verb
     result["key"] = parts[1].strip() if len(parts) > 1 else ""
@@ -87,7 +116,8 @@ def parse(text: str) -> dict:
             if target is None:
                 result["errors"].append(
                     f"不认识的字段「{raw_key.strip()}」：用 fields.json 里的"
-                    f" name 或中文列名（可用：{'、'.join(sorted(set(fmap.values()))) }）")
+                    f" name 或中文列名"
+                    f"（可用：{'、'.join(sorted(set(fmap.values())))}）")
                 continue
             result["fields"][target] = value.strip()
         else:

@@ -205,8 +205,17 @@ mail reports --since 7d --out D:/备份/邮件
 文件名用邮件日期，方便按时间翻。
 
 **三道身份关**：白名单（外人丢弃、不回信）→ 口令（`hmac.compare_digest`，错就回信说明）
-→ 服务商 `Authentication-Results` 里 spf/dkim 明确 fail 就丢。另外一律拒绝自动回复、
-邮件列表、**转发信**；`To`/`Cc` 必须含 `remote.mailbox`（纯 Bcc 拒绝）。
+→ 服务商 `Authentication-Results` 里 **spf / dkim / dmarc 任一明确 fail 就丢**。
+另外一律拒绝自动回复、邮件列表、**转发信**；`To`/`Cc` 必须含 `remote.mailbox`（纯 Bcc 拒绝）。
+
+> 这三项依赖**收信服务商**在邮件头里写 `Authentication-Results`（QQ/163/Gmail 都写；
+> 自建 Postfix 要另装 OpenDKIM/OpenDMARC）。不写就记一条 `auth_headers=none` 放行——
+> 真正把关的是白名单 + 口令。SPF 只覆盖信封发件人、DKIM 只覆盖签名域，
+> **DMARC 才把 `From` 域名与两者对齐**，所以三项一起挡。
+
+**签名会被剥掉**（v6.22.5）：解析前先切掉邮件签名与引用块（`-- ` / `——` /
+`发自我的…` / `Sent from my…` / `在 2026年… 写道：` / `>` 引用行），
+只从第一个标记处截断，正文中间的短横线不受影响。
 
 **收信只走 TLS**：`tls: none` 直接拒绝（明文登录等于交授权码），证书用
 `create_default_context()` 校验。

@@ -66,7 +66,8 @@ def admit(msg: dict, conf: dict) -> tuple:
         if marker in body:
             return (False, "forwarded")
     auth = str(msg.get("authentication_results") or "").lower()
-    for tag in ("spf=fail", "dkim=fail"):
+    # DMARC 才是把 From 域名与 SPF/DKIM 对齐的那一层，必须一起挡
+    for tag in ("spf=fail", "dkim=fail", "dmarc=fail"):
         if tag in auth:
             return (False, "auth_" + tag.split("=")[0])
     box = str(c.get("mailbox") or "").lower()
