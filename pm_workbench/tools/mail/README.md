@@ -53,6 +53,36 @@ macOS/Linux 不擅自改 crontab，`mail schedule status` 会把该加的那行�
 事后调整：改时间就重跑一次 `install --at 18:30`（同名覆盖）；临时不想发用 `pause`，
 第二天 `resume`；彻底不要用 `uninstall`。
 
+## 日报内容：只出计数（v6.21.0）
+
+每日/每周摘要邮件**不含任何项目信息**——没有项目标题、客户名、产品名、项目 id。
+邮件正文对邮箱服务商和收件箱长期可见，日报不值得带业务明细；要看具体项目请开电脑。
+
+五个区块，`mail.json` 的 `digest.sections` 里增删哪项，正文就少哪段：
+
+```json
+"digest": {
+  "sections": ["due", "health", "stats", "funnel", "trend"],
+  "max_lines_per_section": 8,
+  "trend_months": 3
+}
+```
+
+| 区块 | 内容 | 数据来源 |
+|---|---|---|
+| `due` | 逾期 / 今天 / 本周 / 未排期 四个计数 | `db.due_projects()` |
+| `health` | 距上次跟进天数分档计数 + 停滞条数 | `algo_health.compute()`，分档取自 `fields.json` 的 `analysis.health.buckets` |
+| `stats` | 本周 vs 上周：新增 / 跟进 / 关闭 及增减 | `algo_stats.compute()` |
+| `funnel` | 各阶段数量与转化率（阶段名是配置里的类型） | `algo_funnel.stages()` |
+| `trend` | 近 N 个月新增 / 跟进 / 关闭 | `algo_trend.compute()` |
+
+```bash
+mail preview     # 先看渲染结果（不需要凭据填全）
+```
+
+> 期望：输出里 grep 不到任何项目标题 / 客户名 / 项目 id；`digest.sections` 改完再 preview，
+> 对应段落消失或出现。
+
 ## 流水账：`mail log`（v6.20.0）
 
 每次发信、预览、体检、常驻启动、跳过周末都会往 `logs/mail-YYYYMMDD.log` **追加一行纯文本**
