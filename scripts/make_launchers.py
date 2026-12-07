@@ -20,6 +20,7 @@ TARGETS = [
     ("6-Recycled", "db_recycled gui", "回收站"),
     ("7-WeekReport", "weekreport_clean gui", "周报清洗"),
     ("8-QuickConfig", "quick_config gui", "配置编辑器"),
+    ("9-Mail", "mail gui", "邮件设置与流水账"),
 ]
 
 CMD = """@echo off

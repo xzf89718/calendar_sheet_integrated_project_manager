@@ -98,6 +98,7 @@ try {
             '6-Recycled'    = 'db_recycled gui'
             '7-WeekReport'  = 'weekreport_clean gui'
             '8-QuickConfig' = 'quick_config gui'
+            '9-Mail'        = 'mail gui'
         }
         $shell = New-Object -ComObject WScript.Shell
         foreach ($k in $targets.Keys) {

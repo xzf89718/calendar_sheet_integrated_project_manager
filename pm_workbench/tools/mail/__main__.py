@@ -326,6 +326,9 @@ def main(argv: "list | None" = None) -> int:
     rsub = rp.add_subparsers(dest="remote_cmd")
     rsub.add_parser("token", help="生成新的远程口令并写进 mail.json")
 
+    gu = sub.add_parser("gui", help="打开图形界面：配置编辑器 + 流水账查看器")
+    gu.add_argument("--path", default=None, help="mail.json 路径（默认程序目录）")
+
     rpt = sub.add_parser(
         "reports", help="把发出去的日报/周报邮件收回本地（只存正文，不落附件）")
     rpt.add_argument("--since", default="30d",
@@ -408,6 +411,13 @@ def main(argv: "list | None" = None) -> int:
         print(f"已写入邮件配置：{path}")
         print("这个文件含凭据，已 gitignore；别提交")
         return 0
+    if cmd == "gui":
+        try:
+            from pm_workbench.tools.mail import mail_gui
+        except ImportError as e:
+            print(f"打不开图形界面（缺 tkinter）：{e}", file=sys.stderr)
+            return 1
+        return mail_gui.run_gui(a.path)
     if cmd == "reports":
         return _cmd_reports(a)
     if cmd == "watch":
