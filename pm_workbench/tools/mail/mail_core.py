@@ -179,6 +179,18 @@ def new_remote_token(path: "str | None" = None) -> str:
     return token
 
 
+# 从 mail.json 读账号（不校验密码，删凭据时用）
+def configured_user(path: "str | None" = None) -> str:
+    import json
+    target = path or config_path()
+    try:
+        with open(target, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    return str((data or {}).get("user") or "").strip() if isinstance(data, dict) else ""
+
+
 # 删掉 mail.json 的历史备份（H3）：备份里可能留着迁移前的明文授权码
 def purge_backups(path: "str | None" = None) -> tuple:
     import glob

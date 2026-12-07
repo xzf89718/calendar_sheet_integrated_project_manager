@@ -162,3 +162,63 @@ def test_ask_password_reports_length_not_content(tmp_path, monkeypatch, capsys):
     assert stored["me@qq.com"] == "abc12345"
     assert "长度 8 位" in out
     assert "abc12345" not in out          # 内容不回显
+
+
+# ---------- v6.22.17：--forget-password ----------
+def test_forget_password_deletes(tmp_path, monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps(_conf(), ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(mail_cli.core, "config_path", lambda base=None: str(p))
+    called = {}
+    monkeypatch.setattr(mail_cli.core, "forget_password",
+                        lambda user: called.setdefault("user", user) or True)
+
+    assert mail_cli.main(["config", "--forget-password", "--yes"]) == 0
+    out = capsys.readouterr().out
+    assert called["user"] == "me@qq.com"
+    assert "已删除" in out and "mail config --ask-password" in out
+
+
+def test_forget_password_without_credential(tmp_path, monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps(_conf(), ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(mail_cli.core, "config_path", lambda base=None: str(p))
+    monkeypatch.setattr(mail_cli.core, "forget_password", lambda user: False)
+    assert mail_cli.main(["config", "--forget-password", "--yes"]) == 1
+    assert "没有" in capsys.readouterr().out
+
+
+def test_forget_password_needs_user(tmp_path, monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps({"protocol": "imap"}), encoding="utf-8")
+    monkeypatch.setattr(mail_cli.core, "config_path", lambda base=None: str(p))
+    monkeypatch.setattr(mail_cli.core, "configured_user", lambda path=None: "")
+    assert mail_cli.main(["config", "--forget-password", "--yes"]) == 1
+    assert "--user" in capsys.readouterr().err
+
+
+def test_forget_password_asks_before_delete(tmp_path, monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps(_conf(), ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(mail_cli.core, "config_path", lambda base=None: str(p))
+    called = []
+    monkeypatch.setattr(mail_cli.core, "forget_password",
+                        lambda user: called.append(user) or True)
+
+    class TtyStdin:
+        def isatty(self):
+            return True
+
+    monkeypatch.setattr(mail_cli.sys, "stdin", TtyStdin())
+    monkeypatch.setattr("builtins.input", lambda prompt="": "n")
+    assert mail_cli.main(["config", "--forget-password"]) == 1
+    assert called == []                    # 答 n 就不删
+    assert "已取消" in capsys.readouterr().out

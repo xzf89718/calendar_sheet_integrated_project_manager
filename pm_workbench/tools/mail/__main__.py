@@ -343,6 +343,11 @@ def main(argv: "list | None" = None) -> int:
                     help="解释某个配置键是什么意思、能填什么")
     cf.add_argument("--check", dest="check", action="store_true",
                     help="只校验 mail.json（不连接、不发信）")
+    cf.add_argument("--forget-password", dest="forget_password",
+                    action="store_true",
+                    help="删掉系统凭据管理器里的授权码（换邮箱/怀疑泄漏时用）")
+    cf.add_argument("--yes", dest="yes", action="store_true",
+                    help="配合 --forget-password：不问确认直接删")
     cf.add_argument("--purge-backups", dest="purge_backups",
                     action="store_true",
                     help="删掉 mail.json.*.bak 历史备份（里面可能留着明文授权码）")
@@ -415,6 +420,7 @@ def main(argv: "list | None" = None) -> int:
         return 0
     if cmd == "config":
         from pm_workbench.tools.mail import config_core
+        updates = _updates(a)
         if a.explain:
             print(config_core.explain(a.explain))
             return 0
@@ -424,6 +430,7 @@ def main(argv: "list | None" = None) -> int:
                 print(line)
             return 0 if ok else 1
         if a.show or not any([a.migrate, a.ask_password, a.force,
+                              a.forget_password, a.purge_backups,
                               getattr(a, "cfg_user", None),
                               getattr(a, "cfg_password", None),
                               getattr(a, "cfg_host", None)]):
@@ -431,6 +438,24 @@ def main(argv: "list | None" = None) -> int:
             for line in lines:
                 print(line)
             return 0 if ok else 1
+        if a.forget_password:
+            user = (updates.get("user") or core.configured_user())
+            if not user:
+                print("不知道要删哪个账号：先用 --user 指定邮箱地址。",
+                      file=sys.stderr)
+                return 1
+            if not a.yes and sys.stdin.isatty():
+                answer = input(f"确认删除 {user} 在系统凭据管理器里的授权码？"
+                               "[y/N] ").strip().lower()
+                if answer not in ("y", "yes"):
+                    print("已取消，凭据没有改动。")
+                    return 1
+            if not core.forget_password(user):
+                print(f"凭据管理器里没有 {user} 的授权码（或后端不可用）。")
+                return 1
+            print(f"已删除 {user} 的授权码。下次收发信前要重新 "
+                  "mail config --ask-password。")
+            return 0
         if a.purge_backups:
             _count, msg = core.purge_backups()
             print(msg)
@@ -442,7 +467,6 @@ def main(argv: "list | None" = None) -> int:
                 print("提醒：历史 .bak 备份里可能还有明文授权码，"
                       "建议跑一次 mail config --purge-backups")
             return 0 if user else 1
-        updates = _updates(a)
         if a.ask_password:
             import getpass
             # 输入不回显是故意的（防旁人看到）；但每个人都会问"我到底输了没"——
