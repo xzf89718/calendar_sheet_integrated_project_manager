@@ -523,3 +523,135 @@ def test_default_commands_are_template_and_new(tmp_path, monkeypatch):
     conf = mail_core.load_config(str(p))
     assert conf["remote"]["commands"] == {"template": True, "new": True}
     assert conf["remote"]["subject_tag"] == TAG
+
+
+# ---------- v6.22.14：安全加固（H1/M1/M2/M3/M4/L2/L3/H3） ----------
+def test_reply_failure_does_not_duplicate_write(tmp_path, cfg, logs, monkeypatch):
+    """H1：先落 Message-ID 再写库——回信失败也不会重复建项目。"""
+    raw = _raw("boss@example.com", "客户=甲方",
+               f"{TAG} NEW {TOKEN}", msg_id="<dup@x>")
+    fake = FakeIMAP([{"uid": "9", "raw": raw}])
+    monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
+
+    def boom(*a, **k):
+        raise RuntimeError("smtp down")
+    monkeypatch.setattr(remote_core, "reply", boom)
+
+    db = _db(tmp_path, cfg, "dup.db")
+    try:
+        remote_core.run_once(_apply_conf(), limit=5, dry_run=False, db=db)
+        n1 = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+        remote_core.run_once(_apply_conf(), limit=5, dry_run=False, db=db)
+        n2 = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+    finally:
+        db.close()
+    assert n1 == 1 and n2 == 1          # 第二次不会因为"没回信"再来一次
+
+
+def test_write_budget_blocks_after_limit(logs, cfg):
+    """M1：每小时写库上限到了就不写。"""
+    for _ in range(20):
+        mail_core.mail_log if False else None
+        from pm_workbench.tools.mail import mail_log
+        mail_log.record("remote_ok", command="new", project="abc12345")
+    ok, why = remote_core.write_budget(_apply_conf())
+    assert ok is False and "上限" in why
+
+
+def test_unsafe_imap_names_are_refused():
+    """M2：引号/反斜/换行不能拼进 IMAP 命令。"""
+    backslash = chr(92)
+    for bad in ('INBOX" DELETE', "a" + backslash + "b",
+                "a" + chr(13) + "b", "a" + chr(10) + "b"):
+        with pytest.raises(UserError):
+            inbox_core.safe_imap_name(bad, "remote.folder")
+    assert inbox_core.safe_imap_name("pm-workbench", "x") == "pm-workbench"
+
+
+def test_validate_rejects_unsafe_folder():
+    problems = mail_core.validate({
+        "protocol": "imap", "host": "h", "user": "u@x.com", "password": "x",
+        "to": ["a@x.com"],
+        "remote": {"enabled": True, "mailbox": "u@x.com",
+                   "allowed_senders": ["u@x.com"], "token": TOKEN,
+                   "folder": 'IN"BOX'}})
+    assert any("remote.folder" in p for p in problems)
+
+
+def test_too_big_mail_is_skipped(tmp_path, cfg, logs, monkeypatch):
+    """M3：超过 max_mail_kb 的信直接跳过（不把大附件拉进内存）。"""
+    big = _raw("boss@example.com", "x" * 3000, f"{TAG} NEW {TOKEN}")
+    fake = FakeIMAP([{"uid": "1", "raw": big}])
+    conf = _conf()
+    conf["remote"]["max_mail_kb"] = 1        # 1KB
+    mails = inbox_core.fetch_unread(conf, 5, conn=fake, subject=TAG)
+    assert mails == []
+    rows = __import__("pm_workbench.tools.mail.mail_log",
+                      fromlist=["read"]).read(1, event="remote_skip")
+    assert rows and rows[0]["reason"] == "too_big"
+
+
+def test_seen_file_prunes(tmp_path, logs, monkeypatch):
+    """M4：已处理清单不能无限长。"""
+    path = remote_core.seen_path()
+    assert path
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(f"h{i}" for i in range(6000)) + "\n")
+    removed = remote_core.prune_seen(keep=100)
+    assert removed > 0
+    left = [ln for ln in open(path, encoding="utf-8").read().split("\n") if ln]
+    assert len(left) <= 100
+
+
+def test_bad_token_reply_is_throttled(logs, cfg, monkeypatch):
+    """L2：同一发件人每小时只回一次"口令不对"。"""
+    replies = []
+    monkeypatch.setattr(remote_core, "_safe_reply",
+                        lambda conf, msg, subj, body: replies.append(subj) or True)
+    for i in range(3):
+        remote_core.handle(None, _conf(),
+                           _msg(message_id=f"<bad{i}@x>",
+                                subject=f"{TAG} TEMPLATE wrongtoken"),
+                           dry_run=True)
+    assert replies == ["口令不对"]           # 只回一次
+
+
+def test_purge_backups(tmp_path, monkeypatch):
+    """H3：--purge-backups 删掉历史备份（里面可能有明文）。"""
+    target = tmp_path / "mail.json"
+    target.write_text("{}", encoding="utf-8")
+    for name in ("mail.json.20261201-101010.bak", "mail.json.20261202-101010.bak"):
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+    removed, msg = mail_core.purge_backups(str(target))
+    assert removed == 2
+    assert not list(tmp_path.glob("mail.json.*.bak"))
+    assert "2 个" in msg
+
+
+def test_reports_skip_others_mail(monkeypatch):
+    """L3：报表归档只认自己发出的。"""
+    class Fake:
+        def select(self, *a, **k):
+            return ("OK", [b""])
+
+        def uid(self, cmd, *args):
+            if cmd == "SEARCH":
+                return ("OK", [b"1 2"])
+            if cmd == "FETCH":
+                uid = args[0].decode() if isinstance(args[0], bytes) else str(args[0])
+                sender = "me@example.com" if uid == "1" else "other@evil.com"
+                return ("OK", [(b"1", _raw(sender, "报表正文",
+                                           "[T] 待跟进"))])
+            return ("OK", [b""])
+
+        def close(self):
+            return ("OK", [b""])
+
+        def logout(self):
+            return ("BYE", [b""])
+
+    conf = _conf()
+    conf["sender"] = "me@example.com"
+    rows = inbox_core.fetch_reports(conf, "[T]", conn=Fake())
+    assert len(rows) == 1
+    assert "报表正文" in rows[0]["body"]

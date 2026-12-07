@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
-# 职责：IMAP 收信——只读 remote.folder 里的未读邮件，取回"判定与解析要用的头 + 纯文本正文"，
-#   处理完把邮件挪进 remote.processed_folder（挪不了就标记已读）。
-# 对外入口：connect()、fetch_unread()、mark_done()、close()。
-# 依赖：标准库 imaplib / email；core.config（BASE_DIR）、core.errors（UserError）。
+# 职责：IMAP 收信——只读 remote.folder 里带主题标记的未读邮件，取回"判定与解析要用的
+#   头 + 纯文本正文"，处理完把邮件挪进 remote.processed_folder（挪不了就标记已读）。
+# 对外入口：connect()、fetch_unread()、fetch_reports()、count_unseen()、mark_done()、
+#   close()、safe_imap_name()。
+# 依赖：标准库 imaplib / email；core.errors（UserError）。
 # 约束：**只走 TLS**（IMAP4_SSL，或 STARTTLS 升级后再认证），拒绝明文登录；
-#   证书用 create_default_context() 校验；不下载附件、不解析 HTML；异常翻成 UserError。
+#   证书用 create_default_context() 校验；只取 HEADER+TEXT（**不下附件**），
+#   单封超过 remote.max_mail_kb 就跳过；异常翻成 UserError。
 import imaplib
 import ssl
 from email import message_from_bytes
@@ -14,13 +16,30 @@ from typing import Any
 
 from pm_workbench.core.errors import UserError
 
-# 只把这些头取回来：够做身份判定与回信，不碰正文之外的任何东西
 # 异常基类先抓下来：imap 对象被替换（测试/代理）时 except 也要能用
 _IMAP_ERRORS = (imaplib.IMAP4.error, OSError)
 
+# 拼进 IMAP 命令的名字不许带引号 / 反斜 / 换行（M2）
+_FORBIDDEN_IN_IMAP = ('"', "\\", "\r", "\n")
+
+# 只把这些头取回来：够做身份判定与回信，不碰正文之外的任何东西
 FETCH_HEADERS = ("Message-ID", "From", "To", "Cc", "Subject",
                  "Auto-Submitted", "Precedence", "List-Id", "Resent-From",
                  "Authentication-Results", "Date")
+
+
+# 配置里的名字要拼进 IMAP 命令：挡住引号、反斜与控制字符（M2）
+def safe_imap_name(value: str, what: str) -> str:
+    text = str(value or "")
+    if len(text) > 100 or any(ch in text for ch in _FORBIDDEN_IN_IMAP):
+        raise UserError(f"{what} 不能有引号/反斜/换行，也不能超过 100 字：{text!r}")
+    return text
+
+
+# 检索条件里的值同样要挡（主题标记）
+def _safe_criteria_value(value: str) -> str:
+    return str(value or "").replace('"', "").replace("\\", "").replace("\r", "") \
+        .replace("\n", "")
 
 
 # 连上并选中收信夹；IMAP 只允许 TLS
@@ -51,7 +70,7 @@ def connect(conf: dict, factory: "Any | None" = None) -> Any:
             f"连不上收信服务器：{type(e).__name__}",
             f"检查 {host}:{port} 是否可达、tls 设置是否为 ssl/starttls、"
             "授权码是否已过期（重新生成后 mail config --ask-password）") from e
-    folder = str(c.get("folder") or "INBOX")
+    folder = safe_imap_name(c.get("folder") or "INBOX", "remote.folder")
     try:
         conn.select(folder, readonly=False)
     except _IMAP_ERRORS as e:
@@ -95,41 +114,60 @@ def _body_text(msg: Message) -> str:
         return payload.decode("utf-8", "replace")
 
 
-# 取未读：返回 [{uid, ...头字段, body}]。limit 限制本次最多取几封。
+# 取一封：只要 HEADER + TEXT（不带附件）；超限就跳过。返回 (Message|None, 原因)
+def _fetch_one(conn: Any, uid: Any, max_bytes: int) -> tuple:
+    typ, raw = conn.uid("FETCH", uid, "(BODY.PEEK[HEADER] BODY.PEEK[TEXT])")
+    chunk = b""
+    if typ == "OK" and raw:
+        parts = [item[1] for item in raw
+                 if isinstance(item, tuple) and len(item) >= 2
+                 and isinstance(item[1], bytes)]
+        chunk = b"\r\n".join(parts)
+    if not chunk:                       # 服务器不认分离取法时退回整封
+        typ, raw = conn.uid("FETCH", uid, "(BODY.PEEK[])")
+        if typ == "OK" and raw:
+            for item in raw:
+                if isinstance(item, tuple) and len(item) >= 2 \
+                        and isinstance(item[1], bytes):
+                    chunk = item[1]
+                    break
+    if not chunk:
+        return (None, "empty")
+    if len(chunk) > max_bytes:
+        return (None, "too_big")
+    return (message_from_bytes(chunk), "")
+
+
+# 取未读：返回 [{uid, ...头字段, body}]。subject 给了就只取主题带标记的。
 def fetch_unread(conf: dict, limit: int = 20,
                  factory: "Any | None" = None,
                  conn: "Any | None" = None,
                  subject: str = "") -> list:
+    c = conf.get("remote") or {}
+    max_bytes = int(c.get("max_mail_kb") or 256) * 1024
     own = conn is None
     conn = conn or connect(conf, factory)
     out: list = []
     try:
-        conn.select(str((conf.get("remote") or {}).get("folder") or "INBOX"),
+        conn.select(safe_imap_name(c.get("folder") or "INBOX", "remote.folder"),
                     readonly=False)
-        # 主题过滤下推到服务器：专用邮箱里还有一堆厂家来信，
+        # 主题过滤下推到服务器：共享邮箱里还有一堆厂家来信，
         # 不筛的话每轮都要把它们的正文拉一遍，还会占满 limit
         typ, data = ("NO", [b""])
         if subject:
             typ, data = conn.uid("SEARCH", None,
-                                 f'(UNSEEN SUBJECT "{subject}")')
+                                 f'(UNSEEN SUBJECT "{_safe_criteria_value(subject)}")')
         if typ != "OK":
             typ, data = conn.uid("SEARCH", None, "UNSEEN")
         if typ != "OK" or not data or not data[0]:
             return []
         uids = data[0].split()[:max(1, int(limit))]
         for uid in uids:
-            typ, raw = conn.uid("FETCH", uid,
-                                "(BODY.PEEK[])")
-            if typ != "OK" or not raw:
+            msg, why = _fetch_one(conn, uid, max_bytes)
+            if msg is None:
+                from pm_workbench.tools.mail import mail_log
+                mail_log.record("remote_skip", reason=why)
                 continue
-            chunk = b""
-            for item in raw:
-                if isinstance(item, tuple) and len(item) >= 2:
-                    chunk = item[1]
-                    break
-            if not chunk:
-                continue
-            msg = message_from_bytes(chunk)
             if subject:
                 from pm_workbench.tools.mail import command_core
                 if not command_core.matches_tag(_header(msg, "Subject"), subject):
@@ -150,30 +188,31 @@ def fetch_reports(conf: dict, subject_prefix: str, since_days: int = 30,
                   limit: int = 200, conn: "Any | None" = None,
                   factory: "Any | None" = None) -> list:
     from datetime import date, timedelta
+    c = conf.get("remote") or {}
+    max_bytes = int(c.get("max_mail_kb") or 256) * 1024
     own = conn is None
     conn = conn or connect(conf, factory)
+    # 只认自己发出的（自发自收）；别人发同主题的信不归档（L3）
+    me = str(conf.get("sender") or conf.get("user") or "").strip().lower()
     out: list = []
     try:
-        conn.select(str((conf.get("remote") or {}).get("folder") or "INBOX"),
+        conn.select(safe_imap_name(c.get("folder") or "INBOX", "remote.folder"),
                     readonly=True)
         since = (date.today() - timedelta(days=max(1, int(since_days)))
                  ).strftime("%d-%b-%Y")
-        criteria = f'(SINCE {since} SUBJECT "{subject_prefix}")'
+        criteria = (f'(SINCE {since} SUBJECT '
+                    f'"{_safe_criteria_value(subject_prefix)}")')
         typ, data = conn.uid("SEARCH", None, criteria)
         if typ != "OK" or not data or not data[0]:
             return []
         for uid in data[0].split()[-max(1, int(limit)):]:
-            typ, raw = conn.uid("FETCH", uid, "(BODY.PEEK[])")
-            if typ != "OK" or not raw:
+            msg, why = _fetch_one(conn, uid, max_bytes)
+            if msg is None:
                 continue
-            chunk = b""
-            for item in raw:
-                if isinstance(item, tuple) and len(item) >= 2:
-                    chunk = item[1]
-                    break
-            if not chunk:
-                continue
-            msg = message_from_bytes(chunk)
+            if me:
+                sender = (str(_header(msg, "From")) or "").lower()
+                if me not in sender:
+                    continue
             out.append({"uid": uid.decode() if isinstance(uid, bytes) else str(uid),
                         "date": _header(msg, "Date"),
                         "subject": _header(msg, "Subject"),
@@ -201,7 +240,8 @@ def count_unseen(conn: "Any | None") -> int:
 # 处理完：优先挪进 processed_folder，挪不了就标记已读
 def mark_done(conf: dict, uid: str, conn: "Any | None" = None) -> str:
     c = conf.get("remote") or {}
-    target = str(c.get("processed_folder") or "")
+    target = safe_imap_name(c.get("processed_folder") or "",
+                            "remote.processed_folder")
     if conn is None:
         return "skipped"
     try:

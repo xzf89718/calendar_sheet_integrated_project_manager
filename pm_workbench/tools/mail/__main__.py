@@ -311,6 +311,9 @@ def main(argv: "list | None" = None) -> int:
                     help="解释某个配置键是什么意思、能填什么")
     cf.add_argument("--check", dest="check", action="store_true",
                     help="只校验 mail.json（不连接、不发信）")
+    cf.add_argument("--purge-backups", dest="purge_backups",
+                    action="store_true",
+                    help="删掉 mail.json.*.bak 历史备份（里面可能留着明文授权码）")
     cf.add_argument("--weekdays-only", dest="cfg_weekdays_only",
                     action="store_true", default=None, help="只在工作日发（默认）")
     cf.add_argument("--any-day", dest="cfg_weekdays_only",
@@ -396,9 +399,16 @@ def main(argv: "list | None" = None) -> int:
             for line in lines:
                 print(line)
             return 0 if ok else 1
+        if a.purge_backups:
+            _count, msg = core.purge_backups()
+            print(msg)
+            return 0
         if a.migrate:
             user, msg = core.migrate_to_keyring()
             print(msg)
+            if user:
+                print("提醒：历史 .bak 备份里可能还有明文授权码，"
+                      "建议跑一次 mail config --purge-backups")
             return 0 if user else 1
         updates = _updates(a)
         if a.ask_password:

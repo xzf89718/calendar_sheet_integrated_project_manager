@@ -7,6 +7,8 @@
 #   回信失败不会导致重复执行；`dry-run` 下不写库；日志不记正文。
 import hmac
 import os
+from datetime import datetime, timedelta
+from email.utils import parseaddr
 from typing import Any
 
 from pm_workbench.core import diag
@@ -33,6 +35,27 @@ def seen_ids() -> set:
         return set()
 
 
+# 已处理清单别无限长（M4）：超过上限就只留最近一半
+def prune_seen(keep: int = 5000) -> int:
+    path = seen_path()
+    if not path or not os.path.exists(path):
+        return 0
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = [ln.strip() for ln in f if ln.strip()]
+    except OSError:
+        return 0
+    if len(lines) <= keep:
+        return 0
+    keep_lines = lines[-(keep // 2):]
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(chr(10).join(keep_lines) + chr(10))
+    except OSError:
+        return 0
+    return len(lines) - len(keep_lines)
+
+
 def remember(msg_id: str) -> None:
     path = seen_path()
     if not path or not msg_id:
@@ -53,9 +76,11 @@ def admit(msg: dict, conf: dict) -> tuple:
     tag = str(c.get("subject_tag") or "").strip()
     if tag and not command_core.matches_tag(str(msg.get("subject") or ""), tag):
         return (False, "no_tag")
-    sender = str(msg.get("from") or "").lower()
-    allowed = [str(x).lower() for x in (c.get("allowed_senders") or [])]
-    if not allowed or sender not in allowed:
+    sender = str(msg.get("from") or "")
+    # 取出地址部分：`张三 <boss@example.com>` 要能对上白名单
+    sender_addr = (parseaddr(sender)[1] or sender).strip().lower()
+    allowed = [str(x).strip().lower() for x in (c.get("allowed_senders") or [])]
+    if not allowed or sender_addr not in allowed:
         return (False, "not_allowed")
     if msg.get("auto_submitted") or str(msg.get("precedence") or "").lower() in (
             "bulk", "auto_reply"):
@@ -103,6 +128,45 @@ def reply(conf: dict, msg: dict, subject: str, body: str) -> str:
 
 
 # 处理一封邮件：返回 (动作, 说明)，用于终端输出与日志
+# 回信失败不许中断整轮：记一笔，继续处理下一封
+def _safe_reply(conf: dict, msg: dict, subject: str, body: str) -> bool:
+    try:
+        reply(conf, msg, subject, body)
+    except Exception as e:                 # SMTP/网络问题：只记日志
+        mail_log.record("reply_failed", reason=type(e).__name__)
+        return False
+    return True
+
+
+# 写库预算（M1）：按流水账数最近 1 小时 / 24 小时真正写了几次
+def write_budget(conf: dict) -> tuple:
+    c = conf.get("remote") or {}
+    per_hour = int(c.get("max_writes_per_hour") or 20)
+    per_day = int(c.get("max_writes_per_day") or 50)
+    rows = mail_log.read(1, event="remote_ok")
+    writes = [r for r in rows if r.get("command") in ("new", "follow")
+              and str(r.get("mode") or "") != "dry-run"]
+    if len(writes) >= per_day:
+        return (False, f"今天已经写了 {len(writes)} 次（上限 {per_day}）")
+    hour_ago = (datetime.now() - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
+    recent = [r for r in writes if str(r.get("ts") or "") >= hour_ago]
+    if len(recent) >= per_hour:
+        return (False, f"这一小时已经写了 {len(recent)} 次（上限 {per_hour}）")
+    return (True, "")
+
+
+# 错口令回信节流（L2）：同一发件人 1 小时只回一次
+def bad_token_throttled(conf: dict, sender: str) -> bool:
+    limit = int((conf.get("remote") or {}).get("bad_token_replies_per_hour") or 1)
+    hid = mail_log.hash_id(str(sender or "").lower())
+    rows = mail_log.read(1, event="remote_reject", level=None)
+    hour_ago = (datetime.now() - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
+    hits = [r for r in rows
+            if r.get("reason") == "bad_token" and str(r.get("ts") or "") >= hour_ago
+            and r.get("sender_hash") == hid]
+    return len(hits) >= limit
+
+
 def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
     ok, reason = admit(msg, conf)
     if not ok:
@@ -114,82 +178,95 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
     parsed = command_core.parse(msg.get("body") or "",
                                 subject=str(msg.get("subject") or ""), tag=tag)
     if not check_token(msg, parsed, conf):
+        throttled = bad_token_throttled(conf, str(msg.get("from") or ""))
         mail_log.record("remote_reject", reason="bad_token",
-                        message_id=mail_log.hash_id(msg.get("message_id")))
-        reply(conf, msg, "口令不对", "口令不对，指令没有执行。\n"
-              "请按模板最后一行 `口令=…` 的格式再发一次。")
+                        message_id=mail_log.hash_id(msg.get("message_id")),
+                        sender_hash=mail_log.hash_id(
+                            str(msg.get("from") or "").lower()))
         remember(str(msg.get("message_id") or ""))
+        if not throttled:      # L2：同一发件人每小时最多回一次
+            _safe_reply(conf, msg, "口令不对",
+                        "口令不对，指令没有执行。\n"
+                        f"主题格式：{tag} 动作 口令 标识")
         return ("rejected", "bad_token")
     if parsed["errors"]:
-        reply(conf, msg, "指令没看懂", "\n".join(parsed["errors"]))
         remember(str(msg.get("message_id") or ""))
         mail_log.record("remote_err", reason="parse",
                         message_id=mail_log.hash_id(msg.get("message_id")))
+        _safe_reply(conf, msg, "指令没看懂", "\n".join(parsed["errors"]))
         return ("rejected", "parse")
     verb = parsed["verb"]
     commands = (conf.get("remote") or {}).get("commands") or {}
     if not commands.get(verb, False):
-        reply(conf, msg, f"命令未启用：{verb}",
-              "这条命令现在是关的（mail.json 的 remote.commands）。"
-              "目前只开了 template 和 new。")
         remember(str(msg.get("message_id") or ""))
         mail_log.record("remote_reject", reason="disabled:" + verb)
+        _safe_reply(conf, msg, f"命令未启用：{verb}",
+                    "这条命令现在是关的（mail.json 的 remote.commands）。"
+                    "目前只开了 template 和 new。")
         return ("rejected", "disabled")
+
+    # 指令合法：**先落 Message-ID 再动手**（H1）——回信失败也不会重复执行
+    remember(str(msg.get("message_id") or ""))
 
     if verb == "template":
         body = command_core.render_template()
-        reply(conf, msg, "跟进模板", body)
-        remember(str(msg.get("message_id") or ""))
+        _safe_reply(conf, msg, "跟进模板", body)
         mail_log.record("remote_ok", command="template")
         return ("replied", "template")
 
     if verb == "new":
         if dry_run or str((conf.get("remote") or {}).get("mode")) != "apply":
-            reply(conf, msg, "新建（演练）",
-                  "dry-run：这次不会写库。",
-                  )
-            remember(str(msg.get("message_id") or ""))
+            _safe_reply(conf, msg, "新建（演练）", "dry-run：这次不会写库。")
             mail_log.record("remote_ok", command="new", mode="dry-run")
             return ("replied", "new_dry_run")
+        ok_budget, why = write_budget(conf)          # M1：每小时/每天上限
+        if not ok_budget:
+            _safe_reply(conf, msg, "暂时不写了", why + "；稍后再发，或调 mail.json 的上限。")
+            mail_log.record("remote_reject", reason="rate_limited",
+                            command="new")
+            return ("rejected", "rate_limited")
         try:
             pid, extra = _apply_new(db, parsed)
         except UserError as e:
-            reply(conf, msg, "新建没写成",
-                  e.message + " / " + (e.hint or ""))
             mail_log.record("remote_err", command="new", reason=e.message)
+            _safe_reply(conf, msg, "新建没写成",
+                        e.message + " / " + (e.hint or ""))
             return ("rejected", "new_error")
-        reply(conf, msg, "已新建项目",
-              "项目：" + pid[:8]
-              + " / 状态：" + (extra.get("status") or "（未填）")
-              + " / 下次跟进：" + (extra.get("next") or "（未填）"))
-        remember(str(msg.get("message_id") or ""))
         mail_log.record("remote_ok", command="new", project=pid[:8])
+        _safe_reply(conf, msg, "已新建项目",
+                    "项目：" + pid[:8]
+                    + " / 状态：" + (extra.get("status") or "（未填）")
+                    + " / 下次跟进：" + (extra.get("next") or "（未填）"))
         return ("written", "new")
 
     if verb == "follow":
         if dry_run or str((conf.get("remote") or {}).get("mode")) != "apply":
-            reply(conf, msg, "跟进（演练）",
-                  "dry-run：这次不会写库。\n"
-                  f"项目选择器：{parsed['key'] or '(空)'}\n"
-                  f"正文长度：{len(parsed['body'])} 字")
-            remember(str(msg.get("message_id") or ""))
+            _safe_reply(conf, msg, "跟进（演练）",
+                        "dry-run：这次不会写库。 "
+                        f"选择器：{parsed['key'] or '(空)'} / "
+                        f"正文 {len(parsed['body'])} 字")
             mail_log.record("remote_ok", command="follow", mode="dry-run")
             return ("replied", "follow_dry_run")
+        ok_budget, why = write_budget(conf)          # M1
+        if not ok_budget:
+            _safe_reply(conf, msg, "暂时不写了", why + "；稍后再发。")
+            mail_log.record("remote_reject", reason="rate_limited",
+                            command="follow")
+            return ("rejected", "rate_limited")
         try:
             pid, sid, extra = _apply_followup(db, parsed)
         except UserError as e:
-            reply(conf, msg, "跟进没写成", e.message + "\n" + (e.hint or ""))
-            mail_log.record("remote_err", command="follow",
-                            reason=e.message)
+            mail_log.record("remote_err", command="follow", reason=e.message)
+            _safe_reply(conf, msg, "跟进没写成",
+                        e.message + " / " + (e.hint or ""))
             return ("rejected", "follow_error")
-        # 回信只给三项（用户定）：快照 id / 状态 / 下次跟进
-        reply(conf, msg, "已记录跟进",
-              f"快照：{sid[:8]}\n"
-              f"状态：{extra.get('status') or '（未填）'}\n"
-              f"下次跟进：{extra.get('next') or '（未填）'}")
-        remember(str(msg.get("message_id") or ""))
         mail_log.record("remote_ok", command="follow", project=pid[:8],
                         snapshot=sid[:8])
+        # 回信只给三项（用户定）：快照 id / 状态 / 下次跟进
+        _safe_reply(conf, msg, "已记录跟进",
+                    "快照：" + sid[:8]
+                    + " / 状态：" + (extra.get("status") or "（未填）")
+                    + " / 下次跟进：" + (extra.get("next") or "（未填）"))
         return ("written", "follow")
     return ("ignored", "unknown_verb")
 
@@ -274,6 +351,7 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
         from pm_workbench.core.config import BASE_DIR
         from pm_workbench.core.db import Database
         db = Database(os.path.join(BASE_DIR, conf_db_name()))
+    prune_seen()
     seen = seen_ids()
     done: list = []
     remaining = 0

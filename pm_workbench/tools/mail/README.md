@@ -291,6 +291,16 @@ mail reports --since 7d --out D:/备份/邮件
 写入时**先继承当前快照的全部字段**，再覆盖邮件里给的：只写一句话不会把客户名、金额
 这些列抹成空。回信只给三项：`快照：xxxxxxxx` / `状态：…` / `下次跟进：…`。
 
+**幂等与节流（v6.22.14）**：指令合法时**先落 `Message-ID` 再写库**，回信失败也不会重复
+执行；`logs/mail-remote-seen.txt` 超过 5000 行只留最近一半。写库有频率上限
+（`max_writes_per_hour` 20 / `max_writes_per_day` 50），错口令回信同一发件人每小时一次。
+
+**取信边界**：只取 `HEADER + TEXT`，**不拉附件**；单封超过 `max_mail_kb`（默认 256KB）
+直接跳过。`folder` / `processed_folder` / `subject_tag` 里不许有引号、反斜与换行。
+
+**备份**：`mail config --purge-backups` 清掉 `mail.json.*.bak`——历史备份里可能留着
+迁移前的明文授权码。
+
 **幂等**：`Message-ID` 短哈希记在 `logs/mail-remote-seen.txt`，重放不再执行；
 先记日志再回信，回信失败也不会重复写库。处理完挪进 `processed_folder`（挪不了就标已读）。
 

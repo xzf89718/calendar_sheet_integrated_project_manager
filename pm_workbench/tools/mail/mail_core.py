@@ -92,6 +92,11 @@ TEMPLATE = {
         "processed_folder": "pm-workbench",
         "poll_minutes": 30,
         "max_per_run": 20,
+        # 加固参数（v6.22.14）：单封大小上限、写库频率、错口令回信频率
+        "max_mail_kb": 256,
+        "max_writes_per_hour": 20,
+        "max_writes_per_day": 50,
+        "bad_token_replies_per_hour": 1,
     },
 }
 
@@ -172,6 +177,21 @@ def new_remote_token(path: "str | None" = None) -> str:
     except OSError:
         pass
     return token
+
+
+# 删掉 mail.json 的历史备份（H3）：备份里可能留着迁移前的明文授权码
+def purge_backups(path: "str | None" = None) -> tuple:
+    import glob
+    import os
+    target = path or config_path()
+    removed = 0
+    for name in glob.glob(target + ".*.bak"):
+        try:
+            os.remove(name)
+            removed += 1
+        except OSError:
+            continue
+    return (removed, f"已删除 {removed} 个配置备份（{os.path.basename(target)}.*.bak）")
 
 
 # 把 mail.json 里的明文密码搬进 keyring，然后清空该字段
@@ -323,6 +343,13 @@ def validate(data: dict) -> list:
         if not (rm.get("allowed_senders") or []):
             out.append("remote.enabled=true 时 remote.allowed_senders "
                        "至少要一个发件人")
+        for key, label in (("subject_tag", "remote.subject_tag"),
+                           ("folder", "remote.folder"),
+                           ("processed_folder", "remote.processed_folder")):
+            value = str(rm.get(key) or "")
+            bad = [c for c in value if c in ('"', chr(92), chr(13), chr(10))]
+            if bad:
+                out.append(f"{label} 不能有引号/反斜/换行：{value!r}")
         if "subject_tag" in rm and not str(rm.get("subject_tag") or "").strip():
             out.append("remote.subject_tag 不能写成空串"
                        "（主题靠它筛选；不写就默认 pm_workbench）")
@@ -440,6 +467,14 @@ def load_config(path: "str | None" = None) -> dict:
                 (data.get("remote") or {}).get("poll_minutes") or 30),
             "max_per_run": int(
                 (data.get("remote") or {}).get("max_per_run") or 20),
+            "max_mail_kb": int(
+                (data.get("remote") or {}).get("max_mail_kb") or 256),
+            "max_writes_per_hour": int(
+                (data.get("remote") or {}).get("max_writes_per_hour") or 20),
+            "max_writes_per_day": int(
+                (data.get("remote") or {}).get("max_writes_per_day") or 50),
+            "bad_token_replies_per_hour": int(
+                (data.get("remote") or {}).get("bad_token_replies_per_hour") or 1),
         },
         "digest": {
             "sections": [x for x in ((data.get("digest") or {}).get("sections")

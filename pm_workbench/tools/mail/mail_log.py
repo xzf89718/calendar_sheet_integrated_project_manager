@@ -95,6 +95,11 @@ def record(event: str, level: str = "INFO", **fields: Any) -> bool:
     try:
         with open(path, "a", encoding="utf-8", newline="\n") as f:
             f.write(" ".join(parts) + "\n")
+        if os.name != "nt":                # L4：日志只给本人读
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
     except OSError:
         return False
     return True
