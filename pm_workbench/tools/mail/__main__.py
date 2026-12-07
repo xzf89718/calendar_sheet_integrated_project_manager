@@ -15,6 +15,7 @@
 # 只读库、只发信；不碰任何业务数据。失败一律「问题 + 怎么办」，不吐 traceback。
 
 import argparse
+import json
 import sys
 import time
 from typing import TYPE_CHECKING
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 import pm_workbench.core.console_io as console_io
 from pm_workbench.core import errors, runlog
 from pm_workbench.tools.mail import mail_core as core
+from pm_workbench.tools.mail import mail_log
 
 CONFIG_KEYS = ("protocol", "host", "port", "user", "password", "smtp_host",
                "smtp_port", "tls", "to", "sender", "prefix")
@@ -58,6 +60,7 @@ def _updates(a: argparse.Namespace) -> dict:
     return out
 
 
+# 一次摘要邮件（预览 / 真发）；两种都记日志，但只记动作与结果，不记标题正文
 def _send_once(dry_run: bool = False) -> int:
     db = _open_db()
     try:
@@ -66,12 +69,50 @@ def _send_once(dry_run: bool = False) -> int:
             print(f"标题：{subject}")
             print()
             print(body)
+            mail_log.record("preview")
             return 0
         subject, info = core.send_due_digest(db)
     finally:
         db.close()
     runlog.log("发邮件", subject=subject, result=info)
+    mail_log.record("digest", result=info)
     print(f"已发送：{subject}（{info}）")
+    return 0
+
+
+# 流水账查询：明细 / 汇总 / JSON；只读日志文件，不联网、不碰库
+def _cmd_log(a: argparse.Namespace) -> int:
+    if a.prune:
+        removed = mail_log.prune()
+        print(f"已清理 {removed} 个过期的流水账文件")
+    if a.stats:
+        data = mail_log.stats(a.days)
+        if a.as_json:
+            print(json.dumps(data, ensure_ascii=False, indent=1))
+            return 0
+        print(f"最近 {data['days']} 天：{data['total']} 条事件，"
+              f"正常 {data['ok']}，异常 {data['fail']}")
+        for bucket in data["by_day"]:
+            if not bucket["total"]:
+                continue
+            events = "、".join(f"{k}×{v}" for k, v in
+                               sorted(bucket["by_event"].items()))
+            print(f"  {bucket['date']}  {bucket['total']:>4} 条"
+                  f"（异常 {bucket['fail']}）  {events}")
+        return 0
+    items = mail_log.read(a.days, a.event, a.level, a.limit)
+    if a.as_json:
+        print(json.dumps(items, ensure_ascii=False, indent=1))
+        return 0
+    if not items:
+        print("这几天没有记录。")
+        return 0
+    for it in items:
+        extra = "  ".join(f"{k}={v}" for k, v in it.items()
+                          if k not in ("ts", "level", "event"))
+        print(f"{it.get('ts', '')}  {it.get('level', 'INFO'):<5} "
+              f"{it.get('event', '')}".rstrip()
+              + (f"  {extra}" if extra else ""))
     return 0
 
 
@@ -90,6 +131,7 @@ def _serve(at: str) -> int:
     target = _parse_at(at)
     print(f"常驻中：每天 {target[0]:02d}:{target[1]:02d} 发一次，Ctrl+C 退出")
     runlog.log("邮件服务启动", at=at)
+    mail_log.record("serve_start", at=at)
     while True:
         now = time.localtime()
         wait = (target[0] - now.tm_hour) * 3600 + \
@@ -100,11 +142,13 @@ def _serve(at: str) -> int:
         try:
             if not core.is_weekday():
                 runlog.log("跳过（周末）")
+                mail_log.record("skip", reason="weekend")
                 print("今天不是工作日，跳过（配置 weekdays_only）")
                 continue
             _send_once()
         except errors.UserError as e:
             runlog.log("发邮件失败", level="ERROR", reason=e.message)
+            mail_log.record("digest", level="ERROR", reason=e.message)
             print(errors.render(e), file=sys.stderr)
 
 
@@ -161,6 +205,20 @@ def main(argv: "list | None" = None) -> int:
                     help="允许 tls=none 连非本机服务器（会把授权码明文发出去）")
     cf.add_argument("--no-allow-plaintext", dest="cfg_allow_plaintext",
                     action="store_false", help="收回明文许可（默认就是关）")
+
+    lg = sub.add_parser(
+        "log", help="查询流水账（只记动作与结果，不含邮件内容）")
+    lg.add_argument("--days", type=int, default=1, help="看最近几天（默认 1）")
+    lg.add_argument("--event", default=None,
+                    help="只看某个事件：send / digest / preview / check / "
+                         "serve_start / skip / schedule")
+    lg.add_argument("--level", default=None, help="只看某个级别：INFO / WARN / ERROR")
+    lg.add_argument("--limit", type=int, default=None, help="最多几条")
+    lg.add_argument("--json", dest="as_json", action="store_true",
+                    help="输出 JSON（给脚本/监控用）")
+    lg.add_argument("--stats", action="store_true", help="按天汇总，不看明细")
+    lg.add_argument("--prune", action="store_true",
+                    help="顺手删掉超过 30 天的流水账")
     a = ap.parse_args(list(sys.argv[1:] if argv is None else argv))
     # v6.19.3：不写子命令只打印用法、退出 2。以前是 `cmd = a.cmd or "send"`——
     # setup 之后顺手敲一个 `mail` 就把邮件发出去了，人根本没想发。
@@ -182,6 +240,8 @@ def main(argv: "list | None" = None) -> int:
         print(f"已写入邮件配置：{path}")
         print("这个文件含凭据，已 gitignore；别提交")
         return 0
+    if cmd == "log":
+        return _cmd_log(a)
     if cmd == "test":
         conf = core.load_config()
         if a.to:

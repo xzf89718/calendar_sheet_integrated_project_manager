@@ -53,6 +53,29 @@ macOS/Linux 不擅自改 crontab，`mail schedule status` 会把该加的那行�
 事后调整：改时间就重跑一次 `install --at 18:30`（同名覆盖）；临时不想发用 `pause`，
 第二天 `resume`；彻底不要用 `uninstall`。
 
+## 流水账：`mail log`（v6.20.0）
+
+每次发信、预览、体检、常驻启动、跳过周末都会落一条 JSON 到
+`logs/mail-YYYYMMDD.jsonl`（保留 30 天），**粒度是"什么时间、哪个动作、结果如何、
+多少条、耗时多少"**。
+
+```bash
+mail log                        # 今天的明细（新的在前）
+mail log --days 7               # 最近 7 天
+mail log --event send           # 只看发信：send / digest / preview / check /
+                                #   serve_start / skip / schedule
+mail log --level ERROR          # 只看失败的
+mail log --stats --days 7       # 按天汇总：总条数 / 正常 / 异常 / 各事件计数
+mail log --json                 # 给脚本或监控用
+mail log --prune                # 顺手删掉 30 天前的流水账
+```
+
+**隐私红线（写死在代码里）**：邮件正文、主题、字段值、附件名、口令 **一律不写**；
+邮箱地址只留首字母 + 域名（`a***@example.com`）；Message-ID 只存 12 位哈希；
+单条字段值超过 120 字截断。所以这份日志可以放心留在机器上、也可以贴给作者排障。
+
+写盘失败一律静默——日志坏了不能连累发信。
+
 ## 安全边界（传什么、谁看得见）
 
 **传输是加密的，内容是明文**——这是 SMTP 邮件的常态，不是本工具的疏漏。
