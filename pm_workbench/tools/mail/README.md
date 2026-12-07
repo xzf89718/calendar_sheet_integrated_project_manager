@@ -55,28 +55,38 @@ macOS/Linux 不擅自改 crontab，`mail schedule status` 会把该加的那行�
 
 ## 流水账：`mail log`（v6.20.0）
 
-每次发信、预览、体检、常驻启动、跳过周末都会落一条 JSON 到
-`logs/mail-YYYYMMDD.jsonl`（保留 30 天），**粒度是"什么时间、哪个动作、结果如何、
-多少条、耗时多少"**。
+每次发信、预览、体检、常驻启动、跳过周末都会往 `logs/mail-YYYYMMDD.log` **追加一行纯文本**
+（保留 30 天）。格式和 `logs/run-*.log` 一样，`grep` 直接看：
+
+```text
+2026-12-07 15:06:09 INFO  send  host=smtp.qq.com tls=ssl to_count=2 elapsed_ms=88 pid=36164
+2026-12-07 15:06:09 ERROR send  reason=auth host=smtp.qq.com pid=36164
+2026-12-07 15:06:10 INFO  skip  reason=weekend pid=36164
+```
+
+一行里能看出：**什么时间、哪个动作、成功还是失败（级别）、影响多少条、花了多久、哪个进程**。
+`grep ERROR`、`grep remote`、`grep 2026-12-07` 都能直接用。
 
 ```bash
 mail log                        # 今天的明细（新的在前）
 mail log --days 7               # 最近 7 天
 mail log --event send           # 只看发信：send / digest / preview / check /
-                                #   serve_start / skip / schedule
+                                #   serve_start / skip / schedule / remote
 mail log --level ERROR          # 只看失败的
 mail log --stats --days 7       # 按天汇总：总条数 / 正常 / 异常 / 各事件计数
-mail log --json                 # 给脚本或监控用
 mail log --prune                # 顺手删掉 30 天前的流水账
 ```
 
+**只追加不覆盖**：按天分文件，永远往后写，不会回头改旧行；同一事件发生两次就是两行。
+
 **隐私红线（写死在代码里）**：邮件正文、主题、字段值、附件名、口令 **一律不写**；
 邮箱地址只留首字母 + 域名（`a***@example.com`）；Message-ID 只存 12 位哈希；
-单条字段值超过 120 字截断。所以这份日志可以放心留在机器上、也可以贴给作者排障。
+值里带空格或等号会自动加引号，单条超过 120 字截断。所以这份日志可以放心留在机器上、
+也可以直接贴给作者排障。
 
 写盘失败一律静默——日志坏了不能连累发信。
 
-## 安全边界（传什么、谁看得见）
+## 安全边界（传什么、谁看得见）## 安全边界（传什么、谁看得见）
 
 **传输是加密的，内容是明文**——这是 SMTP 邮件的常态，不是本工具的疏漏。
 

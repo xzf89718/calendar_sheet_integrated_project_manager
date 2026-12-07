@@ -80,16 +80,13 @@ def _send_once(dry_run: bool = False) -> int:
     return 0
 
 
-# 流水账查询：明细 / 汇总 / JSON；只读日志文件，不联网、不碰库
+# 流水账查询：明细 / 汇总；只读日志文件，不联网、不碰库
 def _cmd_log(a: argparse.Namespace) -> int:
     if a.prune:
         removed = mail_log.prune()
         print(f"已清理 {removed} 个过期的流水账文件")
     if a.stats:
         data = mail_log.stats(a.days)
-        if a.as_json:
-            print(json.dumps(data, ensure_ascii=False, indent=1))
-            return 0
         print(f"最近 {data['days']} 天：{data['total']} 条事件，"
               f"正常 {data['ok']}，异常 {data['fail']}")
         for bucket in data["by_day"]:
@@ -101,18 +98,14 @@ def _cmd_log(a: argparse.Namespace) -> int:
                   f"（异常 {bucket['fail']}）  {events}")
         return 0
     items = mail_log.read(a.days, a.event, a.level, a.limit)
-    if a.as_json:
-        print(json.dumps(items, ensure_ascii=False, indent=1))
-        return 0
     if not items:
-        print("这几天没有记录。")
+        print(f"最近 {a.days} 天没有记录（日志在 logs/mail-YYYYMMDD.log）。")
         return 0
     for it in items:
-        extra = "  ".join(f"{k}={v}" for k, v in it.items()
-                          if k not in ("ts", "level", "event"))
+        extra = " ".join(f"{k}={v}" for k, v in it.items()
+                         if k not in ("ts", "level", "event"))
         print(f"{it.get('ts', '')}  {it.get('level', 'INFO'):<5} "
-              f"{it.get('event', '')}".rstrip()
-              + (f"  {extra}" if extra else ""))
+              f"{it.get('event', '')}".rstrip() + (f"  {extra}" if extra else ""))
     return 0
 
 
@@ -214,8 +207,6 @@ def main(argv: "list | None" = None) -> int:
                          "serve_start / skip / schedule")
     lg.add_argument("--level", default=None, help="只看某个级别：INFO / WARN / ERROR")
     lg.add_argument("--limit", type=int, default=None, help="最多几条")
-    lg.add_argument("--json", dest="as_json", action="store_true",
-                    help="输出 JSON（给脚本/监控用）")
     lg.add_argument("--stats", action="store_true", help="按天汇总，不看明细")
     lg.add_argument("--prune", action="store_true",
                     help="顺手删掉超过 30 天的流水账")
