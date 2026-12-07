@@ -213,8 +213,15 @@ mail check                                    # 连一次试试（--connect）�
 }
 ```
 
-**主题必须带标记**（`remote.subject_tag`，默认 `pm_workbench`）——不打开邮件就能在邮箱里
-按主题筛出「发给程序的那些信」；动词也写在主题里：
+**主题必须带标记**（`remote.subject_tag`，默认 `pm_workbench`）。这个专用邮箱里还会有
+大量**厂家来信**，所以：
+
+- 程序检索时就带条件：`UID SEARCH UNSEEN SUBJECT "pm_workbench"`——厂家信连正文都不拉
+- 没标记的信**静默忽略**：不回信、不写库（给厂家回「主题格式不对」等于骚扰）
+- 邮箱里也可以自己配一条过滤器「主题包含 pm_workbench → 移到某文件夹」，两边都筛
+
+标记支持三种写法：`pm_workbench NEW …`、`[pm_workbench] NEW …`、`【pm_workbench】NEW …`。
+动词写在主题里：
 
 ```text
 主题：pm_workbench TEMPLATE

@@ -597,7 +597,9 @@ def _tagged_conf(**remote):
 
 
 def test_subject_tag_required(tmp_path, cfg, logs, monkeypatch):
-    """主题不带 pm_workbench → 拒绝并回信说明；库不动。"""
+    """主题不带 pm_workbench → 静默忽略（不回信、不写库）。
+
+    共享邮箱里有大量厂家来信，给它们回信是骚扰，所以这里故意不回。"""
     db = _db(tmp_path, cfg)
     try:
         replies = []
@@ -607,8 +609,8 @@ def test_subject_tag_required(tmp_path, cfg, logs, monkeypatch):
             db, _tagged_conf(),
             _msg(subject="随便写", body="NEW\n客户=甲方\n口令=" + "t" * 32),
             dry_run=False)
-        assert action == "rejected"
-        assert "主题必须以 pm_workbench 开头" in replies[0]
+        assert (action, reason) == ("ignored", "no_tag")
+        assert replies == []
         assert db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
     finally:
         db.close()
@@ -656,3 +658,59 @@ def test_reply_subject_carries_tag(cfg, logs, monkeypatch):
                             "subject", subject) or "ok")
     remote_core.reply(conf, _msg(), "跟进模板", "正文")
     assert sent["subject"].startswith("pm_workbench ")
+
+
+# ---------- v6.22.11：共享邮箱里只认带标记的信 ----------
+def test_vendor_mail_without_tag_is_silently_ignored(tmp_path, cfg, logs, monkeypatch):
+    """厂家来信没有标记：不回信、不写库、不当成口令错。"""
+    db = _db(tmp_path, cfg)
+    try:
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda *a, **k: replies.append(a))
+        action, reason = remote_core.handle(
+            db, _tagged_conf(),
+            _msg(subject="【某某厂家】12月报价单", body="这是厂家发来的报价单"),
+            dry_run=False)
+        assert (action, reason) == ("ignored", "no_tag")
+        assert replies == []                      # 绝不回信给厂家
+        assert db.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0] == 0
+    finally:
+        db.close()
+
+
+def test_bracket_styles_are_accepted():
+    for subject in ("pm_workbench NEW A", "[pm_workbench] NEW A",
+                    "【pm_workbench】NEW A", "(pm_workbench) NEW A"):
+        verb, key, err = command_core.parse_subject(subject, "pm_workbench")
+        assert (verb, key) == ("new", "A") and not err, subject
+
+
+def test_fetch_uses_subject_criteria(logs, monkeypatch):
+    """主题过滤要下推给 IMAP（否则每轮都要拉厂家来信的正文）。"""
+    seen = {}
+
+    class Fake:
+        def login(self, *a):
+            return ("OK", [b""])
+
+        def select(self, *a, **k):
+            return ("OK", [b""])
+
+        def uid(self, cmd, *args):
+            if cmd == "SEARCH":
+                seen["criteria"] = args[-1]
+                return ("OK", [b""])
+            return ("OK", [])
+
+        def close(self):
+            return ("OK", [b""])
+
+        def logout(self):
+            return ("BYE", [b""])
+
+    fake = Fake()
+    conf = _tagged_conf()
+    inbox_core.fetch_unread(conf, 5, conn=fake, subject="pm_workbench")
+    assert "SUBJECT" in str(seen["criteria"])
+    assert "pm_workbench" in str(seen["criteria"])

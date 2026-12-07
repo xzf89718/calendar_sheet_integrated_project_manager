@@ -52,15 +52,36 @@ def strip_signature(text: str) -> str:
     return "\n".join(kept).strip("\n")
 
 
+# 主题里去掉标记：支持 `pm_workbench NEW …`、`[pm_workbench] NEW …`、
+# `【pm_workbench】NEW …` 三种写法（邮箱过滤器用"包含"就能命中）。
+def strip_tag(subject: str, tag: str) -> tuple:
+    text = str(subject or "").strip()
+    if not tag:
+        return (text, True)
+    want = str(tag).strip().lower()
+    low = text.lower()
+    for left, right in (("", ""), ("[", "]"), ("【", "】"), ("(", ")")):
+        head = left + want + right
+        if low.startswith(head):
+            return (text[len(head):].strip(), True)
+    return (text, False)
+
+
+# 主题是否带标记
+def matches_tag(subject: str, tag: str) -> bool:
+    return strip_tag(subject, tag)[1]
+
+
 # 主题解析：返回 (verb, key, error)。主题必须以 tag 开头。
 def parse_subject(subject: str, tag: str) -> tuple:
     text = str(subject or "").strip()
     if not tag:
-        return ("", "", "")
-    if not text.lower().startswith(str(tag).lower()):
-        return ("", "", f"主题必须以 {tag} 开头（例：{tag} NEW 甲方报价单）；"
-                        f"这样在邮箱里不打开就能筛出来")
-    rest = text[len(str(tag)):].strip()
+        return ("", "", "")          # 没配标记：主题不参与解析，只看正文
+    else:
+        rest, ok = strip_tag(text, tag)
+        if not ok:
+            return ("", "", f"主题必须以 {tag} 开头（例：{tag} NEW 甲方报价单）；"
+                            f"这样在邮箱里不打开就能筛出来")
     parts = rest.split(None, 1)
     if not parts:
         return ("", "", "")

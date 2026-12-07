@@ -49,6 +49,10 @@ def admit(msg: dict, conf: dict) -> tuple:
     c = conf.get("remote") or {}
     if not c.get("enabled"):
         return (False, "disabled")
+    # 专用邮箱里还有大量厂家来信：主题没标记的**直接忽略、不回信**
+    tag = str(c.get("subject_tag") or "").strip()
+    if tag and not command_core.matches_tag(str(msg.get("subject") or ""), tag):
+        return (False, "no_tag")
     sender = str(msg.get("from") or "").lower()
     allowed = [str(x).lower() for x in (c.get("allowed_senders") or [])]
     if not allowed or sender not in allowed:
@@ -277,7 +281,9 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
         conn = inbox_core.connect(conf, factory)
         try:
             # 一个连接走完：取未读（按 UID 升序 = 收信时间正序）→ 逐封处理 → 数剩余
-            mails = inbox_core.fetch_unread(conf, limit, factory, conn=conn)
+            tag = str((conf.get("remote") or {}).get("subject_tag") or "").strip()
+            mails = inbox_core.fetch_unread(conf, limit, factory, conn=conn,
+                                            subject=tag)
             for msg in mails:
                 hid = mail_log.hash_id(msg.get("message_id"))
                 if hid and hid in seen:

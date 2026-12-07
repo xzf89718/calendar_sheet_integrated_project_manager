@@ -95,14 +95,22 @@ def _body_text(msg: Message) -> str:
 # 取未读：返回 [{uid, ...头字段, body}]。limit 限制本次最多取几封。
 def fetch_unread(conf: dict, limit: int = 20,
                  factory: "Any | None" = None,
-                 conn: "Any | None" = None) -> list:
+                 conn: "Any | None" = None,
+                 subject: str = "") -> list:
     own = conn is None
     conn = conn or connect(conf, factory)
     out: list = []
     try:
         conn.select(str((conf.get("remote") or {}).get("folder") or "INBOX"),
                     readonly=False)
-        typ, data = conn.uid("SEARCH", None, "UNSEEN")
+        # 主题过滤下推到服务器：专用邮箱里还有一堆厂家来信，
+        # 不筛的话每轮都要把它们的正文拉一遍，还会占满 limit
+        typ, data = ("NO", [b""])
+        if subject:
+            typ, data = conn.uid("SEARCH", None,
+                                 f'(UNSEEN SUBJECT "{subject}")')
+        if typ != "OK":
+            typ, data = conn.uid("SEARCH", None, "UNSEEN")
         if typ != "OK" or not data or not data[0]:
             return []
         uids = data[0].split()[:max(1, int(limit))]
@@ -119,6 +127,10 @@ def fetch_unread(conf: dict, limit: int = 20,
             if not chunk:
                 continue
             msg = message_from_bytes(chunk)
+            if subject:
+                from pm_workbench.tools.mail import command_core
+                if not command_core.matches_tag(_header(msg, "Subject"), subject):
+                    continue          # 服务器不支持 SUBJECT 检索时的兜底
             row = {"uid": uid.decode() if isinstance(uid, bytes) else str(uid),
                    "body": _body_text(msg)}
             for name in FETCH_HEADERS:
