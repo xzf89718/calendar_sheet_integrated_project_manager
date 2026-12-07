@@ -2,6 +2,17 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.22.7**（2026-12-07，远程动词改成英文并与 workbench_ui 对齐）
+  - 动词改为 **`template` / `new` / `follow` / `list`**——后三个与 `workbench_ui`
+    的子命令同名，`template` 是邮件专属（要一份可填写的跟进模板）
+  - **本期只开 `template` 与 `new`**：`follow` / `list` 留接口，配置里默认 false，
+    收到回「命令未启用」
+  - 新增 `new` 的写库实现：字段直接建项目（`Database.create_project`），
+    回信「项目 8 位 id / 状态 / 下次跟进」；`dry-run` 下只回演练结果
+  - 中文（新建 / 跟进 / 查 / 模板）保留为别名，文档一律用英文
+  - 新增测试 5 条：动词与 workbench_ui 对齐、中文别名、`new` 写库、`new` dry-run、
+    默认只开 template+new
+
 - **v6.22.6**（2026-12-07，mail 有了独立图形界面）
   - 新增 `mail gui`（`tools/mail/mail_gui.py`）：**配置编辑器 + 流水账查看器**，
     一个窗口两个页签

@@ -50,7 +50,8 @@ def _conf(**remote):
                        "mailbox": "me@example.com",
                        "allowed_senders": ["boss@example.com"],
                        "token": "t" * 32,
-                       "commands": {"template": True, "followup": False},
+                       "commands": {"template": True, "new": True,
+                                    "follow": False, "list": False},
                        "folder": "INBOX", "processed_folder": "pm-workbench"}}
     data["remote"].update(remote)
     return data
@@ -155,7 +156,7 @@ def test_parse_field_alias_by_label(cfg):
 
 def test_template_lists_fields_from_config(cfg):
     text = command_core.render_template()
-    assert "跟进 <" in text and "口令=" in text
+    assert "follow <" in text and "口令=" in text
     assert "客户" in text            # 中文列名来自 fields.json
     assert "customer=" not in text   # 不写死英文 name
 
@@ -231,7 +232,7 @@ def test_run_once_replies_to_template_and_never_writes(cfg, logs, monkeypatch):
         database.close()
     assert result["processed"] == 1
     assert replies and replies[0][0] == "跟进模板"
-    assert "跟进 <" in replies[0][1]
+    assert "follow <" in replies[0][1]
     assert "pm-workbench" in fake.copied        # 处理完挪进已处理夹
 
 
@@ -263,7 +264,7 @@ def test_disabled_command_replies_not_enabled(cfg, logs, monkeypatch):
     action, reason = remote_core.handle(
         None, conf, _msg(body="跟进 项目A\n口令=" + "t" * 32), dry_run=True)
     assert action == "rejected" and reason == "disabled"
-    assert replies == ["命令未启用：followup"]
+    assert replies == ["命令未启用：follow"]
 
 
 def test_validate_remote_section():
@@ -286,7 +287,8 @@ def test_validate_remote_section():
 def _apply_conf(**remote):
     conf = _conf(**remote)
     conf["remote"].update({"mode": "apply",
-                           "commands": {"template": True, "followup": True}})
+                           "commands": {"template": True, "new": True,
+                                        "follow": True, "list": False}})
     return conf
 
 
@@ -310,7 +312,7 @@ def test_followup_writes_snapshot_by_id_prefix(tmp_path, cfg, logs, monkeypatch)
         action, reason = remote_core.handle(
             db, _apply_conf(), _follow_msg(pid[:8], "第二次沟通，已发样册"),
             dry_run=False)
-        assert (action, reason) == ("written", "followup")
+        assert (action, reason) == ("written", "follow")
         assert "快照：" in replies[0]
         assert "状态：" in replies[0] and "下次跟进：" in replies[0]
         # 快照确实落库，正文进"跟进记录"
@@ -349,7 +351,7 @@ def test_followup_ambiguous_does_not_write(tmp_path, cfg, logs, monkeypatch):
         action, reason = remote_core.handle(
             db, _apply_conf(), _follow_msg("客户甲", "想写给谁？"), dry_run=False)
         after = db.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
-        assert action == "rejected" and reason == "followup_error"
+        assert action == "rejected" and reason == "follow_error"
         assert before == after                      # 一个字节都没写
         assert "匹配到" in replies[0][1]
     finally:
@@ -379,7 +381,7 @@ def test_followup_dry_run_does_not_write(tmp_path, cfg, logs, monkeypatch):
         action, reason = remote_core.handle(
             db, _apply_conf(), _follow_msg(pid[:8], "演练一下"), dry_run=True)
         after = db.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
-        assert (action, reason) == ("replied", "followup_dry_run")
+        assert (action, reason) == ("replied", "follow_dry_run")
         assert before == after
     finally:
         db.close()
@@ -496,3 +498,74 @@ def test_strip_signature_keeps_dashes_inside_content():
     body = "跟进 aaaa1111\n进度 -- 已发样册\n口令=" + "t" * 32
     parsed = command_core.parse(body)
     assert "已发样册" in parsed["body"]
+
+
+# ---------- v6.22.7：英文动词 + 只开 template / new ----------
+def test_verbs_align_with_workbench_ui():
+    """动词与 workbench_ui 的子命令同名：new / follow / list（template 是邮件专属）。"""
+    assert command_core.parse("new\n口令=" + "t" * 32)["verb"] == "new"
+    assert command_core.parse("follow aaaa1111\n口令=" + "t" * 32)["verb"] == "follow"
+    assert command_core.parse("list 报价\n口令=" + "t" * 32)["verb"] == "list"
+    assert command_core.parse("template\n口令=" + "t" * 32)["verb"] == "template"
+
+
+def test_chinese_verbs_still_work_as_alias():
+    assert command_core.parse("模板\n口令=" + "t" * 32)["verb"] == "template"
+    assert command_core.parse("新建\n口令=" + "t" * 32)["verb"] == "new"
+    assert command_core.parse("跟进 aaaa1111\n口令=" + "t" * 32)["verb"] == "follow"
+
+
+def test_new_writes_project(tmp_path, cfg, logs, monkeypatch):
+    db = _db(tmp_path, cfg)
+    try:
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append((subj, body)))
+        before = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+        action, reason = remote_core.handle(
+            db, _apply_conf(),
+            _msg(body="new\n客户=甲方集团\n产品=报价单\n口令=" + "t" * 32),
+            dry_run=False)
+        after = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+        assert (action, reason) == ("written", "new")
+        assert after == before + 1
+        assert "已新建项目" == replies[0][0]
+        assert "项目：" in replies[0][1]
+        row = db.conn.execute(
+            "SELECT title FROM projects ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+        assert "甲方集团" in row["title"]
+    finally:
+        db.close()
+
+
+def test_new_dry_run_does_not_write(tmp_path, cfg, logs, monkeypatch):
+    db = _db(tmp_path, cfg)
+    try:
+        before = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+        monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+        action, reason = remote_core.handle(
+            db, _apply_conf(),
+            _msg(body="new\n客户=甲方\n口令=" + "t" * 32), dry_run=True)
+        after = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+        assert (action, reason) == ("replied", "new_dry_run")
+        assert before == after
+    finally:
+        db.close()
+
+
+def test_default_commands_are_template_and_new(tmp_path, monkeypatch):
+    """开箱只开 template 与 new，其余关。"""
+    from pm_workbench.tools.mail import mail_core
+    data = {"protocol": "imap", "host": "imap.x.com", "port": 993,
+            "user": "me@x.com", "password": "", "password_source": "keyring",
+            "smtp_host": "smtp.x.com", "smtp_port": 465, "tls": "ssl",
+            "to": ["me@x.com"], "from": "",
+            "remote": {"enabled": True, "mailbox": "me@x.com",
+                       "allowed_senders": ["me@x.com"], "token": "t" * 32}}
+    p = tmp_path / "mail.json"
+    p.write_text(__import__("json").dumps(data, ensure_ascii=False),
+                 encoding="utf-8")
+    monkeypatch.setattr(mail_core, "keyring_password", lambda user: "码")
+    conf = mail_core.load_config(str(p))
+    assert conf["remote"]["commands"] == {"template": True, "new": True}

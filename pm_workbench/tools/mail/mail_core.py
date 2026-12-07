@@ -34,8 +34,10 @@ CONFIG_NAME = "mail.json"
 KEYRING_SERVICE = "pm_workbench/mail"
 PASSWORD_SOURCES = ("auto", "keyring", "env", "file")
 
-# 远程命令（v6.22.1）：本期只实现 模板 / 跟进；新建、查只留接口不响应
-REMOTE_COMMANDS = ("template", "followup", "create", "query", "reports")
+# 远程命令（v6.22.7）：动词与 workbench_ui 的子命令对齐——
+# template（邮件专属）/ new（=workbench_ui new）/ follow（=follow）/ list（=list）
+# 本期只开 template 与 new；follow / list 留接口不响应
+REMOTE_COMMANDS = ("template", "new", "follow", "list", "reports")
 
 # 日报正文的五个区块（v6.21.0）：只出计数，不给项目标题/客户名/id
 DIGEST_SECTIONS = ("due", "health", "stats", "funnel", "trend")
@@ -82,8 +84,8 @@ TEMPLATE = {
         "mailbox": "",
         "allowed_senders": [],
         "token": "",
-        "commands": {"template": True, "followup": False,
-                     "create": False, "query": False, "reports": False},
+        "commands": {"template": True, "new": True,
+                     "follow": False, "list": False, "reports": False},
         "folder": "INBOX",
         "processed_folder": "pm-workbench",
         "poll_minutes": 30,
@@ -420,7 +422,7 @@ def load_config(path: "str | None" = None) -> dict:
             "token": str((data.get("remote") or {}).get("token") or ""),
             "commands": {str(k): bool(v) for k, v in
                          ((data.get("remote") or {}).get("commands")
-                          or {"template": True}).items()
+                          or {"template": True, "new": True}).items()
                          if k in REMOTE_COMMANDS},
             "folder": str((data.get("remote") or {}).get("folder") or "INBOX"),
             "processed_folder": str(

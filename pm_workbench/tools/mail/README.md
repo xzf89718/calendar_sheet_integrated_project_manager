@@ -179,8 +179,18 @@ mail check                                    # 会打印「授权码来源：�
 
 ## 远程收信：只开两个命令（v6.22.1）
 
-程序可以读你自己的邮箱，执行**两个**指令：`模板` 与 `跟进`。其余（新建 / 查 / 报表）
-只留接口，`remote.commands` 默认 false，收到只回「这条命令没启用」。
+程序可以读你自己的邮箱，执行**两个**指令：`template` 与 `new`。
+
+动词和 `workbench_ui` 的子命令**同名**，好记：
+
+| 动词 | 对应 workbench_ui | 本期 |
+|---|---|---|
+| `new` | `workbench_ui new` | ✅ 开 |
+| `follow` | `workbench_ui follow` | ⛔ 关（留接口） |
+| `list` | `workbench_ui list` | ⛔ 关（留接口） |
+| `template` | ——（邮件专属：要一份填写模板） | ✅ 开 |
+
+中文（新建 / 跟进 / 查 / 模板）仍可当别名用，但文档一律用英文。
 
 ```json
 "remote": {
@@ -189,8 +199,8 @@ mail check                                    # 会打印「授权码来源：�
   "mailbox": "pm-x7k2@your-mail.com",
   "allowed_senders": ["you@qq.com"],
   "token": "<mail remote token 生成>",
-  "commands": {"template": true, "followup": false,
-               "create": false, "query": false, "reports": false},
+  "commands": {"template": true, "new": true,
+               "follow": false, "list": false, "reports": false},
   "folder": "INBOX", "processed_folder": "pm-workbench",
   "poll_minutes": 30, "max_per_run": 20
 }
@@ -199,12 +209,19 @@ mail check                                    # 会打印「授权码来源：�
 指令（**口令单独一行、放最后**）：
 
 ```text
-模板
+template
 口令=32位随机串
 ```
 
 ```text
-跟进 3f9a12cd
+new
+客户=甲方集团
+产品=报价单
+口令=32位随机串
+```
+
+```text
+follow 3f9a12cd
 上周已发报价，等回复。
 口令=32位随机串
 ```
@@ -249,7 +266,7 @@ mail reports --since 7d --out D:/备份/邮件
 **收信只走 TLS**：`tls: none` 直接拒绝（明文登录等于交授权码），证书用
 `create_default_context()` 校验。
 
-**`跟进` 写库（v6.22.2）**：`remote.mode=apply` 且 `commands.followup=true` 时才真写。
+**`new` / `follow` 写库**：`remote.mode=apply` 且对应 `commands` 为 true 时才真写。
 项目定位三级——8 位 id 前缀 → 标题全等 → 关键词模糊；**多命中不猜**，回信列出候选 id。
 写入时**先继承当前快照的全部字段**，再覆盖邮件里给的：只写一句话不会把客户名、金额
 这些列抹成空。回信只给三项：`快照：xxxxxxxx` / `状态：…` / `下次跟进：…`。

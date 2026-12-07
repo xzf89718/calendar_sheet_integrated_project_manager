@@ -120,9 +120,10 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
         return ("rejected", "parse")
     verb = parsed["verb"]
     commands = (conf.get("remote") or {}).get("commands") or {}
-    if not commands.get(verb, verb == "template"):
+    if not commands.get(verb, False):
         reply(conf, msg, f"命令未启用：{verb}",
-              "这条命令现在是关的（mail.json 的 remote.commands）。")
+              "这条命令现在是关的（mail.json 的 remote.commands）。"
+              "目前只开了 template 和 new。")
         remember(str(msg.get("message_id") or ""))
         mail_log.record("remote_reject", reason="disabled:" + verb)
         return ("rejected", "disabled")
@@ -134,32 +135,75 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
         mail_log.record("remote_ok", command="template")
         return ("replied", "template")
 
-    if verb == "followup":
+    if verb == "new":
+        if dry_run or str((conf.get("remote") or {}).get("mode")) != "apply":
+            reply(conf, msg, "新建（演练）",
+                  "dry-run：这次不会写库。",
+                  )
+            remember(str(msg.get("message_id") or ""))
+            mail_log.record("remote_ok", command="new", mode="dry-run")
+            return ("replied", "new_dry_run")
+        try:
+            pid, extra = _apply_new(db, parsed)
+        except UserError as e:
+            reply(conf, msg, "新建没写成",
+                  e.message + " / " + (e.hint or ""))
+            mail_log.record("remote_err", command="new", reason=e.message)
+            return ("rejected", "new_error")
+        reply(conf, msg, "已新建项目",
+              "项目：" + pid[:8]
+              + " / 状态：" + (extra.get("status") or "（未填）")
+              + " / 下次跟进：" + (extra.get("next") or "（未填）"))
+        remember(str(msg.get("message_id") or ""))
+        mail_log.record("remote_ok", command="new", project=pid[:8])
+        return ("written", "new")
+
+    if verb == "follow":
         if dry_run or str((conf.get("remote") or {}).get("mode")) != "apply":
             reply(conf, msg, "跟进（演练）",
                   "dry-run：这次不会写库。\n"
                   f"项目选择器：{parsed['key'] or '(空)'}\n"
                   f"正文长度：{len(parsed['body'])} 字")
             remember(str(msg.get("message_id") or ""))
-            mail_log.record("remote_ok", command="followup", mode="dry-run")
-            return ("replied", "followup_dry_run")
+            mail_log.record("remote_ok", command="follow", mode="dry-run")
+            return ("replied", "follow_dry_run")
         try:
             pid, sid, extra = _apply_followup(db, parsed)
         except UserError as e:
             reply(conf, msg, "跟进没写成", e.message + "\n" + (e.hint or ""))
-            mail_log.record("remote_err", command="followup",
+            mail_log.record("remote_err", command="follow",
                             reason=e.message)
-            return ("rejected", "followup_error")
+            return ("rejected", "follow_error")
         # 回信只给三项（用户定）：快照 id / 状态 / 下次跟进
         reply(conf, msg, "已记录跟进",
               f"快照：{sid[:8]}\n"
               f"状态：{extra.get('status') or '（未填）'}\n"
               f"下次跟进：{extra.get('next') or '（未填）'}")
         remember(str(msg.get("message_id") or ""))
-        mail_log.record("remote_ok", command="followup", project=pid[:8],
+        mail_log.record("remote_ok", command="follow", project=pid[:8],
                         snapshot=sid[:8])
-        return ("written", "followup")
+        return ("written", "follow")
     return ("ignored", "unknown_verb")
+
+
+# 新建：直接用邮件里的字段建项目（首条快照由 Database.create_project 负责）
+def _apply_new(db: Any, parsed: dict) -> tuple:
+    from pm_workbench.core.config import CFG
+
+    fields = dict(parsed.get("fields") or {})
+    note_field = getattr(CFG, "note_field", "")
+    text = str(parsed.get("body") or "").strip()
+    if text and note_field:
+        fields[note_field] = text
+    if not fields:
+        raise UserError("这封邮件没内容",
+                        "至少写一个字段，例如 `客户=甲方`；也可以在正文里写一句")
+    pid = db.create_project(changed_by="邮件远程", **fields)
+    row = dict(db.get_current(pid) or {})
+    status_field = getattr(CFG, "status_field", "") or "status"
+    next_field = str((getattr(CFG, "timeline", {}) or {}).get("next") or "")
+    return pid, {"status": str(row.get(status_field) or ""),
+                 "next": str(row.get(next_field) or "") if next_field else ""}
 
 
 # 真正写库：定位项目 + 追加一条快照（正文落到"跟进记录"列）
@@ -168,7 +212,7 @@ def _apply_followup(db: Any, parsed: dict) -> tuple:
 
     key = str(parsed.get("key") or "").strip()
     if not key:
-        raise UserError("没写项目", "第一行写成 `跟进 <8 位 id 或标题关键词>`")
+        raise UserError("没写项目", "第一行写成 `follow <8 位 id 或标题关键词>`")
     pid = ""
     if len(key) >= 8:
         try:

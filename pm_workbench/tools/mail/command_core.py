@@ -6,15 +6,17 @@
 #   解析前先剥掉邮件签名与引用块（否则签名会混进"跟进记录"）。
 import re
 
+# 动词与 workbench_ui 的子命令对齐：new / follow / list 就是那三条命令的名字；
+# template 是邮件专属（要一份可填写的跟进模板）。中文只作别名，文档一律用英文。
 VERB_ALIASES = {
-    "模板": "template", "template": "template",
-    "跟进": "followup", "followup": "followup",
-    "新建": "create", "create": "create",
-    "查": "query", "query": "query",
+    "template": "template", "模板": "template",
+    "new": "new", "新建": "new",
+    "follow": "follow", "跟进": "follow",
+    "list": "list", "查": "list", "查询": "list",
 }
 
-# 本期只允许执行这两个（配置还能再关）；create/query 只留接口
-IMPLEMENTED = ("template", "followup")
+# 本期只允许执行这两个（配置还能再关）；follow / list 只留接口
+IMPLEMENTED = ("template", "new")
 
 _TOKEN_RE = re.compile(r"^\s*口令\s*[=:：]\s*(\S+)\s*$")
 
@@ -97,7 +99,7 @@ def parse(text: str) -> dict:
     verb = VERB_ALIASES.get(word.lower()) or VERB_ALIASES.get(word)
     if not verb:
         result["errors"].append(
-            f"不认识的指令「{word}」：本期只有 模板 / 跟进")
+            f"不认识的指令「{word}」：本期只有 template / new")
         return result
     result["verb"] = verb
     result["key"] = parts[1].strip() if len(parts) > 1 else ""
@@ -129,7 +131,7 @@ def parse(text: str) -> dict:
 # 跟进模板：字段清单全部来自 fields.json，不写死
 def render_template() -> str:
     from pm_workbench.core.config import CFG
-    lines = ["跟进 <这里填项目：8 位 id 或标题关键词>",
+    lines = ["follow <项目：8 位 id 或标题关键词>",
              "（下面写这次跟进的内容，可以多行）", ""]
     optional = []
     for f in getattr(CFG, "fields", []):
