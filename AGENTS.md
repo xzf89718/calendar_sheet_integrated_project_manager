@@ -169,6 +169,7 @@
 | 动快照 / 表结构 / 回收站 / 库路径 | [docs/tasks/task_data_model.md](docs/tasks/task_data_model.md) | 数据语义红线与改库的唯一入口 |
 | 动 `fields.json` 相关逻辑、`CFG` | [docs/tasks/task_fields_config.md](docs/tasks/task_fields_config.md) | 配置驱动与 import 时冻结绑定 |
 | 改配置体系 / `quick_config` / 老配置升级 | [docs/tasks/task_config.md](docs/tasks/task_config.md) | 两类内容：案例特定只推导、开关类可覆盖 |
+| 动邮件（发信 / 收信 / 日报 / 远程命令 / 流水账） | [docs/tasks/task_mail.md](docs/tasks/task_mail.md) | 只开两个远程命令；日报零项目信息；日志不记内容 |
 | 开 PR / 合并 / 判断"可不可合" | [docs/tasks/task_pr_discipline.md](docs/tasks/task_pr_discipline.md) | 只从功能分支合 main；自检清单 |
 | 改 AGENTS.md 或加 task | [docs/tasks/task_docs_maintenance.md](docs/tasks/task_docs_maintenance.md) | 分界线、骨架、何时回审 |
 | 加 / 改 CLI 子命令与参数 | [docs/tasks/task_cli.md](docs/tasks/task_cli.md) | 退出码、字段名、`--db` 有无 |
