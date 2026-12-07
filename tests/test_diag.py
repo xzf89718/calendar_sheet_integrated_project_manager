@@ -89,3 +89,37 @@ def test_fmt_size_and_fts_status(monkeypatch, tmp_path):
     assert diag.fmt_size(5 * 1048576) == "5.0 MB"
     monkeypatch.setattr(diag.config, "BASE_DIR", str(tmp_path))
     assert "库还没建" in diag.fts_status("nope.db")
+
+
+def test_fts_status_reports_missing_rows(monkeypatch, tmp_path):
+    """自检要能看出"索引缺行"：条数对不代表索引对（v6.19.2）。"""
+    import sqlite3
+    from pm_workbench.core import diag
+    import pm_workbench.core.db as db_mod
+    import conftest
+
+    p = tmp_path / "fields.json"
+    data = conftest.minimal_config_data(
+        search={"fts": True, "fts_fields": ["followup_note"]})
+    p.write_text(__import__("json").dumps(data, ensure_ascii=False),
+                 encoding="utf-8")
+    import pm_workbench.core.config as config
+    c = config.Config(path=str(p))
+    conftest._patch_cfg(monkeypatch, c)
+    monkeypatch.setattr(diag.config, "BASE_DIR", str(tmp_path))
+    monkeypatch.setattr(diag.config, "CFG", c)
+
+    database = db_mod.Database(str(tmp_path / "d.db"))
+    try:
+        database.create_project(manufacturer="甲",
+                                followup_note="上周已发报价单")
+    finally:
+        database.close()
+    assert "缺" not in diag.fts_status("d.db")       # 刚建库：覆盖对得上
+
+    conn = sqlite3.connect(str(tmp_path / "d.db"))
+    conn.execute("INSERT INTO snapshots_fts(snapshots_fts) VALUES('delete-all')")
+    conn.commit()
+    conn.close()
+    out = diag.fts_status("d.db")
+    assert "缺 1 行" in out and "db_migrate reindex" in out

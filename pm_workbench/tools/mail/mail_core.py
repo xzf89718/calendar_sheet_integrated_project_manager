@@ -37,7 +37,9 @@ TEMPLATE = {
     "_说明": ("pm_workbench 邮件推送配置。这个文件放凭据，已 gitignore，别提交。"
               "password 填邮箱的**第三方授权码**（QQ/163 在网页端『设置-账户』里生成），"
               "不是登录密码。protocol 支持 imap / pop3 / smtp，默认 imap；"
-              "发信一律走 SMTP，smtp_host/smtp_port 不填就按 protocol 预设推。"),
+              "发信一律走 SMTP，smtp_host/smtp_port 不填就按 protocol 预设推。"
+              "tls=none 只允许对本机服务器；公网上明文会把授权码交出去，"
+              "确实需要就把 allow_plaintext 显式设成 true。"),
     "protocol": "imap",
     "host": "imap.qq.com",
     "port": 993,
@@ -50,6 +52,7 @@ TEMPLATE = {
     "from": "",
     "subject_prefix": "[项目跟进]",
     "weekdays_only": True,
+    "allow_plaintext": False,
 }
 
 
@@ -62,6 +65,36 @@ def config_path(base: "str | None" = None) -> str:
 # 协议预设：给了 protocol 就拿它的端口/TLS，未知协议按 imap 兜底
 def preset(protocol: str) -> dict:
     return PRESETS.get(str(protocol or "imap").lower(), PRESETS["imap"])
+
+
+# 明文发信护栏（v6.19.4）：`tls = none` 时授权码会以明文（base64）走网络。
+# 只允许对本机 / 回环地址；要连公网明文，必须显式把 allow_plaintext 写成 true
+# （落盘、可审计，也是"我知道自己在干什么"的凭据）。
+LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def _is_loopback(host: str) -> bool:
+    h = str(host or "").strip().lower().strip("[]")
+    return h in LOOPBACK_HOSTS or h.startswith("127.") or h.endswith(".localhost")
+
+
+def plaintext_problem(c: dict) -> "str | None":
+    if str(c.get("tls") or "").lower() != "none":
+        return None
+    if _is_loopback(str(c.get("smtp_host") or c.get("host") or "")):
+        return None
+    if c.get("allow_plaintext"):
+        return None
+    return ("tls = none 会把授权码明文发到公网（发信服务器 "
+            f"{c.get('smtp_host') or c.get('host') or '(没填)'} 不是本机）。"
+            "改 tls=ssl（465）或 starttls（587）；确实在内网自建服务器上要明文，"
+            "就显式打开 allow_plaintext（mail config --allow-plaintext）")
+
+
+def _ensure_transport_safe(c: dict) -> None:
+    problem = plaintext_problem(c)
+    if problem:
+        raise UserError("拒绝用明文发信", problem)
 
 
 # 读配置并校验。missing 里点名的键缺了就报"怎么补"
@@ -79,6 +112,15 @@ def validate(data: dict) -> list:
     tls = str(data.get("tls") or preset(protocol)["tls"]).lower()
     if tls not in ("ssl", "starttls", "none"):
         out.append(f"tls 只能是 ssl / starttls / none，现在是 {tls!r}")
+    else:
+        # 明文发信只准对本机；公网 + 没显式放开 = 配置错误（不是警告）
+        _pt = plaintext_problem({
+            "tls": tls,
+            "smtp_host": data.get("smtp_host") or data.get("host"),
+            "allow_plaintext": data.get("allow_plaintext", False),
+        })
+        if _pt:
+            out.append(_pt)
     for key, default in (("port", preset(protocol)["port"]),
                          ("smtp_port", preset(protocol)["smtp_port"])):
         raw = data.get(key)
@@ -174,6 +216,7 @@ def load_config(path: "str | None" = None) -> dict:
         "sender": str(data.get("from") or data["user"]).strip(),
         "prefix": str(data.get("subject_prefix") or "[项目跟进]"),
         "weekdays_only": bool(data.get("weekdays_only", True)),
+        "allow_plaintext": bool(data.get("allow_plaintext", False)),
     }
 
 
@@ -194,6 +237,7 @@ def check_connection(conf: "dict | None" = None) -> str:
     import ssl
 
     c = conf or load_config()
+    _ensure_transport_safe(c)
     try:
         if c["tls"] == "ssl":
             server: Any = smtplib.SMTP_SSL(c["smtp_host"], c["smtp_port"],
@@ -256,7 +300,7 @@ def write_config(updates: "dict | None" = None, path: "str | None" = None,
     return target
 
 
-# 正文：待跟进三档 + 一句"从哪儿改"。db 传 None 时只出说明（--dry-run 无库也能看）
+# 正文：待跟进三档 + 一句"从哪儿改"。db 传 None 时只出说明（preview 无库也能看）
 def build_digest(db: Any) -> tuple:
     if db is None:
         return ("（没有打开数据库）", "没有可用的库，先确认 fields.json 与 .db 在同一目录。")
@@ -290,7 +334,7 @@ def build_test_message(conf: "dict | None" = None) -> tuple:
         f"标题前缀：{c['prefix']}",
         "",
         "密码不在正文里，也不在任何日志里。",
-        "正式内容是待跟进摘要：mail dry-run 可以先看，mail send 真发。",
+        "正式内容是待跟进摘要：mail preview 可以先看，mail send 真发。",
     ]
     return subject, chr(10).join(lines)
 
@@ -298,6 +342,7 @@ def build_test_message(conf: "dict | None" = None) -> tuple:
 # 真正发信：SMTP + TLS；失败一律翻成 UserError（附怎么排查）
 def send(subject: str, body: str, conf: "dict | None" = None) -> str:
     c = conf or load_config()
+    _ensure_transport_safe(c)
     password = c["password"]
     if not password:
         raise UserError(

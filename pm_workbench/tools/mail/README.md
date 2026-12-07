@@ -9,7 +9,7 @@ mail config --protocol imap --host imap.qq.com \
      --user me@qq.com --password "第三方授权码" --to me@qq.com
 mail check [--connect]     # 体检配置；--connect 顺带试连一次（不发信）
 mail test                  # 先发一封测试邮件，确认配置与网络通
-mail dry-run               # 只打印要发的正文
+mail preview               # 只打印要发的正文（`mail send --dry-run` 等价）
 mail send                  # 发一次
 mail serve --at 09:00      # 常驻：每天 09:00 发一次（Ctrl+C 退出）
 mail schedule install --at 09:00   # 挂进系统计划任务（Windows schtasks）
@@ -18,6 +18,9 @@ mail config --any-day              # 周末也发（默认为只在工作日）
 mail schedule pause / resume        # 暂停 / 恢复（只想跳过今天：今天 pause、明天 resume）
 mail schedule uninstall             # 卸掉
 ```
+
+**不带子命令只打印用法**（退出码 2）——v6.19.3 起这样，此前默认当 `send`，
+setup 完顺手敲一个 `mail` 就会真发一封。要发信请显式写 `mail send`。
 
 - `protocol` 支持 `imap`（默认 993）/ `pop3`（995）/ `smtp`（465），发信一律走 SMTP；
   `smtp_host` 不填就把 `host` 里的 `imap.`/`pop.` 换成 `smtp.`

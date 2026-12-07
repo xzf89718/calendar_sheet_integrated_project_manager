@@ -81,4 +81,9 @@ def copy_projects(db_a: Database, db_b: Database,
                 "UPDATE projects SET current_id=? WHERE id=?",
                 (last_sid, new_pid))
             n_proj += 1
+        # v6.19.2：上面是裸 INSERT，不走 db._insert_snapshot，索引得整表补一次，
+        # 否则复制进来的项目在 --fts 搜索里查不到（且静默）。
+        # 必须在同一个事务里——放到 with 外面就等于没提交，关库就回滚了。
+        if n_snap:
+            _db.rebuild_fts_index(db_b.conn)
     return n_proj, n_snap

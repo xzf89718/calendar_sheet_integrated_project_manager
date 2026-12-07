@@ -34,9 +34,11 @@ bash scripts/setup.sh
 `db_migrate` 是**唯一会改库结构的入口**——主程序、各工具发现旧库只会提示"去哪儿迁移"，
 不会偷着改。它先备份再动，失败自动回滚。
 
-`reindex` 不改结构、不碰快照数据，只在**改了 `fields.json` 的 `search.fts_fields`** 时用：
-FTS5 索引表的列在建表那刻固定，`upgrade` 帮不上忙。`db_migrate status` 与
-`quick_config check --db` 发现索引列与配置不一致时会提示它。
+`reindex` 不改结构、不碰快照数据，两种情况用：① 改了 `fields.json` 的
+`search.fts_fields`（FTS5 索引表的列在建表那刻固定，`upgrade` 帮不上忙）；
+② 索引缺行（v6.19.2 起 `db_copy` / `db_append` / 回收站恢复会自动补，
+但更早的库要手动跑一次）。`db_migrate status`、`--doctor` 与
+`quick_config check --db` 发现列不一致或缺行时会提示它。
 
 ## 二、整理数据（窗口里做起来麻烦的那几种）
 
@@ -67,7 +69,7 @@ db_merge apply  A.merge.json                   # 真正写库
 | `db_analysis` | 分布饼图 / 项目时间线 / 卡方检验（全部只读） | `db_analysis pie --field 阶段`<br>`db_analysis timeline --split`<br>`db_analysis health`（跟进健康度）<br>`db_analysis stats`（周期统计）<br>`db_analysis funnel`（阶段漏斗）<br>`db_analysis trend`（趋势与环比）<br>`db_analysis chi2 --row city --col status` |
 | `weekreport_clean` | 周报 xlsx 清洗（去掉非真实当日跟进的行） | `weekreport_clean preview 本周.xlsx`（只看）<br>`weekreport_clean clean 本周.xlsx` |
 | `runmyanalysis` | **一键跑批**：四张任务清单（导出/周报/饼图/时间线）写在脚本头部，改完直接跑 | `runmyanalysis` |
-| `mail` | 待跟进摘要邮件（独立模块）：`init` 生成 `mail.json`、`config` 直接写、`dry-run` 只看正文、`serve` 常驻每天发 | `mail init`　`mail test`　`mail send`　`mail schedule install` |
+| `mail` | 待跟进摘要邮件（独立模块）：`init` 生成 `mail.json`、`config` 直接写、`preview` 只看正文、`serve` 常驻每天发 | `mail init`　`mail test`　`mail send`　`mail schedule install` |
 
 `runmyanalysis` 是给"每周固定要出那几张表"准备的：参数写在
 `scripts/runmyanalysis.py` 的头部参数区，一行一个任务，支持 `@today` / `@today-1m`

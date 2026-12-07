@@ -34,9 +34,12 @@ def _index_cols(path):
 
 
 def _mk_db(tmp_path, name="t.db"):
+    # 带上有内容的可索引列：覆盖率只统计"有可索引内容"的行（trigram 要 ≥3 字符）
     database = db_mod.Database(str(tmp_path / name))
     try:
-        database.create_project(manufacturer="甲", customer="客户乙")
+        database.create_project(manufacturer="甲", customer="客户乙",
+                                product="报价单说明",
+                                followup_note="上周已发报价单，等回复")
     finally:
         database.close()
     return str(tmp_path / name)
@@ -120,3 +123,128 @@ def test_plan_reports_need_only_on_real_difference(tmp_path, monkeypatch):
     assert have == ["customer"]
     assert want == ["customer"]
     assert need is False
+
+
+# ---------- v6.19.2：批量写快照的工具必须把索引补齐 ----------
+def _fts_fields():
+    return ["followup_note", "product"]
+
+
+def _mk_src(tmp_path, monkeypatch):
+    from pm_workbench.core.search_fts import deep_search
+
+    _cfg(tmp_path, monkeypatch, fts=True, fts_fields=_fts_fields())
+    path = str(tmp_path / "src.db")
+    database = db_mod.Database(path)
+    pid = database.create_project(manufacturer="甲", customer="乙方",
+                                  product="报价单说明")
+    database.add_snapshot(pid, manufacturer="甲", customer="乙方",
+                          product="报价单说明",
+                          followup_note="上周已发报价单，等回复")
+    hits = deep_search(database, ["报价单说明"])["ids"]
+    database.close()
+    assert hits, "源库自己的索引应当能搜到"
+    return path, pid
+
+
+def _hits(path, keyword="报价单说明"):
+    from pm_workbench.core.search_fts import deep_search
+    database = db_mod.Database(path)
+    try:
+        return deep_search(database, [keyword])
+    finally:
+        database.close()
+
+
+def _coverage(path):
+    from pm_workbench.core import db_migrate as mig
+    conn = sqlite3.connect(path)
+    try:
+        return mig.fts_coverage(conn)
+    finally:
+        conn.close()
+
+
+def test_copy_project_keeps_fts_in_sync(tmp_path, monkeypatch):
+    """复制进来的项目以前在 --fts 搜索里查不到（裸 INSERT 不写索引）。"""
+    from pm_workbench.tools.db_copy import copy_core
+
+    src_path, pid = _mk_src(tmp_path, monkeypatch)
+    dst_path = str(tmp_path / "dst.db")
+    src = db_mod.Database(src_path)
+    dst = db_mod.Database(dst_path)
+    try:
+        copy_core.copy_projects(src, dst, [pid])
+    finally:
+        src.close()
+        dst.close()
+    assert _hits(dst_path)["ids"], "复制后应当能搜到"
+    assert _coverage(dst_path)["ok"], "复制后索引覆盖率应一致"
+
+
+def test_append_sources_keeps_fts_in_sync(tmp_path, monkeypatch):
+    from pm_workbench.tools.db_append import append_core
+
+    src_path, _pid = _mk_src(tmp_path, monkeypatch)
+    dst_path = str(tmp_path / "append_dst.db")
+    src = db_mod.Database(src_path)
+    dst = db_mod.Database(dst_path)
+    try:
+        append_core.append_sources(dst, [src])
+    finally:
+        src.close()
+        dst.close()
+    assert _hits(dst_path)["ids"], "追加后应当能搜到"
+    assert _coverage(dst_path)["ok"]
+
+
+def test_recycled_restore_keeps_fts_in_sync(tmp_path, monkeypatch):
+    from pm_workbench.tools.db_recycled import recycled_core
+
+    cfg = _cfg(tmp_path, monkeypatch, fts=True, fts_fields=_fts_fields())
+    cfg_obj = conftest.minimal_config_data(
+        recycle_bin={"enabled": True},
+        search={"fts": True, "fts_fields": _fts_fields()})
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(cfg_obj, ensure_ascii=False), encoding="utf-8")
+    conftest._patch_cfg(monkeypatch, config.Config(path=str(p)))
+
+    path = str(tmp_path / "rec.db")
+    database = db_mod.Database(path)
+    try:
+        pid = database.create_project(manufacturer="甲", customer="乙方",
+                                      product="报价单说明",
+                                      followup_note="上周已发报价单")
+        database.delete_project(pid, deleted_by="测试")
+        assert not _hits(path)["ids"], "进了回收站就不该被搜到"
+        recycled_core.restore_project(database, pid)
+    finally:
+        database.close()
+    assert _hits(path)["ids"], "恢复后应当又能搜到"
+    assert _coverage(path)["ok"]
+
+
+def test_status_reports_missing_index_rows(tmp_path, monkeypatch, capsys):
+    """索引列对但缺行：status 要报（v6.19.2 之前查不出来）。"""
+    _cfg(tmp_path, monkeypatch, fts=True, fts_fields=_fts_fields())
+    path = _mk_db(tmp_path, "gaps.db")
+    conn = sqlite3.connect(path)
+    conn.execute("INSERT INTO snapshots_fts(snapshots_fts) VALUES('delete-all')")
+    conn.commit()
+    conn.close()
+    assert _coverage(path)["ok"] is False
+    cli.main(["status", path])
+    out = capsys.readouterr().out
+    assert "全文索引缺行" in out
+    assert "reindex" in out
+
+
+def test_reindex_fixes_missing_rows(tmp_path, monkeypatch, capsys):
+    _cfg(tmp_path, monkeypatch, fts=True, fts_fields=_fts_fields())
+    path = _mk_db(tmp_path, "fix.db")
+    conn = sqlite3.connect(path)
+    conn.execute("INSERT INTO snapshots_fts(snapshots_fts) VALUES('delete-all')")
+    conn.commit()
+    conn.close()
+    assert cli.main(["reindex", path, "--yes"]) == 0
+    assert _coverage(path)["ok"]

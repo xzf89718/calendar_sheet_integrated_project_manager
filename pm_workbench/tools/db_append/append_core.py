@@ -81,6 +81,10 @@ def copy_projects(db_src: Database, db_target: Database,
                 "UPDATE projects SET current_id=? WHERE id=?",
                 (last_sid, new_pid))
             n_proj += 1
+        # v6.19.2：裸 INSERT 不走 db._insert_snapshot，索引得整表补一次；
+        # 必须在同一个事务里，否则关库回滚
+        if n_snap:
+            _db.rebuild_fts_index(db_target.conn)
     return n_proj, n_snap
 
 

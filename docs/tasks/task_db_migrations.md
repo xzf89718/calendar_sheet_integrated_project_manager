@@ -53,9 +53,18 @@ python -m pm_workbench.core.db_migrate reindex <库> [--dry-run] [--yes]  # 按�
 `CREATE VIRTUAL TABLE IF NOT EXISTS`，对已存在的表什么都不做，且只在
 结构版本 < 6 时跑。所以**改了 `search.fts_fields`，`upgrade` 帮不上忙**
 （它会说"已经是最新结构"），必须走 `reindex`：DROP 旧表 → 按配置重建 →
-`INSERT … VALUES('rebuild')` 回填。对账函数是
-`db_migrate.fts_plan(conn) -> (现有列 | None, 目标列, 是否需要重建)`，
-`status`、`quick_config check --db`、`reindex` 都用它，别各写一份。
+`INSERT … VALUES('rebuild')` 回填。对账函数有两个，`status`、`--doctor`、`quick_config check --db`、`reindex` 都用它们，
+别各写一份：
+
+- `db_migrate.fts_plan(conn) -> (现有列 | None, 目标列, 是否需要重建)` —— 列对不对
+- `db_migrate.fts_coverage(conn) -> dict` —— 行数够不够。用
+  `fts5vocab(main, snapshots_fts, 'instance')` 数 `count(DISTINCT doc)`，
+  与"有可索引内容的快照数"比；**别用 `count(*) FROM snapshots_fts`**，
+  外部内容表数的是内容表，永远对。
+
+**谁负责写索引**：正常写入走 `db._insert_snapshot()`（内部调 `_fts_index`）。
+批量写快照的工具（`db_copy` / `db_append` / `db_recycled` 恢复）是裸 INSERT，
+必须在**同一个事务内**收尾调 `db.rebuild_fts_index(conn)`；放事务外等于没提交。
 
 ## 适用 / 不适用
 

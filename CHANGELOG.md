@@ -2,6 +2,49 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.19.5**（2026-12-06，预览命令改名）
+  - `mail dry-run` → **`mail preview`**：这是"看一眼要发什么"，不是"演练一遍发送"，
+    dry-run 这个词用在这里不合适
+  - `mail send --dry-run` 现在也支持（等价于 `preview`）——习惯写参数的人不用换命令
+  - 旧名 `dry-run` 直接退役（写它会被 argparse 拒，退出码 2）
+
+- **v6.19.4**（2026-12-06，`tls = none` 加硬护栏）
+  - **风险**：`tls = none` 之前是合法配置，配上公网 SMTP 就等于把第三方授权码
+    以明文（base64）发出去。改成：发信服务器不是本机（`localhost` / `127.0.0.1`
+    及其变体）时**直接拒绝发送**，报「拒绝用明文发信」并给出改法
+  - 真要内网自建服务器明文发信，得显式 `mail config --allow-plaintext`
+    （落盘可审计，默认关）；`validate()` 也把这种配置当错误报，`mail check` 能看出
+  - 护栏放在 `send()` 与 `check_connection()` 入口，程序里直接传 `conf` 也拦得住
+  - 新增测试 5 条：公网明文被拒且不连服务器、回环放行、显式放开后放行、
+    `check_connection` 同样拒、`validate` 报错口径
+
+- **v6.19.3**（2026-12-06，`mail` 不带子命令不再直接发信）
+  - **原错**：`pm_workbench/tools/mail/__main__.py` 里 `cmd = a.cmd or "send"`。
+    setup 之后顺手敲一个 `mail`（想看看用法），**当场把邮件发出去了**
+  - 改成不写子命令就打印用法、退出码 2，末尾提示 `mail preview` / `mail send`
+  - 这是一次全仓排查的结果：其余 8 个入口（`workbench_ui`、`quick_config`、
+    `db_migrate`、`db_merge`、`db_analysis`、`weekreport_clean`、`db_copy` /
+    `db_append` / `db_split` / `db_assign` / `db_recycled`）在缺参数时都是
+    报错或打印用法，只有 `mail` 把"没有子命令"当成了"发信"
+  - 回归测试 2 条：不带子命令退出 2 且不调 `send`；显式 `mail send` 仍走发送逻辑
+
+- **v6.19.2**（2026-12-06，补齐全文索引的三处漏写）
+  - **原错**：`db_copy` / `db_append` / `db_recycled` 恢复都是裸
+    `INSERT INTO snapshots`，不走 `db._insert_snapshot`，因此**不写全文索引**。
+    后果是静默的：复制/追加/恢复进来的项目在 `--fts` 搜索里查不到，
+    而 LIKE 兜底也救不了（缺的正是被索引的那两列）。实测：源库 MATCH 2 行，
+    复制后目标库 MATCH 0 行，`rebuild` 后 2 行
+  - 修：三个工具收尾各调一次 `db.rebuild_fts_index(conn)`（同一事务内，
+    放到事务外等于没提交，关库就回滚——第一版就是这么错的）
+  - 新增 `db_migrate.fts_coverage(conn)`：用 `fts5vocab(..., 'instance')`
+    数出索引里到底有多少条，与"有可索引内容的快照数"比（trigram 只对 ≥3
+    字符出词，短串不算）。`count(*) FROM snapshots_fts` 数的是内容表，不能用
+  - `db_migrate status` / `--doctor` 都报覆盖率；缺行时点名跑 `reindex`
+  - `reindex` 现在也修"列对但缺行"：以前遇到这种库会说"不用重建"
+  - 顺带：`--doctor` 的"索引 N 条"确实是内容表条数，现在后面跟"覆盖 x/y 行"
+  - 新增测试 8 条（复制 / 追加 / 恢复后能搜到 + status 报缺行 + reindex 修缺行
+    + 自检报缺行）
+
 - **v6.19.1**（2026-12-06，F1 变成开关键）
   - `F1` 速查窗以前再按一次会**再开一个**：窗口不抢焦点，焦点还在主窗口，
     主窗口的 `F1` 绑定又走了一遍"新建"。现在主窗口留着窗口引用，

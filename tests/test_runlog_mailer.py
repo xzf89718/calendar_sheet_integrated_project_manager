@@ -8,6 +8,8 @@
 import os
 from datetime import date, timedelta
 
+import pytest
+
 
 def _use_tmp_logs(monkeypatch, tmp_path):
     from pm_workbench.core import diag
@@ -463,3 +465,206 @@ def test_schedule_status_mentions_weekday_cron(monkeypatch):
     monkeypatch.setattr(sched.os, "name", "posix")
     monkeypatch.setattr(sched, "_weekdays_only", lambda: True)
     assert "1-5" in sched.status()
+
+
+# ---------- v6.19.3：不带子命令不许直接发信 ----------
+def test_no_subcommand_prints_usage_and_does_not_send(monkeypatch, capsys):
+    """setup 之后顺手敲 `mail` 不能把邮件发出去（以前默认 send）。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    from pm_workbench.tools.mail import mail_core
+
+    called = {}
+
+    def fail_send(*a, **k):
+        called["send"] = True
+        raise AssertionError("没写子命令不该发信")
+
+    monkeypatch.setattr(mail_core, "send", fail_send)
+    monkeypatch.setattr(mail_core, "send_due_digest", fail_send)
+    assert mail_cli.main([]) == 2
+    out = capsys.readouterr().out
+    assert "usage: mail" in out
+    assert "mail send" in out
+    assert not called
+
+
+def test_explicit_send_still_works(monkeypatch, capsys):
+    """显式写 send 才发；用假的 send 验证确实走到了发送逻辑。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    from pm_workbench.tools.mail import mail_core
+
+    monkeypatch.setattr(mail_core, "load_config", lambda: {
+        "smtp_host": "smtp.example.com", "smtp_port": 465, "tls": "ssl",
+        "user": "u", "password": "p", "to": ["a@b.c"], "sender": "u",
+        "prefix": "[测试]", "host": "imap.example.com", "port": 993,
+        "protocol": "imap", "weekdays_only": True})
+    sent = {}
+
+    def fake_digest(db=None, conf=None):
+        sent["ok"] = True
+        return "标题", "smtp.example.com:465 → 1 人"
+
+    monkeypatch.setattr(mail_core, "send_due_digest", fake_digest)
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(mail_cli, "_open_db", lambda: _FakeDb())
+    assert mail_cli.main(["send"]) == 0
+    assert sent.get("ok")
+
+
+# ---------- v6.19.4：tls=none 不许对公网明文发信 ----------
+def _plain_conf(**over):
+    base = {
+        "protocol": "smtp", "host": "smtp.example.com", "port": 465,
+        "user": "u@example.com", "password": "授权码", "smtp_host":
+        "smtp.example.com", "smtp_port": 25, "tls": "none",
+        "to": ["a@example.com"], "sender": "u@example.com",
+        "prefix": "[测试]", "weekdays_only": True,
+        "allow_plaintext": False,
+    }
+    base.update(over)
+    return base
+
+
+class _FakeSMTP:
+    """记下被调用过就够；真连网会拖慢测试、也不该连。"""
+
+    instances = []
+
+    def __init__(self, host, port, timeout=None):
+        _FakeSMTP.instances.append((host, port))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def login(self, user, password):
+        pass
+
+    def send_message(self, msg):
+        pass
+
+
+def test_plaintext_to_public_host_is_refused(monkeypatch):
+    from pm_workbench.tools.mail import mail_core
+    from pm_workbench.core.errors import UserError
+
+    _FakeSMTP.instances = []
+    monkeypatch.setattr(mail_core.smtplib, "SMTP", _FakeSMTP)
+    with pytest.raises(UserError) as ei:
+        mail_core.send("标题", "正文", _plain_conf())
+    assert "明文" in ei.value.message
+    assert not _FakeSMTP.instances, "拒绝时不能真的去连服务器"
+
+
+def test_plaintext_to_loopback_is_allowed(monkeypatch):
+    from pm_workbench.tools.mail import mail_core
+
+    _FakeSMTP.instances = []
+    monkeypatch.setattr(mail_core.smtplib, "SMTP", _FakeSMTP)
+    mail_core.send("标题", "正文", _plain_conf(smtp_host="127.0.0.1"))
+    assert _FakeSMTP.instances == [("127.0.0.1", 25)]
+
+
+def test_plaintext_allowed_when_explicitly_opted_in(monkeypatch):
+    from pm_workbench.tools.mail import mail_core
+
+    _FakeSMTP.instances = []
+    monkeypatch.setattr(mail_core.smtplib, "SMTP", _FakeSMTP)
+    mail_core.send("标题", "正文", _plain_conf(allow_plaintext=True))
+    assert _FakeSMTP.instances
+
+
+def test_check_connection_also_refuses_plaintext(monkeypatch):
+    from pm_workbench.tools.mail import mail_core
+    from pm_workbench.core.errors import UserError
+
+    _FakeSMTP.instances = []
+    monkeypatch.setattr(mail_core.smtplib, "SMTP", _FakeSMTP)
+    with pytest.raises(UserError):
+        mail_core.check_connection(_plain_conf())
+    assert not _FakeSMTP.instances
+
+
+def test_validate_flags_plaintext_to_public_host():
+    from pm_workbench.tools.mail import mail_core
+
+    problems = mail_core.validate({
+        "protocol": "smtp", "host": "smtp.example.com", "user": "u@e.com",
+        "password": "x", "to": ["a@e.com"], "tls": "none",
+        "smtp_host": "smtp.example.com",
+    })
+    assert any("明文" in p for p in problems)
+
+    ok = mail_core.validate({
+        "protocol": "smtp", "host": "smtp.example.com", "user": "u@e.com",
+        "password": "x", "to": ["a@e.com"], "tls": "none",
+        "smtp_host": "localhost",
+    })
+    assert not any("明文" in p for p in ok)
+
+
+# ---------- v6.19.5：预览叫 preview；send 也认 --dry-run ----------
+def _patch_digest(monkeypatch, sent):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    from pm_workbench.tools.mail import mail_core
+
+    def fake_build(db=None, conf=None):
+        return "标题", "正文"
+
+    def fake_send(*a, **k):
+        sent["sent"] = True
+        return "标题", "smtp:465 → 1 人"
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(mail_cli, "_open_db", lambda: _FakeDb())
+    monkeypatch.setattr(mail_core, "build_digest", fake_build)
+    monkeypatch.setattr(mail_core, "send_due_digest", fake_send)
+    monkeypatch.setattr(mail_core, "load_config", lambda: {})
+
+
+def test_preview_prints_body_without_sending(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    sent = {}
+    _patch_digest(monkeypatch, sent)
+    assert mail_cli.main(["preview"]) == 0
+    out = capsys.readouterr().out
+    assert "标题：标题" in out and "正文" in out
+    assert not sent, "preview 不该发信"
+
+
+def test_send_with_dry_run_flag_does_not_send(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    sent = {}
+    _patch_digest(monkeypatch, sent)
+    assert mail_cli.main(["send", "--dry-run"]) == 0
+    assert "正文" in capsys.readouterr().out
+    assert not sent, "send --dry-run 不该发信"
+
+
+def test_send_without_flag_sends(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    sent = {}
+    _patch_digest(monkeypatch, sent)
+    assert mail_cli.main(["send"]) == 0
+    assert sent.get("sent"), "没有 --dry-run 就该真发（这里被替身接住）"
+
+
+def test_dry_run_subcommand_is_gone(capsys):
+    """旧名 dry-run 已退役：写它应该被 argparse 拒（退出码 2）。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    with pytest.raises(SystemExit) as ei:
+        mail_cli.main(["dry-run"])
+    assert ei.value.code == 2
