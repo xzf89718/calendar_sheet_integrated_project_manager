@@ -156,7 +156,7 @@ def test_parse_field_alias_by_label(cfg):
 
 def test_template_lists_fields_from_config(cfg):
     text = command_core.render_template()
-    assert "follow <" in text and "口令=" in text
+    assert "FOLLOW <" in text and "口令=" in text
     assert "客户" in text            # 中文列名来自 fields.json
     assert "customer=" not in text   # 不写死英文 name
 
@@ -232,7 +232,7 @@ def test_run_once_replies_to_template_and_never_writes(cfg, logs, monkeypatch):
         database.close()
     assert result["processed"] == 1
     assert replies and replies[0][0] == "跟进模板"
-    assert "follow <" in replies[0][1]
+    assert "FOLLOW <" in replies[0][1]
     assert "pm-workbench" in fake.copied        # 处理完挪进已处理夹
 
 
@@ -569,3 +569,21 @@ def test_default_commands_are_template_and_new(tmp_path, monkeypatch):
     monkeypatch.setattr(mail_core, "keyring_password", lambda user: "码")
     conf = mail_core.load_config(str(p))
     assert conf["remote"]["commands"] == {"template": True, "new": True}
+
+
+# ---------- v6.22.9：指令一律大写写，解析大小写都认 ----------
+def test_uppercase_commands_parse():
+    for word, verb in (("TEMPLATE", "template"), ("NEW", "new"),
+                       ("FOLLOW", "follow"), ("LIST", "list")):
+        assert command_core.parse(word + "\n口令=" + "t" * 32)["verb"] == verb
+
+
+def test_lowercase_still_accepted():
+    assert command_core.parse("template\n口令=" + "t" * 32)["verb"] == "template"
+
+
+def test_template_reply_uses_uppercase_and_mentions_new(cfg):
+    text = command_core.render_template()
+    assert text.startswith("FOLLOW <")
+    assert "NEW" in text
+    assert "口令=" in text

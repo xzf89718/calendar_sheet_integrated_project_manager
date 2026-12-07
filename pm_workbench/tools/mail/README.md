@@ -191,10 +191,10 @@ mail check                                    # 连一次试试（--connect）�
 
 | 动词 | 对应 workbench_ui | 本期 |
 |---|---|---|
-| `new` | `workbench_ui new` | ✅ 开 |
-| `follow` | `workbench_ui follow` | ⛔ 关（留接口） |
-| `list` | `workbench_ui list` | ⛔ 关（留接口） |
-| `template` | ——（邮件专属：要一份填写模板） | ✅ 开 |
+| `NEW` | `workbench_ui new` | ✅ 开 |
+| `FOLLOW` | `workbench_ui follow` | ⛔ 关（留接口） |
+| `LIST` | `workbench_ui list` | ⛔ 关（留接口） |
+| `TEMPLATE` | ——（邮件专属：要一份填写模板） | ✅ 开 |
 
 中文（新建 / 跟进 / 查 / 模板）仍可当别名用，但文档一律用英文。
 
@@ -215,19 +215,19 @@ mail check                                    # 连一次试试（--connect）�
 指令（**口令单独一行、放最后**）：
 
 ```text
-template
+TEMPLATE
 口令=32位随机串
 ```
 
 ```text
-new
+NEW
 客户=甲方集团
 产品=报价单
 口令=32位随机串
 ```
 
 ```text
-follow 3f9a12cd
+FOLLOW 3f9a12cd
 上周已发报价，等回复。
 口令=32位随机串
 ```

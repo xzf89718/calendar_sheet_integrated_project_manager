@@ -99,7 +99,7 @@ def parse(text: str) -> dict:
     verb = VERB_ALIASES.get(word.lower()) or VERB_ALIASES.get(word)
     if not verb:
         result["errors"].append(
-            f"不认识的指令「{word}」：本期只有 template / new")
+            f"不认识的指令「{word}」：本期只有 TEMPLATE / NEW")
         return result
     result["verb"] = verb
     result["key"] = parts[1].strip() if len(parts) > 1 else ""
@@ -131,8 +131,9 @@ def parse(text: str) -> dict:
 # 跟进模板：字段清单全部来自 fields.json，不写死
 def render_template() -> str:
     from pm_workbench.core.config import CFG
-    lines = ["follow <项目：8 位 id 或标题关键词>",
-             "（下面写这次跟进的内容，可以多行）", ""]
+    lines = ["FOLLOW <项目：8 位 id 或标题关键词>",
+             "（下面写这次跟进的内容，可以多行）",
+             "（要新建项目就第一行写 NEW，然后逐字段写）", ""]
     optional = []
     for f in getattr(CFG, "fields", []):
         name = f.get("name")
