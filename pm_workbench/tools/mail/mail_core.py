@@ -84,6 +84,8 @@ TEMPLATE = {
         "mailbox": "",
         "allowed_senders": [],
         "token": "",
+        # 主题必须以这个标记开头（v6.22.10）：不打开邮件也能按主题筛选
+        "subject_tag": "pm_workbench",
         "commands": {"template": True, "new": True,
                      "follow": False, "list": False, "reports": False},
         "folder": "INBOX",
@@ -321,6 +323,9 @@ def validate(data: dict) -> list:
         if not (rm.get("allowed_senders") or []):
             out.append("remote.enabled=true 时 remote.allowed_senders "
                        "至少要一个发件人")
+        if "subject_tag" in rm and not str(rm.get("subject_tag") or "").strip():
+            out.append("remote.subject_tag 不能写成空串"
+                       "（主题靠它筛选；不写就默认 pm_workbench）")
     if str(rm.get("mode") or "dry-run") not in ("dry-run", "apply"):
         out.append(f"remote.mode 只能是 dry-run / apply，现在是 {rm.get('mode')!r}")
     cmds = rm.get("commands")
@@ -420,6 +425,9 @@ def load_config(path: "str | None" = None) -> dict:
                 str(x).strip().lower()
                 for x in ((data.get("remote") or {}).get("allowed_senders") or [])],
             "token": str((data.get("remote") or {}).get("token") or ""),
+            "subject_tag": str(
+                (data.get("remote") or {}).get("subject_tag")
+                or "pm_workbench").strip(),
             "commands": {str(k): bool(v) for k, v in
                          ((data.get("remote") or {}).get("commands")
                           or {"template": True, "new": True}).items()

@@ -205,6 +205,7 @@ mail check                                    # 连一次试试（--connect）�
   "mailbox": "pm-x7k2@your-mail.com",
   "allowed_senders": ["you@qq.com"],
   "token": "<mail remote token 生成>",
+  "subject_tag": "pm_workbench",
   "commands": {"template": true, "new": true,
                "follow": false, "list": false, "reports": false},
   "folder": "INBOX", "processed_folder": "pm-workbench",
@@ -212,25 +213,32 @@ mail check                                    # 连一次试试（--connect）�
 }
 ```
 
-指令（**口令单独一行、放最后**）：
+**主题必须带标记**（`remote.subject_tag`，默认 `pm_workbench`）——不打开邮件就能在邮箱里
+按主题筛出「发给程序的那些信」；动词也写在主题里：
 
 ```text
-TEMPLATE
+主题：pm_workbench TEMPLATE
+正文：
 口令=32位随机串
 ```
 
 ```text
-NEW
+主题：pm_workbench NEW 甲方集团报价单
+正文：
 客户=甲方集团
 产品=报价单
 口令=32位随机串
 ```
 
 ```text
-FOLLOW 3f9a12cd
+主题：pm_workbench FOLLOW 3f9a12cd
+正文：
 上周已发报价，等回复。
 口令=32位随机串
 ```
+
+主题不带标记 → **直接拒绝**（回信告诉你正确写法）。动词也可以写在正文第一行，
+但主题里的标记不能省。回信主题同样带 `pm_workbench`，在邮箱里是一串。
 
 ```bash
 mail remote token     # 生成 32 位口令并写进 mail.json

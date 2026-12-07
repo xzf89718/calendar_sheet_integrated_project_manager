@@ -91,7 +91,9 @@ def check_token(msg: dict, parsed: dict, conf: dict) -> bool:
 def reply(conf: dict, msg: dict, subject: str, body: str) -> str:
     sender = str(msg.get("from") or "")
     msg_id = str(msg.get("message_id") or "")
-    return mail_core.send(subject, body, conf, to=[sender] if sender else None,
+    tag = str((conf.get("remote") or {}).get("subject_tag") or "").strip()
+    head = f"{tag} {subject}" if tag else subject
+    return mail_core.send(head, body, conf, to=[sender] if sender else None,
                           in_reply_to=msg_id or None,
                           references=msg_id or None)
 
@@ -104,7 +106,9 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
                         message_id=mail_log.hash_id(msg.get("message_id")),
                         sender=msg.get("from"))
         return ("ignored", reason)
-    parsed = command_core.parse(msg.get("body") or "")
+    tag = str((conf.get("remote") or {}).get("subject_tag") or "").strip()
+    parsed = command_core.parse(msg.get("body") or "",
+                                subject=str(msg.get("subject") or ""), tag=tag)
     if not check_token(msg, parsed, conf):
         mail_log.record("remote_reject", reason="bad_token",
                         message_id=mail_log.hash_id(msg.get("message_id")))

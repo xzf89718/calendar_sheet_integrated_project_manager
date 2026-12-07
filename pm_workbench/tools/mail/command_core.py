@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
-# 职责：把邮件正文解析成指令——纯函数，不联网、不碰数据库，全部单测都打在这里。
-# 对外入口：parse(text)、strip_signature(text)、render_template()。
+# 职责：把邮件解析成指令——纯函数，不联网、不碰数据库，全部单测都打在这里。
+#   动词**优先从主题取**（`pm_workbench NEW 甲方报价单`），主题没写才看正文第一行；
+#   解析前先剥掉邮件签名与引用块。
+# 对外入口：parse(text, subject, tag)、parse_subject(subject, tag)、
+#   strip_signature(text)、render_template()。
 # 依赖：core.config（CFG 的字段定义与标签）。
 # 约束：只认白名单里的动词；认不出的键整条报错，绝不猜；口令单独一行 `口令=xxx`；
-#   解析前先剥掉邮件签名与引用块（否则签名会混进"跟进记录"）。
+#   主题必须以配置里的 remote.subject_tag 开头（不打开邮件也能筛）。
 import re
 
 # 动词与 workbench_ui 的子命令对齐：new / follow / list 就是那三条命令的名字；
-# template 是邮件专属（要一份可填写的跟进模板）。中文只作别名，文档一律用英文。
+# template 是邮件专属（要一份可填写的跟进模板）。写的时候一律大写。
 VERB_ALIASES = {
     "template": "template", "模板": "template",
     "new": "new", "新建": "new",
@@ -49,6 +52,26 @@ def strip_signature(text: str) -> str:
     return "\n".join(kept).strip("\n")
 
 
+# 主题解析：返回 (verb, key, error)。主题必须以 tag 开头。
+def parse_subject(subject: str, tag: str) -> tuple:
+    text = str(subject or "").strip()
+    if not tag:
+        return ("", "", "")
+    if not text.lower().startswith(str(tag).lower()):
+        return ("", "", f"主题必须以 {tag} 开头（例：{tag} NEW 甲方报价单）；"
+                        f"这样在邮箱里不打开就能筛出来")
+    rest = text[len(str(tag)):].strip()
+    parts = rest.split(None, 1)
+    if not parts:
+        return ("", "", "")
+    word = parts[0]
+    verb = VERB_ALIASES.get(word.lower()) or VERB_ALIASES.get(word)
+    if not verb:
+        return ("", "", f"主题里的「{word}」不是指令：可写 "
+                        f"TEMPLATE / NEW / FOLLOW / LIST")
+    return (verb, parts[1].strip() if len(parts) > 1 else "", "")
+
+
 # 字段键 -> 规范名：认 name / 中文 label / 导入别名表
 def field_map() -> dict:
     from pm_workbench.core.config import CFG
@@ -70,16 +93,15 @@ def field_map() -> dict:
     return out
 
 
-# 解析正文：第一行是动词（+选择器），中间是正文/字段，最后可带一行口令
-def parse(text: str) -> dict:
+# 解析正文：动词优先取主题；主题没写才看正文第一行（+选择器）
+def parse(text: str, subject: str = "", tag: str = "") -> dict:
     result: dict = {"verb": "", "key": "", "fields": {}, "token": "",
                     "body": "", "errors": []}
+    subj_verb, subj_key, subj_err = parse_subject(subject, tag)
     lines = [ln.rstrip() for ln in strip_signature(text).split("\n")]
     while lines and not lines[0].strip():
         lines.pop(0)
-    if not lines:
-        result["errors"].append("邮件是空的：第一行要写动词（模板 / 跟进）")
-        return result
+    # 口令先抠出来：主题不合规时也要能判出"口令对不对"
     token_line = ""
     while lines:
         m = _TOKEN_RE.match(lines[-1])
@@ -93,16 +115,29 @@ def parse(text: str) -> dict:
         break
     result["token"] = token_line
 
-    head = lines.pop(0).strip()
-    parts = head.split(None, 1)
-    word = parts[0] if parts else ""
-    verb = VERB_ALIASES.get(word.lower()) or VERB_ALIASES.get(word)
-    if not verb:
-        result["errors"].append(
-            f"不认识的指令「{word}」：本期只有 TEMPLATE / NEW")
+    if subj_err:
+        result["errors"].append(subj_err)
         return result
-    result["verb"] = verb
-    result["key"] = parts[1].strip() if len(parts) > 1 else ""
+    if not lines and not subj_verb:
+        result["errors"].append("邮件是空的：主题写指令（pm_workbench NEW …）"
+                                "或正文第一行写 TEMPLATE / NEW")
+        return result
+
+    if subj_verb:
+        result["verb"] = subj_verb
+        result["key"] = subj_key
+    else:
+        head = lines.pop(0).strip()
+        parts = head.split(None, 1)
+        word = parts[0] if parts else ""
+        verb = VERB_ALIASES.get(word.lower()) or VERB_ALIASES.get(word)
+        if not verb:
+            result["errors"].append(
+                f"不认识的指令「{word}」：本期只有 TEMPLATE / NEW；"
+                "也可以把动词写在主题里（pm_workbench NEW …）")
+            return result
+        result["verb"] = verb
+        result["key"] = parts[1].strip() if len(parts) > 1 else ""
 
     fmap = field_map()
     body_lines: list = []
@@ -131,9 +166,9 @@ def parse(text: str) -> dict:
 # 跟进模板：字段清单全部来自 fields.json，不写死
 def render_template() -> str:
     from pm_workbench.core.config import CFG
-    lines = ["FOLLOW <项目：8 位 id 或标题关键词>",
-             "（下面写这次跟进的内容，可以多行）",
-             "（要新建项目就第一行写 NEW，然后逐字段写）", ""]
+    lines = ["主题：pm_workbench FOLLOW <项目：8 位 id 或标题关键词>",
+             "正文：（下面写这次跟进的内容，可以多行）",
+             "（要新建项目就把主题写成 pm_workbench NEW 项目名，正文写字段）", ""]
     optional = []
     for f in getattr(CFG, "fields", []):
         name = f.get("name")
@@ -146,7 +181,7 @@ def render_template() -> str:
                 "status": " / ".join(map(str, f.get("choices") or []))}.get(kind, "")
         optional.append(f"{label}={hint}".rstrip("="))
     if optional:
-        lines.append("—— 也可以逐字段写（键用中文列名就行）：")
+        lines.append("—— 逐字段写时用这些键（中文列名就行）：")
         lines.extend(optional[:12])
     lines.append("")
     lines.append("口令=<配置里的 remote.token>")

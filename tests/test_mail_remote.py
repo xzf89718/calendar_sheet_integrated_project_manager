@@ -584,6 +584,75 @@ def test_lowercase_still_accepted():
 
 def test_template_reply_uses_uppercase_and_mentions_new(cfg):
     text = command_core.render_template()
-    assert text.startswith("FOLLOW <")
+    assert "pm_workbench FOLLOW <" in text
     assert "NEW" in text
     assert "口令=" in text
+
+
+# ---------- v6.22.10：主题必须带标记，动词写在主题里 ----------
+def _tagged_conf(**remote):
+    conf = _conf(**remote)
+    conf["remote"]["subject_tag"] = "pm_workbench"
+    return conf
+
+
+def test_subject_tag_required(tmp_path, cfg, logs, monkeypatch):
+    """主题不带 pm_workbench → 拒绝并回信说明；库不动。"""
+    db = _db(tmp_path, cfg)
+    try:
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append(body))
+        action, reason = remote_core.handle(
+            db, _tagged_conf(),
+            _msg(subject="随便写", body="NEW\n客户=甲方\n口令=" + "t" * 32),
+            dry_run=False)
+        assert action == "rejected"
+        assert "主题必须以 pm_workbench 开头" in replies[0]
+        assert db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+    finally:
+        db.close()
+
+
+def test_verb_from_subject(tmp_path, cfg, logs, monkeypatch):
+    """主题写 pm_workbench NEW 项目名，正文只写字段。"""
+    db = _db(tmp_path, cfg)
+    try:
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append(subj))
+        action, reason = remote_core.handle(
+            db, _tagged_conf(mode="apply",
+                             commands={"template": True, "new": True}),
+            _msg(subject="pm_workbench NEW 甲方集团报价单",
+                 body="客户=甲方集团\n产品=报价单\n口令=" + "t" * 32),
+            dry_run=False)
+        assert (action, reason) == ("written", "new")
+        # reply() 被替身接住，这里看它收到的主题；加标记的逻辑由
+        # test_reply_subject_carries_tag 单独验证
+        assert replies[0] == "已新建项目"
+    finally:
+        db.close()
+
+
+def test_subject_tag_case_insensitive():
+    verb, key, err = command_core.parse_subject("PM_WORKBENCH new 报价单",
+                                                "pm_workbench")
+    assert (verb, key, err) == ("new", "报价单", "")
+
+
+def test_subject_without_verb_still_works():
+    """主题只有标记，动词写在正文第一行也认。"""
+    parsed = command_core.parse("TEMPLATE\n口令=" + "t" * 32,
+                                subject="pm_workbench", tag="pm_workbench")
+    assert parsed["verb"] == "template" and not parsed["errors"]
+
+
+def test_reply_subject_carries_tag(cfg, logs, monkeypatch):
+    conf = _tagged_conf()
+    sent = {}
+    monkeypatch.setattr(remote_core.mail_core, "send",
+                        lambda subject, body, c=None, **k: sent.setdefault(
+                            "subject", subject) or "ok")
+    remote_core.reply(conf, _msg(), "跟进模板", "正文")
+    assert sent["subject"].startswith("pm_workbench ")
