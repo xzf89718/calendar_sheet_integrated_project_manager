@@ -56,7 +56,7 @@ def _conf(**remote):
                        "token": TOKEN, "subject_tag": TAG,
                        "commands": {"template": True, "new": True,
                                     "follow": False, "list": False},
-                       "folder": "INBOX", "processed_folder": "pm-workbench"}}
+                       "folder": "INBOX", "processed_folder": "pm_workbench"}}
     data["remote"].update(remote)
     return data
 
@@ -322,7 +322,7 @@ def test_run_once_replies_to_template_and_never_writes(tmp_path, cfg, logs,
     assert result["processed"] == 1
     assert replies and replies[0][0] == "跟进模板"
     assert "pm_workbench FOLLOW <口令> <项目标识>" in replies[0][1]
-    assert "pm-workbench" in fake.copied       # 挪进已处理夹
+    assert "pm_workbench" in fake.copied       # 挪进已处理夹
 
 
 def test_run_once_skips_seen_message(tmp_path, cfg, logs, monkeypatch):
@@ -565,7 +565,7 @@ def test_unsafe_imap_names_are_refused():
                 "a" + chr(13) + "b", "a" + chr(10) + "b"):
         with pytest.raises(UserError):
             inbox_core.safe_imap_name(bad, "remote.folder")
-    assert inbox_core.safe_imap_name("pm-workbench", "x") == "pm-workbench"
+    assert inbox_core.safe_imap_name("pm_workbench", "x") == "pm_workbench"
 
 
 def test_validate_rejects_unsafe_folder():

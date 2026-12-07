@@ -114,7 +114,7 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
   "commands": {"template": true, "followup": true,
                "create": false, "query": false, "reports": false},
   "folder": "INBOX",
-  "processed_folder": "pm-workbench",
+  "processed_folder": "pm_workbench",
   "poll_minutes": 30,
   "max_per_run": 20
 }

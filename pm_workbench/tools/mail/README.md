@@ -208,7 +208,7 @@ mail check                                    # 连一次试试（--connect）�
   "subject_tag": "pm_workbench",
   "commands": {"template": true, "new": true,
                "follow": false, "list": false, "reports": false},
-  "folder": "INBOX", "processed_folder": "pm-workbench",
+  "folder": "INBOX", "processed_folder": "pm_workbench",
   "poll_minutes": 30, "max_per_run": 20
 }
 ```

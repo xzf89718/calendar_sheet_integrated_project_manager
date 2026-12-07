@@ -34,7 +34,7 @@ KEY_HELP = {
     "remote.token": "指令口令（32 位随机串），每封信最后一行写 口令=…",
     "remote.commands": "逐项开关：template / new / follow / list / reports",
     "remote.folder": "读哪个邮件夹，默认 INBOX",
-    "remote.processed_folder": "处理完挪到哪个夹，默认 pm-workbench",
+    "remote.processed_folder": "处理完挪到哪个夹，默认 pm_workbench",
     "remote.poll_minutes": "mail watch 每轮间隔（分钟）",
     "remote.max_per_run": "每轮最多处理几封",
 }

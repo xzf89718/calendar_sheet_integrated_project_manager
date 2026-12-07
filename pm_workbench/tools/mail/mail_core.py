@@ -89,7 +89,7 @@ TEMPLATE = {
         "commands": {"template": True, "new": True,
                      "follow": False, "list": False, "reports": False},
         "folder": "INBOX",
-        "processed_folder": "pm-workbench",
+        "processed_folder": "pm_workbench",
         "poll_minutes": 30,
         "max_per_run": 20,
         # 加固参数（v6.22.14）：单封大小上限、写库频率、错口令回信频率
@@ -462,7 +462,7 @@ def load_config(path: "str | None" = None) -> dict:
             "folder": str((data.get("remote") or {}).get("folder") or "INBOX"),
             "processed_folder": str(
                 (data.get("remote") or {}).get("processed_folder")
-                or "pm-workbench"),
+                or "pm_workbench"),
             "poll_minutes": int(
                 (data.get("remote") or {}).get("poll_minutes") or 30),
             "max_per_run": int(
