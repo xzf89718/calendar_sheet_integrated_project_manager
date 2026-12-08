@@ -521,7 +521,9 @@ def test_default_commands_are_template_and_new(tmp_path, monkeypatch):
     p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(mail_core, "keyring_password", lambda user: "码")
     conf = mail_core.load_config(str(p))
-    assert conf["remote"]["commands"] == {"template": True, "new": True}
+    # 能力表里的默认值：template/new 开，follow 关（list/reports 未实现，不出现）
+    assert conf["remote"]["commands"] == {"template": True, "new": True,
+                                          "follow": False}
     assert conf["remote"]["subject_tag"] == TAG
 
 
@@ -655,3 +657,107 @@ def test_reports_skip_others_mail(monkeypatch):
     rows = inbox_core.fetch_reports(conf, "[T]", conn=Fake())
     assert len(rows) == 1
     assert "报表正文" in rows[0]["body"]
+
+
+# ---------- v6.23.0 阶段 A：命令表 / 不回退整封 / 并发锁 / 空 Message-ID ----------
+def test_unimplemented_command_replies_not_executed(cfg, logs, monkeypatch):
+    """A3：配置拦不住时（比如手改文件后没校验），也绝不静默忽略。"""
+    replies = []
+    monkeypatch.setattr(remote_core, "reply",
+                        lambda conf, msg, subj, body: replies.append((subj, body)))
+    msg = _msg(subject=f"{TAG} LIST {TOKEN}", body="")
+    action, reason = remote_core.handle(None, _conf(), msg, dry_run=True)
+    assert (action, reason) == ("rejected", "not_implemented")
+    assert replies and "还没实现" in replies[0][0]
+
+
+def test_validate_rejects_enabling_unimplemented():
+    problems = mail_core.validate({
+        "protocol": "imap", "host": "h", "user": "u@x.com", "password": "x",
+        "to": ["a@x.com"],
+        "remote": {"enabled": True, "mailbox": "u@x.com",
+                   "allowed_senders": ["u@x.com"], "token": TOKEN,
+                   "commands": {"list": True}}})
+    assert any("list 还没实现" in p for p in problems)
+
+
+def test_commands_table_is_single_source():
+    """A3：默认值、实现状态都从 COMMANDS 推出来。"""
+    assert mail_core.DEFAULT_COMMANDS == {"template": True, "new": True,
+                                          "follow": False}
+    assert "list" not in mail_core.IMPLEMENTED_COMMANDS
+    assert "reports" not in mail_core.IMPLEMENTED_COMMANDS
+    assert mail_core.TEMPLATE["remote"]["commands"] == \
+        mail_core.DEFAULT_COMMANDS
+
+
+def test_no_whole_message_fallback(logs):
+    """A4：服务器不支持分段取时不再整封下载（附件会进内存）。"""
+    class Fake:
+        def login(self, *a):
+            return ("OK", [b""])
+
+        def select(self, *a, **k):
+            return ("OK", [b""])
+
+        def uid(self, cmd, *args):
+            if cmd == "SEARCH":
+                return ("OK", [b"1"])
+            if cmd == "FETCH":
+                return ("OK", [])          # 分段取拿不到
+            return ("OK", [b""])
+
+        def close(self):
+            return ("OK", [b""])
+
+        def logout(self):
+            return ("BYE", [b""])
+
+    mails = inbox_core.fetch_unread(_conf(), 5, conn=Fake(), subject=TAG)
+    assert mails == []
+    from pm_workbench.tools.mail import mail_log
+    rows = mail_log.read(1, event="remote_skip")
+    assert rows and rows[0]["reason"] == "no_partial"
+
+
+def test_lock_blocks_second_round(logs, monkeypatch):
+    """A5：同一时刻只允许一轮；拿不到锁就退出。"""
+    lock = remote_core.acquire_lock()
+    try:
+        result = remote_core.run_once(_conf(), limit=5, dry_run=True)
+        assert result["skipped"] is True and result["reason"] == "busy"
+    finally:
+        remote_core.release_lock(lock)
+
+
+def test_stale_lock_is_taken_over(logs):
+    """A5：超过 10 分钟的残留锁自动清掉。"""
+    import os
+    import time
+    path = remote_core.acquire_lock()
+    assert path
+    remote_core.release_lock(path)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("999999")
+    old = time.time() - 3600
+    os.utime(path, (old, old))
+    lock = remote_core.acquire_lock()
+    assert lock is not None
+    remote_core.release_lock(lock)
+
+
+def test_empty_message_id_still_dedupes(tmp_path, cfg, logs, monkeypatch):
+    """A6：没有 Message-ID 时按「主题+正文+日期+发件人」兜底去重。"""
+    raw = _raw("boss@example.com", "", f"{TAG} TEMPLATE {TOKEN}",
+               msg_id="").replace(b"Message-ID: \r\n", b"")
+    fake = FakeIMAP([{"uid": "1", "raw": raw}])
+    monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
+    monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+    db = _db(tmp_path, cfg, "dedupe.db")
+    try:
+        first = remote_core.run_once(_conf(), limit=5, dry_run=True, db=db)
+        second = remote_core.run_once(_conf(), limit=5, dry_run=True, db=db)
+    finally:
+        db.close()
+    assert first["processed"] == 1
+    assert second["processed"] == 0       # 同一内容不会被处理两次

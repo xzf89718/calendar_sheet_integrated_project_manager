@@ -40,6 +40,10 @@ def test_mask_secret_never_shows_full_value():
 
 
 def test_save_config_validates_and_backs_up(tmp_path, monkeypatch):
+    import pm_workbench.core.diag as diag
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    monkeypatch.setattr(diag, "log_dir", lambda: str(logs))
     path = _raw(tmp_path)
     # 故意写坏：tls 非法 -> 不保存
     ok, msg = mail_gui.save_config(path, {"tls": "bogus", "protocol": "imap",
@@ -53,8 +57,11 @@ def test_save_config_validates_and_backs_up(tmp_path, monkeypatch):
     ok, msg = mail_gui.save_config(path, data)
     assert ok is True
     assert json.loads(open(path, encoding="utf-8").read())["subject_prefix"] == "[新前缀]"
-    backups = [p for p in os.listdir(tmp_path) if p.endswith(".bak")]
+    # 备份挪到 logs/backups（不再和配置放一起，避免被一起拷走）
+    bak_dir = logs / "backups"
+    backups = [p for p in os.listdir(bak_dir) if p.endswith(".bak")]
     assert len(backups) == 1                      # 覆盖前留了一份
+    assert not [p for p in os.listdir(tmp_path) if p.endswith(".bak")]
 
 
 def test_set_password_goes_to_keyring_not_disk(tmp_path, monkeypatch):
@@ -127,3 +134,76 @@ def test_log_tab_filters_by_level(tmp_path, monkeypatch):
         assert "ERROR" in shown and "INFO" not in shown
     finally:
         app.destroy()
+
+
+# ---------- v6.23.0 阶段 A：复选框绑对变量 / 设置授权码立即落盘 ----------
+def test_checkbox_is_bound_to_its_own_var(tmp_path, monkeypatch):
+    """A1：勾选写入的是自己那个 BooleanVar（以前绑到了别的 StringVar）。"""
+    import pm_workbench.core.diag as diag
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    monkeypatch.setattr(diag, "log_dir", lambda: str(logs))
+    app = mail_gui.MailWindow(_raw(tmp_path))
+    try:
+        app.update()
+        var = app.vars["weekdays_only"]
+        before = var.get()
+        var.set(not before)
+        assert var.get() is (not before)          # 变量本身可改
+        # 控件与变量是同一个对象：直接看 Checkbutton 的 variable 名字
+        def _find_checks(w):
+            out = []
+            for c in w.winfo_children():
+                if isinstance(c, tk.Checkbutton):
+                    out.append(c)
+                out.extend(_find_checks(c))
+            return out
+        checks = _find_checks(app.cfg_tab)
+        assert checks, "配置页应有复选框"
+        names = {str(c.cget("variable")) for c in checks}
+        assert str(var) in names                  # 至少有一个绑到我们的变量
+    finally:
+        app.destroy()
+
+
+def test_ask_password_persists_immediately(tmp_path, monkeypatch):
+    """A2：设置授权码后立刻写盘，明文不能留到下次保存。"""
+    import json as _json
+    import pm_workbench.core.diag as diag
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    monkeypatch.setattr(diag, "log_dir", lambda: str(logs))
+
+    class FakeKeyring:
+        def get_keyring(self):
+            return self
+
+        def set_password(self, service, user, password):
+            pass
+
+        def get_password(self, service, user):
+            return "码"
+
+        def delete_password(self, service, user):
+            pass
+
+    monkeypatch.setattr(mail_core, "keyring", FakeKeyring())
+    monkeypatch.setattr(mail_gui.messagebox, "showwarning", lambda *a, **k: None)
+    monkeypatch.setattr(mail_gui.messagebox, "showerror", lambda *a, **k: None)
+    import tkinter.simpledialog as simpledialog
+    monkeypatch.setattr(simpledialog, "askstring", lambda *a, **k: "新授权码")
+
+    path = _raw(tmp_path)
+    data = _json.loads(open(path, encoding="utf-8").read())
+    data["password"] = "旧明文"
+    open(path, "w", encoding="utf-8").write(_json.dumps(data, ensure_ascii=False))
+
+    app = mail_gui.MailWindow(path)
+    try:
+        app._ask_password()
+    finally:
+        app.destroy()
+
+    saved = _json.loads(open(path, encoding="utf-8").read())
+    assert saved["password"] == ""                 # 立刻清空
+    assert saved["password_source"] == "keyring"

@@ -34,10 +34,24 @@ CONFIG_NAME = "mail.json"
 KEYRING_SERVICE = "pm_workbench/mail"
 PASSWORD_SOURCES = ("auto", "keyring", "env", "file")
 
-# 远程命令（v6.22.7）：动词与 workbench_ui 的子命令对齐——
-# template（邮件专属）/ new（=workbench_ui new）/ follow（=follow）/ list（=list）
-# 本期只开 template 与 new；follow / list 留接口不响应
-REMOTE_COMMANDS = ("template", "new", "follow", "list", "reports")
+# 远程命令能力表（v6.23.0）：**唯一一张表**——校验、GUI、README、测试都引用它。
+# implemented=False 的动词不允许在 remote.commands 里开启（配了直接报错）。
+COMMANDS = {
+    "template": {"implemented": True, "default": True,
+                 "desc": "要一份跟进填写模板"},
+    "new": {"implemented": True, "default": True,
+            "desc": "新建项目（字段白名单 + 校验）"},
+    "follow": {"implemented": True, "default": False,
+               "desc": "给已有项目加一条跟进（项目匹配必须唯一）"},
+    "list": {"implemented": False, "default": False,
+             "desc": "查询项目（未实现，暂不开放）"},
+    "reports": {"implemented": False, "default": False,
+                "desc": "报表归档是 CLI 的 mail reports，不是邮件动词"},
+}
+REMOTE_COMMANDS = tuple(COMMANDS)
+IMPLEMENTED_COMMANDS = tuple(k for k, v in COMMANDS.items() if v["implemented"])
+DEFAULT_COMMANDS = {k: v["default"] for k, v in COMMANDS.items()
+                    if v["implemented"]}
 
 # 日报正文的五个区块（v6.21.0）：只出计数，不给项目标题/客户名/id
 DIGEST_SECTIONS = ("due", "health", "stats", "funnel", "trend")
@@ -87,8 +101,7 @@ TEMPLATE = {
         "token": "",          # 8~16 位；放在主题里，正文不放
         # 主题必须以这个标记开头（v6.22.10）：不打开邮件也能按主题筛选
         "subject_tag": "pm_workbench",
-        "commands": {"template": True, "new": True,
-                     "follow": False, "list": False, "reports": False},
+        "commands": dict(DEFAULT_COMMANDS),
         "folder": "INBOX",
         "processed_folder": "pm_workbench",
         "poll_minutes": 30,
@@ -173,9 +186,8 @@ def new_remote_token(path: "str | None" = None) -> str:
         return token
     data.setdefault("remote", {})["token"] = token
     try:
-        with open(target, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-    except OSError:
+        write_json_atomic(target, data)
+    except Exception:
         pass
     return token
 
@@ -222,8 +234,7 @@ def migrate_to_keyring(path: "str | None" = None) -> tuple:
                     "mail check 看后端名")
     data["password"] = ""
     data["password_source"] = "keyring"
-    with open(target, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    write_json_atomic(target, data)
     return (user, f"已把 {user} 的授权码搬进系统凭据管理器，mail.json 里的明文已清空")
 
 
@@ -231,6 +242,34 @@ def config_path(base: "str | None" = None) -> str:
     import os
     from pm_workbench.core.config import BASE_DIR
     return os.path.join(base or BASE_DIR, CONFIG_NAME)
+
+
+# 原子写配置（A2）：先写同目录临时文件再 os.replace；POSIX 下 600。
+# 断电/崩溃不会留下半个 JSON，也不会出现"明文清了但新内容没写进去"。
+def write_json_atomic(target: str, data: dict) -> None:
+    import json
+    import os
+    import tempfile
+
+    folder = os.path.dirname(os.path.abspath(target)) or "."
+    tmp = ""
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=".mail-", suffix=".json", dir=folder)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.name != "nt":
+            os.chmod(tmp, 0o600)
+        os.replace(tmp, target)
+    except OSError as e:
+        if tmp:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        raise UserError(f"配置文件写不进去：{e}",
+                        "检查目录是否可写，或换一个目录") from e
 
 
 # 协议预设：给了 protocol 就拿它的端口/TLS，未知协议按 imap 兜底
@@ -377,6 +416,10 @@ def validate(data: dict) -> list:
             out.append(f"remote.commands 里有不认识的命令："
                        f"{'、'.join(map(str, unknown))}"
                        f"（认识的是 {'、'.join(REMOTE_COMMANDS)}）")
+        for name, on in cmds.items():
+            if on and name in COMMANDS and not COMMANDS[name]["implemented"]:
+                out.append(f"remote.commands.{name} 还没实现，不能开启"
+                           f"（{COMMANDS[name]['desc']}）")
     dg = data.get("digest")
     if dg is not None and not isinstance(dg, dict):
         out.append("digest 要写成一个对象（见 mail init 的模板）")
@@ -470,7 +513,7 @@ def load_config(path: "str | None" = None) -> dict:
                 or "pm_workbench").strip(),
             "commands": {str(k): bool(v) for k, v in
                          ((data.get("remote") or {}).get("commands")
-                          or {"template": True, "new": True}).items()
+                          or DEFAULT_COMMANDS).items()
                          if k in REMOTE_COMMANDS},
             "folder": str((data.get("remote") or {}).get("folder") or "INBOX"),
             "processed_folder": str(
@@ -584,14 +627,7 @@ def write_config(updates: "dict | None" = None, path: "str | None" = None,
     if updates and "protocol" in updates:
         data.pop("port", None) if "port" not in updates else None
         data.pop("smtp_port", None) if "smtp_port" not in updates else None
-    try:
-        with open(target, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        if os.name != "nt":
-            os.chmod(target, 0o600)       # 有凭据，别让同组用户读到
-    except OSError as e:
-        raise UserError(f"配置文件写不进去：{e}",
-                        "检查目录是否可写，或换一个目录") from e
+    write_json_atomic(target, data)       # 有凭据，别让同组用户读到（POSIX 600）
     return target
 
 

@@ -18,6 +18,66 @@ from pm_workbench.tools.mail import command_core, inbox_core, mail_core, mail_lo
 SEEN_FILE = "mail-remote-seen.txt"
 
 
+# ---------- 并发锁（A5）：同一时刻只允许一轮处理 ----------
+LOCK_NAME = "mail-remote.lock"
+LOCK_STALE_MINUTES = 10
+
+
+def _lock_path() -> "str | None":
+    folder = diag.log_dir()
+    return os.path.join(folder, LOCK_NAME) if folder else None
+
+
+# 拿到锁返回路径；拿不到返回 None。超过 10 分钟的锁视为残留
+def acquire_lock() -> "str | None":
+    path = _lock_path()
+    if not path:
+        return None
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        try:
+            age = (datetime.now().timestamp() - os.path.getmtime(path)) / 60
+        except OSError:
+            age = 0
+        if age < LOCK_STALE_MINUTES:
+            return None
+        try:
+            os.remove(path)                     # 残留锁：清掉再抢一次
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except OSError:
+            return None
+    try:
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+    except OSError:
+        pass
+    return path
+
+
+def release_lock(path: "str | None") -> None:
+    if not path:
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+# 去重键（A6）：没有 Message-ID 时用「主题+正文+日期」的哈希兜底
+def dedupe_key(msg: dict) -> str:
+    mid = str(msg.get("message_id") or "").strip()
+    if mid:
+        return mail_log.hash_id(mid)
+    seed = "|".join([
+        str(msg.get("subject") or ""),
+        str(msg.get("body") or "")[:512],
+        str(msg.get("date") or ""),
+        str(msg.get("from") or "").lower(),
+    ])
+    return mail_log.hash_id(seed) or ""
+
+
 # 已处理过的 Message-ID（短哈希），用于幂等
 def seen_path() -> "str | None":
     folder = diag.log_dir()
@@ -183,22 +243,29 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
                         message_id=mail_log.hash_id(msg.get("message_id")),
                         sender_hash=mail_log.hash_id(
                             str(msg.get("from") or "").lower()))
-        remember(str(msg.get("message_id") or ""))
+        remember(dedupe_key(msg))
         if not throttled:      # L2：同一发件人每小时最多回一次
             _safe_reply(conf, msg, "口令不对",
                         "口令不对，指令没有执行。\n"
                         f"主题格式：{tag} 动作 口令 标识")
         return ("rejected", "bad_token")
     if parsed["errors"]:
-        remember(str(msg.get("message_id") or ""))
+        remember(dedupe_key(msg))
         mail_log.record("remote_err", reason="parse",
                         message_id=mail_log.hash_id(msg.get("message_id")))
         _safe_reply(conf, msg, "指令没看懂", "\n".join(parsed["errors"]))
         return ("rejected", "parse")
     verb = parsed["verb"]
     commands = (conf.get("remote") or {}).get("commands") or {}
+    if verb not in mail_core.IMPLEMENTED_COMMANDS:
+        remember(dedupe_key(msg))
+        mail_log.record("remote_reject", reason="not_implemented:" + verb)
+        _safe_reply(conf, msg, f"命令还没实现：{verb}",
+                    "这一条目前只留了接口，不会执行任何操作。"
+                    "mail.json 里也不要把它打开（校验会拦）。")
+        return ("rejected", "not_implemented")
     if not commands.get(verb, False):
-        remember(str(msg.get("message_id") or ""))
+        remember(dedupe_key(msg))
         mail_log.record("remote_reject", reason="disabled:" + verb)
         _safe_reply(conf, msg, f"命令未启用：{verb}",
                     "这条命令现在是关的（mail.json 的 remote.commands）。"
@@ -206,7 +273,7 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
         return ("rejected", "disabled")
 
     # 指令合法：**先落 Message-ID 再动手**（H1）——回信失败也不会重复执行
-    remember(str(msg.get("message_id") or ""))
+    remember(dedupe_key(msg))
 
     if verb == "template":
         body = command_core.render_template()
@@ -346,6 +413,11 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
     c = conf.get("remote") or {}
     if not c.get("enabled"):
         return {"skipped": True, "reason": "remote.enabled=false"}
+    # 先抢锁再开库：已经有一轮在跑时，连数据库都不碰
+    lock = acquire_lock()
+    if lock is None:
+        return {"skipped": True, "reason": "busy",
+                "processed": 0, "remaining": 0, "actions": []}
     own_db = db is None
     if own_db:
         from pm_workbench.core.config import BASE_DIR
@@ -363,7 +435,7 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
             mails = inbox_core.fetch_unread(conf, limit, factory, conn=conn,
                                             subject=tag)
             for msg in mails:
-                hid = mail_log.hash_id(msg.get("message_id"))
+                hid = dedupe_key(msg)
                 if hid and hid in seen:
                     continue
                 action, reason = handle(db, conf, msg, dry_run)
@@ -376,6 +448,7 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
     finally:
         if own_db and db is not None:
             db.close()
+        release_lock(lock)
     mail_log.record("remote_round", processed=len(done),
                     remaining=remaining, dry_run=bool(dry_run))
     return {"skipped": False, "processed": len(done),

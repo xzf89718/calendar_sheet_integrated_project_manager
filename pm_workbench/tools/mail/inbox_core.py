@@ -123,16 +123,10 @@ def _fetch_one(conn: Any, uid: Any, max_bytes: int) -> tuple:
                  if isinstance(item, tuple) and len(item) >= 2
                  and isinstance(item[1], bytes)]
         chunk = b"\r\n".join(parts)
-    if not chunk:                       # 服务器不认分离取法时退回整封
-        typ, raw = conn.uid("FETCH", uid, "(BODY.PEEK[])")
-        if typ == "OK" and raw:
-            for item in raw:
-                if isinstance(item, tuple) and len(item) >= 2 \
-                        and isinstance(item[1], bytes):
-                    chunk = item[1]
-                    break
     if not chunk:
-        return (None, "empty")
+        # 服务器不支持分段取（HEADER+TEXT）时**不再回退整封**——整封会把附件
+        # 一起拉进内存，而且是在大小检查之前。安全优先：这封跳过并记日志。
+        return (None, "no_partial")
     if len(chunk) > max_bytes:
         return (None, "too_big")
     return (message_from_bytes(chunk), "")
