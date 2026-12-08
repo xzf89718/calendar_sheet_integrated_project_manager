@@ -1,6 +1,6 @@
 # 任务：fields.json 配置驱动与 CFG
 
-> 最后核对：2026-12-05（v6.3.3）
+> 最后核对：2026-12-09（v6.25.0）
 > 验证方式：`uv run python -m pytest tests/test_config.py -q`（期望末行 `NN passed`）
 > 用途：改 `fields.json` 相关逻辑、动 `config.CFG` 派生视图、处理配置校验前必读。
 > 动库结构时去 [task_data_model.md](task_data_model.md)。
@@ -38,7 +38,11 @@
    `db_recycled/recycled_core.py`），别再制造新的冻结绑定。
 7. 测试里必须走 `tests/conftest.py` 的 `_patch_cfg`；新增同类模块级冻结量时
    **同步补进 `_patch_cfg`**，否则测试会悄悄用真实配置。
-8. 跑测试：
+8. **加了配置键 ≠ 加完了**（v6.25.0 教训）：`CFG` 读它、`config_rules` 校验它之后，
+   还必须在 `quick_config` 里给它一个位置——`DERIVED` / `FILL_ONLY` /
+   `TOGGLE_DEFAULTS` / `KEY_ORDER`，否则老配置永远补不上、`check` 也审计不出来。
+   归类标准与完整同步清单见 [task_config.md](task_config.md) §4.1。
+9. 跑测试：
 
 ```bash
 uv run python -m pytest tests/test_config.py -q
@@ -52,6 +56,9 @@ uv run python main.py --check-config
 - [ ] 新增派生视图有对应断言；损坏配置的错误分支有用例。
 - [ ] 没有在代码里新写死字段名（`followup_note` 除外）。
 - [ ] 新增冻结量已补进 `conftest._patch_cfg`。
+- [ ] **新增配置键已进 `quick_config` 的升级路径**（`DERIVED` / `FILL_ONLY` /
+      `TOGGLE_DEFAULTS` / `KEY_ORDER` 至少一处），并能被 `check` 审计出来；
+      三份真实配置跑过 `upgrade` 且幂等（`task_config.md` §4.1、§6）
 
 ## 失败与例外
 
