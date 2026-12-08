@@ -397,7 +397,8 @@ def test_new_writes_project(tmp_path, cfg, logs, monkeypatch):
         action, reason = remote_core.handle(
             db, _apply_conf(),
             _msg(subject=f"{TAG} NEW {TOKEN}",
-                 body="客户=甲方集团\n产品=报价单"), dry_run=False)
+                 body="客户=甲方集团\n产品=报价单\n开始日期=2026-03-01"),
+            dry_run=False)
         assert (action, reason) == ("written", "new")
         assert replies[0][0] == "已新建项目"
         assert "项目：" in replies[0][1]
@@ -416,7 +417,7 @@ def test_new_dry_run_does_not_write(tmp_path, cfg, logs, monkeypatch):
         monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
         action, reason = remote_core.handle(
             db, _apply_conf(),
-            _msg(subject=f"{TAG} NEW {TOKEN}", body="客户=甲方"),
+            _msg(subject=f"{TAG} NEW {TOKEN}", body="客户=甲方\n开始日期=2026-03-01"),
             dry_run=True)
         after = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
         assert (action, reason) == ("replied", "new_dry_run")
@@ -436,6 +437,64 @@ def test_new_without_content_is_refused(tmp_path, cfg, logs, monkeypatch):
             dry_run=False)
         assert action == "rejected"
         assert "没内容" in replies[0][1]
+    finally:
+        db.close()
+
+
+# ---------- v6.23.3：NEW 必填字段（配置驱动，不写死字段名） ----------
+def _cfg_required(tmp_path, monkeypatch, fields_patch):
+    data = conftest.minimal_config_data()
+    for f in data["fields"]:
+        if f["name"] in fields_patch:
+            f.update(fields_patch[f["name"]])
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    c = config.Config(path=str(p))
+    conftest._patch_cfg(monkeypatch, c)
+    return c
+
+
+def test_required_fields_falls_back_to_start_role(tmp_path, monkeypatch):
+    c = _cfg_required(tmp_path, monkeypatch, {})
+    assert c.required_fields == ["start_date"]
+
+
+def test_new_missing_required_start_is_refused(tmp_path, cfg, logs,
+                                               monkeypatch):
+    db = _db(tmp_path, cfg)
+    try:
+        replies = []
+        monkeypatch.setattr(
+            remote_core, "reply",
+            lambda conf, msg, subj, body: replies.append((subj, body)))
+        action, reason = remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}", body="客户=甲方"), dry_run=False)
+        assert (action, reason) == ("rejected", "new_error")
+        assert replies[0][0] == "新建没写成"
+        assert "开始日期" in replies[0][1]
+        n = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+        assert n == 0
+    finally:
+        db.close()
+
+
+def test_new_required_flag_overrides_start_fallback(tmp_path, logs,
+                                                    monkeypatch):
+    _cfg_required(tmp_path, monkeypatch, {"customer": {"required": True}})
+    db = _db(tmp_path, None, "req2.db")
+    try:
+        replies = []
+        monkeypatch.setattr(
+            remote_core, "reply",
+            lambda conf, msg, subj, body: replies.append((subj, body)))
+        action, reason = remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}", body="开始日期=2026-03-01"),
+            dry_run=False)
+        assert (action, reason) == ("rejected", "new_error")
+        assert "客户" in replies[0][1]
+        assert "开始日期" not in replies[0][1]
     finally:
         db.close()
 
@@ -528,7 +587,7 @@ def test_default_commands_are_template_and_new(tmp_path, monkeypatch):
 # ---------- v6.22.14：安全加固（H1/M1/M2/M3/M4/L2/L3/H3） ----------
 def test_reply_failure_does_not_duplicate_write(tmp_path, cfg, logs, monkeypatch):
     """H1：先落 Message-ID 再写库——回信失败也不会重复建项目。"""
-    raw = _raw("boss@example.com", "客户=甲方",
+    raw = _raw("boss@example.com", "客户=甲方\n开始日期=2026-03-01",
                f"{TAG} NEW {TOKEN}", msg_id="<dup@x>")
     fake = FakeIMAP([{"uid": "9", "raw": raw}])
     monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
@@ -805,7 +864,7 @@ def test_receipt_carries_operation_id(tmp_path, cfg, logs, monkeypatch):
                             lambda conf, msg, subj, body: replies.append(body))
         remote_core.handle(
             db, _apply_conf(),
-            _msg(subject=f"{TAG} NEW {TOKEN}", body="客户=甲方",
+            _msg(subject=f"{TAG} NEW {TOKEN}", body="客户=甲方\n开始日期=2026-03-01",
                  message_id="<opid@x>"), dry_run=False)
         assert "操作：" in replies[0]
         expect = remote_core.op_id(_msg(message_id="<opid@x>"))

@@ -224,6 +224,16 @@ class Config:
         self.calendar_dates = [
             (e["key"], e.get("field"), e.get("label", e["key"]),
              e.get("color", "#333333")) for e in cd]
+        # 必填字段（v6.23.3，全配置化）：字段项里写 required=true 的即为必填；
+        # 一个都没写时回落到 calendar_dates 里 start 类别绑定的日期字段。
+        # 远程新建（mail NEW）靠它拒掉缺关键信息的邮件，本地 GUI 不管。
+        self.required_fields = [f["name"] for f in self.fields
+                                if f.get("required") is True]
+        if not self.required_fields:
+            _start = next((f for k, f, _l, _c in self.calendar_dates
+                           if k == "start"), None)
+            if _start:
+                self.required_fields = [_start]
         # 每个类别"在日历里显示与否"的开关（v2.6.0）：
         # show_calendar=false 则该日期不上日历；表格显隐与列顺序由
         # display_mainsheet 段负责，这里不重复管。缺省显示。

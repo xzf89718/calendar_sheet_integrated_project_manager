@@ -57,6 +57,19 @@ def test_field_name_case_insensitive_duplicate():
     assert any("重复" in e for e in errs)
 
 
+def test_field_required_must_be_bool():
+    """v6.23.3：required 只认布尔——写字符串会被当成"不是必填"，静默失效。"""
+    d = _base()
+    d["fields"][0]["required"] = "yes"
+    assert any("required" in e for e in validate_config_data(d))
+
+
+def test_field_required_bool_passes():
+    d = _base()
+    d["fields"][0]["required"] = True
+    assert validate_config_data(d) == []
+
+
 def test_field_name_reserved():
     """保留列名（程序自己用的 snapshots 固定列）不能当业务字段。"""
     for reserved in ("id", "project_id", "snapshot_at", "parent_id",

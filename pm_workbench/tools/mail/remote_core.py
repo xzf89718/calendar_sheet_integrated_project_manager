@@ -399,6 +399,16 @@ def _apply_new(db: Any, parsed: dict) -> tuple:
     if not fields:
         raise UserError("这封邮件没内容",
                         "至少写一个字段，例如 `客户=甲方`；也可以在正文里写一句")
+    # 必填字段（v6.23.3）：来自 fields.json 的 required=true，一个都没写时
+    # 回落到日历 start 类别绑定的日期字段。空串/缺失都算没填。
+    missing = [n for n in (getattr(CFG, "required_fields", None) or [])
+               if not str(fields.get(n) or "").strip()]
+    if missing:
+        names = "、".join(str(CFG.labels.get(n) or n) for n in missing)
+        raise UserError(
+            f"这封邮件缺必填字段：{names}",
+            f"远程新建至少要写：{names}；每行一个「键=值」，键用中文列名。"
+            "发一封 TEMPLATE 可取回完整模板")
     pid = db.create_project(changed_by="邮件远程", **fields)
     row = dict(db.get_current(pid) or {})
     status_field = getattr(CFG, "status_field", "") or "status"

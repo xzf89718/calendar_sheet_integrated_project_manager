@@ -115,6 +115,12 @@ def validate_config_issues(data: object) -> list[dict]:
                 f"字段 {n} 的 type 无效：{f.get('type')!r}"
                 f"（可选：{'/'.join(KNOWN_TYPES)}）",
                 f"type 只能是 {'/'.join(KNOWN_TYPES)} 之一")
+        # required（v6.23.3，可缺省）：只认布尔值，远程新建据此拦缺字段的邮件
+        if "required" in f and not isinstance(f["required"], bool):
+            add(f"fields[{i}].required",
+                f"字段 {n} 的 required 必须是 true/false："
+                f"{f['required']!r}",
+                '写成 "required": true，或整行删掉')
 
     # status：必须有（归档联动依赖它），且全程序只能有一个
     st = [f["name"] for f in fields
