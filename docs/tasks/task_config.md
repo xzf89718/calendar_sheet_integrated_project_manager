@@ -20,6 +20,16 @@
 - 反例（踩过）：给三份配置都塞 `status` 段。应用根本不读它（`status_options` 来自
   status 字段的 `choices`，`status_closed` 来自顶层键），等于往客户配置里写死数据
 
+### ①.1 段内纯开关：只补缺、不覆盖（v6.25.0）
+
+`search.fts_search`（搜索框默认勾不勾「索引搜正文」）贴在 ① 的 `search` 段里：
+`search.fields` 是案例特定的（一字不改），但这个布尔项不改变任何已有内容。口径：
+
+- 段存在但缺这一项 → **补 `false`**，并在升级清单里报
+  `补开关默认值：search.fts_search`（以前段内补键不进清单，等于"动了但没说"）
+- 用户已经设了 `true` → **永远保留**（这点与 ② 的"覆盖成最新默认"不同：
+  它是用户偏好，不是产品决定）
+
 ### ② 显示与功能开关：直接覆盖成最新默认值
 
 `ui` / `favorites` / `recycle_bin` / `analysis` / `backup` / `date_check` /
@@ -51,6 +61,9 @@
 | `upgrade [--path] [--dry-run]` | 按上面两类规则补全/覆盖 | 是（先备份） |
 
 `upgrade` 的产出必须**过 lint 才落盘**；校验不过就一行都不写。
+统一格式化（`format_data`）按 `KEY_ORDER` 重排顶层键，但 **`_xxx说明` 键跟着它所在
+的那一段走**——v6.25.0 以前它们会被统一甩到文件末尾，跑一次 upgrade 就把
+"这段是什么意思"和它解释的段拆散了。
 
 ## 4. configcheck 的口径
 
@@ -58,11 +71,48 @@
 
 - **错误**（缺段、类型不对、引用不存在的字段…）：退出码 1，挡人
 - **落后**（开关项不是最新默认值）：只提示，不挡；`upgrade` 之后提示自动消失
+- 段内缺失的纯开关（如 `search.fts_search`）同样由 `upgrade` 补，并写进升级清单
 
 新增任何"版本演进中加过的配置段"时，两处都要动：
 
 1. `upgrade_core.FEATURE_DEFAULTS`（或 `DERIVED`）
 2. `config_rules.validate_config_issues`（能指出错在哪个键）
+
+## 4.1 加了一个配置键，就一定要问"upgrade 认不认得它"（v6.25.0 教训）
+
+**打脸现场**：给主窗口加了 `search.fts_search`（搜索框默认勾不勾全文索引），
+`config.py` 读它、`config_rules` 校验它、`FIELDS-CONFIG.md` 写了它——
+**唯独忘了 `quick_config`**。结果：
+
+| 漏的地方 | 后果 |
+|---|---|
+| `_search()` 对已存在的 `search` 段"一个字都不动" | 新键**永远不会**被补进老配置，用户升级完还是得手点 |
+| `FILL_ONLY` / `FEATURE_DEFAULTS` 里没有它 | `check` 的审计**报不出来**，等于这个键对老配置不存在 |
+| `plan()` 只列顶层新增键 | 段内补键时清单是空的——"升级了但没说动了什么" |
+| `format_data()` 把未知键追加到末尾 | `_xxx说明` 被甩到文件末尾，跑一次 upgrade 说明就和段落分家 |
+
+**所以，动配置键时的完整清单**（顺序照着做，一步都别省）：
+
+| # | 改动 | 位置 | 漏了会怎样 |
+|---|---|---|---|
+| 1 | 运行时读它 | `core/config.py`（`CFG.xxx` + 缺省值） | 配置写了没人读，等于没加 |
+| 2 | 校验它 | `core/config_rules.py` | 写错类型不报错，静默按"没配"处理 |
+| 3 | **决定它属于哪一类** | `upgrade_core`：`DERIVED`（案例特定）/ `FILL_ONLY`（段内开关，只补缺）/ `TOGGLE_DEFAULTS`（纯开关，覆盖）/ `KEY_ORDER`（排序位置） | 老配置永远补不上；审计报不出来 |
+| 4 | 新模板要不要带 | `quick_config/init_core.build_template()` | `init` 出的模板缺这一项，新用户看不到 |
+| 5 | 人话解释 | `FIELDS-CONFIG.md`（§10.x 的表格行 + 示例） | 用户得读代码才知道有这个键 |
+| 6 | 三份真实配置跟着升 | 跑 `upgrade --path ...`（`fields.json` + 两个 `example/`） | 仓库自带的形态落后于代码，拿它当样例的人踩坑 |
+
+**怎么判"属于哪一类"**（一句话）：
+
+- 它跟**客户的业务内容**绑定吗（哪些字段、哪几列、什么顺序）→ `DERIVED`，只推导不碰
+- 它是**用户偏好**吗（默认视图、默认勾不勾）→ `FILL_ONLY`，只补缺、永不覆盖
+- 它是**产品决定**吗（收藏夹/回收站默认开不开）→ `TOGGLE_DEFAULTS`，覆盖成最新
+
+**已有守门**：`test_upgrade_on_real_configs_adds_only_what_is_used`（真实配置只加不改）、
+`test_upgrade_is_idempotent_and_formats_cleanly`（重复跑一字不变）、
+`test_format_keeps_note_keys_next_to_their_section`（说明键跟随）、
+`test_audit_reports_missing_fts_search`（段内缺项能报出来）。
+**它们只管"已经想到的键"**——新键漏了第 3 步，测试全绿也发现不了。这一步只能靠人。
 
 ## 5. 校验归属：只许 quick_config 说了算（v6.18.2 准则）
 

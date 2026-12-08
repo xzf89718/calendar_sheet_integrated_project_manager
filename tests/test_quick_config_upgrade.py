@@ -95,10 +95,14 @@ def test_upgrade_on_real_configs_adds_only_what_is_used():
         added = [k for k in new if k not in data]
         assert added == expect, f"{rel}: 预期补 {expect}，实际补 {added}"
         assert "status" not in new            # 应用不读 status 段，别再往里塞
-        # 已有段必须原样：calendar_dates / display_mainsheet / search / templates
-        for key in ("calendar_dates", "display_mainsheet", "search", "templates"):
+        # 已有段必须原样：calendar_dates / display_mainsheet / templates
+        for key in ("calendar_dates", "display_mainsheet", "templates"):
             if key in data:
                 assert new[key] == data[key], f"{rel}: {key} 被改动了"
+        # search 段例外：只允许补 fts_search（v6.25.0 的纯开关），其余键一字不改
+        for k2, v2 in (data.get("search") or {}).items():
+            assert new["search"][k2] == v2, f"{rel}: search.{k2} 被改动了"
+        assert new["search"].get("fts_search") is not None
 
 
 def test_feature_sections_toggle_overwrite_fill_only_keeps():
@@ -165,3 +169,45 @@ def test_diff_report_lists_only_real_changes():
     text = up.render_diff(items)
     assert "+ analysis" in text and "~ fields" in text
     assert up.render_diff([]) == "升级前后没有差异（配置已是最新）"
+
+
+# ---------- v6.25.0：search.fts_search 也要跟着升级走 ----------
+
+def test_upgrade_adds_fts_search_without_touching_search_fields():
+    data = {"fields": [{"name": "a", "label": "A", "type": "text"}],
+            "search": {"fields": ["a"], "fts": True}}
+    new, changes = up.plan(data)
+    assert new["search"]["fields"] == ["a"]
+    assert new["search"]["fts"] is True
+    assert new["search"]["fts_search"] is False      # 只补缺，默认不变行为
+    assert any("fts_search" in x or "search" in x for x in changes)
+
+
+def test_upgrade_never_overwrites_fts_search_true():
+    """用户特意开的开关，升级不许关掉。"""
+    data = {"fields": [{"name": "a", "label": "A", "type": "text"}],
+            "search": {"fields": ["a"], "fts_search": True}}
+    new, _ = up.plan(data)
+    assert new["search"]["fts_search"] is True
+
+
+def test_audit_reports_missing_fts_search():
+    data = {"fields": [{"name": "a", "label": "A", "type": "text"}],
+            "search": {"fields": ["a"]}}
+    assert any("search.fts_search" in x for x in up.audit(data))
+
+
+def test_format_keeps_note_keys_next_to_their_section():
+    """说明键跟着它原来所在的段走，不许被统一格式化甩到文件末尾。"""
+    data = {
+        "_开头说明": "文件开头的话",
+        "fields": [{"name": "a", "label": "A", "type": "text"}],
+        "_fields说明": "字段怎么写",
+        "ui": {"default_view": "calendar"},
+        "_ui说明": "界面怎么调",
+        "backup": {"path": "b"},
+    }
+    out = up.format_data(data)
+    keys = list(out)
+    assert keys == ["_开头说明", "fields", "_fields说明", "backup",
+                    "ui", "_ui说明"], keys

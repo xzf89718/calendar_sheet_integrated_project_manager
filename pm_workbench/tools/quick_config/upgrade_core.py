@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # 职责：给"只有表格名/字段名"的旧配置补全其余段落——display_mainsheet、calendar_dates、
 #   search、templates、status、default_sort、backup、ui、favorites/recycle_bin/analysis。
-#   只加缺的，不动已有的；已有值一律原样保留。
+#   只加缺的，不动已有的；已有值一律原样保留（search 段里只补 fts_search 这个纯开关）。
 # 对外入口：plan()（返回新配置 + 改动清单）、upgrade_file()（备份 → 校验 → 落盘）。
 # 依赖：quick_config.lint_core（落盘前校验）、标准库 json。
 # 约束：**补全不是改写**——已存在的键一个都不覆盖；产出必须过 lint 才写盘。
@@ -52,7 +52,7 @@ def _calendar(data: dict) -> dict:
 
 def _search(data: dict) -> dict:
     if "search" in data:
-        return data                  # 已有段一个字都不动
+        return data                  # 已有段的内容一个字都不动
     data["search"] = {"fields": [f["name"] for f in data.get("fields", [])
                                  if f.get("type") in TEXT_TYPES]}
     return data
@@ -117,6 +117,10 @@ FILL_ONLY = {
     "date_check": True,
     "ui": {"default_view": "aggregate", "show_icon": False},
     "analysis": {"health": {"stale_days": 30, "top": 10}},
+    # v6.25.0：搜索段里唯一一个"纯开关"。search.fields 是案例特定的（哪些列参与
+    # 搜索），一个字不能动；这里只补“搜索框默认勾不勾全文索引”这一项，且不覆盖
+    # 用户已经设过的值。
+    "search": {"fts_search": False},
 }
 
 FEATURE_DEFAULTS = {**FILL_ONLY, **TOGGLE_DEFAULTS}
@@ -137,15 +141,28 @@ def missing_features(data: dict) -> list:
     return [k for k in FEATURE_DEFAULTS if k not in data]
 
 
-# 统一格式化：键按 KEY_ORDER 排（其余保持原序追加），缩进两格、行尾 LF
+# 统一格式化：键按 KEY_ORDER 排（其余保持原序追加），缩进两格、行尾 LF。
+# **说明键（`_xxx说明`）跟着它原来所在的那个段走**——以前一律甩到文件末尾，
+# 跑一次 upgrade 就把"这段是什么意思"和它解释的段拆散了（v6.25.0 修）。
 def format_data(data: dict) -> dict:
-    out: dict = {}
-    for key in KEY_ORDER:
-        if key in data:
-            out[key] = data[key]
+    notes_after: dict = {}          # 前一个键 -> 紧跟它的说明键
+    body: list = []
+    prev = None
     for key, value in data.items():
-        if key not in out:
-            out[key] = value
+        if isinstance(key, str) and key.startswith("_"):
+            notes_after.setdefault(prev, []).append((key, value))
+            continue
+        body.append((key, value))
+        prev = key
+    rank = {k: i for i, k in enumerate(KEY_ORDER)}
+    body.sort(key=lambda kv: rank.get(kv[0], len(rank)))   # 稳定：同档保持原序
+    out: dict = {}
+    for key, value in notes_after.get(None, []):   # 文件开头的说明，留在开头
+        out[key] = value
+    for key, value in body:
+        out[key] = value
+        for nk, nv in notes_after.get(key, []):
+            out[nk] = nv
     return out
 
 
@@ -213,6 +230,7 @@ STEPS = (_display, _calendar, _search, _misc, _features)
 
 
 def plan(data: dict, note: "str | None" = None) -> tuple:
+    orig = data
     before = set(data)
     out = json.loads(json.dumps(data))       # 深拷贝，不改调用方
     missing = missing_features(out)
@@ -226,6 +244,18 @@ def plan(data: dict, note: "str | None" = None) -> tuple:
             changes.append(f"补开关默认值：{k}")
         else:
             changes.append(f"按现有字段推导补全：{k}（只补缺的整段）")
+    # 段本来就有的情况（例如 search）：里面缺的开关键也要报出来，
+    # 否则"升级了但清单上没写"会让人以为没动过
+    nested = []
+    for key, default in FILL_ONLY.items():
+        if not isinstance(default, dict):
+            continue
+        was, now = orig.get(key), out.get(key)
+        if isinstance(was, dict) and isinstance(now, dict):
+            nested += [f"{key}.{k2}" for k2 in default
+                       if k2 not in was and k2 in now]
+    if nested:
+        changes.append("补开关默认值：" + "、".join(sorted(nested)))
     if missing:
         changes.append("缺的开关段：" + "、".join(sorted(missing)))
     if "templates" in added and not note_field(out, note):
