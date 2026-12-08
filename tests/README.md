@@ -1,56 +1,60 @@
-# tests/ · 自动化测试套件（v3.0.0 起）
+# tests/ · 自动化测试套件
 
-分层结构（详见 development_project.md「测试约定」）：
+> 规矩与审查流程在 [../docs/tasks/task_testing.md](../docs/tasks/task_testing.md)，
+> 这里只放"有哪些文件、怎么跑"。
 
-| 文件 | 层 | 内容 |
-|------|-----|------|
-| `test_db.py` | L1 纯逻辑 | 查询引擎 `_build_where`、分页、命名兜底、状态联动、收藏夹 CRUD、周报/日历供给、日期归一化 |
-| `test_config.py` | L1 纯逻辑 | fields.json 校验器全部错误分支 + Config 装载行为 |
-| `test_roundtrip.py` | L1 纯逻辑 | 导入导出往返一致性、单元格转换规则 |
-| `test_gui_layout.py` | L2 GUI | 布局防回归（lrow 第一个 pack/bottom、收藏夹横幅钉位、reader 历史横幅钉位），需 DISPLAY |
-| `smoke.py` | L3 冒烟 | 发布前手动跑：启动→翻页→搜索→收藏夹→导出→截图存档，不入 pytest |
-| `fixtures/` | 数据 | **历史版本的 golden 库**（`db_v0_legacy.db` / `db_v1.db` / `db_v2.db`），见 [fixtures/README.md](fixtures/README.md)。加迁移步骤时必须加一个 |
+## 现状（2026-12-09，v6.25.1）
 
-## 运行
-
-### 依赖安装（首次）
+47 个测试文件、820+ 用例。Windows 本机全量：
 
 ```bash
-# 运行依赖 + dev 组（pytest）；openpyxl/scipy 等与主程序同一份 pyproject.toml
-uv sync
-
-# Linux 无显示环境跑 GUI 用例（test_gui_layout / test_view_modes /
-# test_main_cli / test_workbench_ui 的 gui 相关用例）需要虚拟显示：
-#   Debian/Ubuntu:  apt-get install xvfb
-#   然后 xvfb-run -a uv run python -m pytest tests/ -q
-# Windows 有真实桌面，不需要 xvfb，直接 uv run python -m pytest tests/ -q
+uv run python -m pytest tests/ -q
+# → 829 passed, 5 skipped ≈ 3 分钟（未装 --extra plot）
 ```
 
-### 跑测试
+5 个 skip：3 个 `matplotlib` 未安装（`uv sync --extra plot` 后消失）、
+1 个 `pty`（Windows 没有 `termios`）、1 个 `setup.sh`（Linux/macOS 脚本）。
+
+## 有哪些文件
+
+| 区域 | 文件 | 覆盖什么 |
+|---|---|---|
+| 数据层 | `test_db.py` / `test_snapshot_parent.py` / `test_fts_reindex.py` / `test_roundtrip.py` | 查询引擎、分页、状态联动、收藏夹 CRUD、父指针、全文索引、导入导出往返 |
+| 配置层 | `test_config.py` / `test_quick_config_*.py` | `fields.json` 校验器、lint 行号、upgrade/init/edit、CLI 与 GUI |
+| 迁移 | `test_db_migrate.py` / `test_db_migrate_tool.py` / `fixtures/` | 版本阶梯、golden 库、`upgrade` 只读检查与真迁移 |
+| 跨库工具 | `test_db_merge.py` / `test_merge_*.py` / `test_recycled.py` / `test_submodule_cli.py` | 三方合并（plan / judge / approve / apply）、回收站、7 个 `db_*` 子命令端到端 |
+| 分析 | `test_db_analysis.py` / `test_weekreport_clean_cli.py` | 饼图/卡方/时间线报告、周报清洗 |
+| 邮件 | `test_mail_*.py`（remote / digest / log / gui / keyring / config_core） | 远程指令、日报零项目信息、流水账打码、GUI 配置器、凭据 |
+| 主程序 | `test_main_cli.py` / `test_workbench_ui.py` / `test_gui_layout.py` / `test_view_modes.py` / `test_editor_wheel.py` / `test_smart_favorites.py` | CLI 全链路、三视图、布局防回归、收藏夹规则、编辑器滚轮 |
+| 基础设施 | `test_code_style.py` / `test_errors.py` / `test_console_io.py` / `test_diag.py` / `test_runlog_mailer.py` / `test_big_files_guard.py` / `test_manual_pdf.py` / `test_show_icon.py` | 注释/注解规矩、错误文案、编码、诊断包、运行日志、大文件红线、手册 PDF、图标 |
+| 手动冒烟 | `smoke.py`（不入 pytest） | 发布前：启动→翻页→搜索→收藏夹→导出→截图 |
+
+## 怎么跑
 
 ```bash
-# L1（毫秒级，无 GUI 依赖）
-uv run python -m pytest tests/ -q --ignore=tests/test_gui_layout.py
+uv run python -m pytest tests/ -q                    # 全量
+uv run python -m pytest tests/test_db.py -q          # 单文件
+uv run python -m pytest tests/ -q --durations=25     # 找慢用例
+uv run python -m pytest tests/ -q -ra                # 看 skip 理由
+uv run python tests/smoke.py                         # L3 冒烟（发布前人工）
 
-# L2 + 全量（Linux/沙箱需虚拟显示）
+# Linux 无显示环境
 xvfb-run -a uv run python -m pytest tests/ -q
-
-# L3 冒烟（发布前）
-xvfb-run -a uv run python tests/smoke.py        # Windows 去掉 xvfb-run
 ```
+
+**交付以 Windows 本机跑通为准**，Linux 绿不算数。
 
 ## 给改代码的人
 
-- 所有测试用 **conftest.py 的最小 fields.json 配置** + 临时库，
-  **绝不**读写源码目录的 fields.json / 真实 .db；
-- conftest 的 `_patch_cfg` 负责替换四个模块里 `from config import CFG`
-  绑死的模块级引用（含 db._SCHEMA、importer 的 DATE/INT/FLOAT/ALIASES、
-  exporter 的 COLS/HEADS）——**新增同类模块级冻结量时必须同步补进那里**；
-- GUI 用例禁用 `sleep`，断言一律 `winfo`/`pack_slaves` 几何，不做像素对比；
-- 弹 `messagebox` 的路径在无窗口管理器下会永久阻塞，测试里必须打桩；
-- **双平台纪律**：开发/日常运行在 Linux（沙箱 xvfb），最终交付以
-  Windows 本机跑通为准。写测试时禁止依赖平台隐式行为——已知雷区：
-  窗口映射（Windows 需 `update()` 才 map，X11 自动）、文件编码
-  （ini/源码保持 ASCII 或显式 encoding）、路径分隔符（用 pathlib）。
-  每次交付前由用户在 Windows 上跑一遍 `pytest -q` + `smoke.py`
-  作为最终确认。
+- 所有用例用 `conftest.py` 的**最小 `fields.json`** + 临时库，
+  **绝不**读写源码目录的 `fields.json` 或真实 `.db`；确实要读仓库配置时
+  用 `PROJECT_ROOT` 拼绝对路径，且只读。
+- `conftest._patch_cfg` 负责替换各模块里 `from config import CFG` 的冻结引用
+  （含 `db._SCHEMA`、`importer` 的 `DATE/INT/FLOAT/ALIASES`、`exporter` 的
+  `COLS/HEADS`）——**新增同类冻结量必须同步补进去**。
+- CLI 子进程用例用 `conftest` 的 `pkg` fixture（源码树副本）与 `copy_pkg()`，
+  **不要自己 `shutil.copytree`**：漏排 `.git` / `.venv` 会把单条用例拖到十几秒。
+- GUI 用例：禁 `sleep`，断言只用 `winfo`/`pack_slaves` 几何；
+  `messagebox` 必须打桩，否则无窗口管理器时永久阻塞；Windows 需 `update()`。
+- 双平台雷区：窗口映射、文件编码（ini/源码保持 ASCII 或显式 `encoding`）、
+  路径分隔符（用 `pathlib`）。

@@ -10,6 +10,8 @@ Database 之前，必须把这些模块级全局量替换成本测试自己的�
 来跑测试是绝对禁止的。
 """
 import json
+import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -272,3 +274,48 @@ def pid_by_row(pkg, n=1):
         return rows[n - 1]
     finally:
         conn.close()
+
+
+# ---- 源码树副本（子进程沙箱）----
+# 子进程按 cwd 找 fields.json 与库（v6.3.1），所以 CLI 用例要在"整棵源码树的副本"
+# 里跑。排除项对齐 .gitignore：**必须排除 .git / .venv / dist / build** 这些大目录，
+# 整棵拷贝会把门禁从秒级拖成分钟级——test_main_cli 的坏配置用例曾因顺手拷了 .git，
+# 单条跑 17.8s（v6.26.0 收进 conftest，各文件不再各写一份）。
+COPY_SKIP = frozenset({
+    ".fslckout", "_FOSSIL_", "__pycache__", ".pytest_cache", ".git",
+    ".venv", ".docs-venv", ".tmp",
+    "backups", "bin", "exports", "build", "dist", "logs", "shortcuts",
+})
+
+
+def copy_pkg(dst):
+    """把源码树（除掉版本控制 / 缓存 / 库文件 / 构建产物 / 运行期输出）拷到 dst。"""
+    for name in os.listdir(str(PROJECT_ROOT)):
+        if name in COPY_SKIP or name.endswith(".db"):
+            continue
+        src = os.path.join(str(PROJECT_ROOT), name)
+        target = os.path.join(str(dst), name)
+        if os.path.isdir(src):
+            shutil.copytree(src, target,
+                            ignore=shutil.ignore_patterns(
+                                "__pycache__", "pie", "timeline", "chi2"))
+        else:
+            shutil.copy2(src, target)
+
+
+@pytest.fixture()
+def pkg(tmp_path):
+    """源码树副本：CLI 子进程用例的沙箱目录（其下的库与 fields.json 可随意改）。"""
+    d = tmp_path / "pkg"
+    d.mkdir()
+    copy_pkg(d)
+    return d
+
+
+def run_ui(pkg, *argv):
+    """在副本里跑 `python -m pm_workbench.ui ...`（CLI 全链路用例共用）。"""
+    import subprocess
+    return subprocess.run(
+        [sys.executable, "-m", mod_path("workbench_ui"), *argv],
+        cwd=str(pkg), capture_output=True, encoding="utf-8",
+        errors="replace", env=sub_env(), timeout=120)

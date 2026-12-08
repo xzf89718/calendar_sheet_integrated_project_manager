@@ -126,8 +126,13 @@ def test_messages_match_startup_path():
 
 
 def test_real_fields_json_passes():
-    """仓库里的 fields.json 必须一条问题都没有（它是我们自己的基线）。"""
-    result = lint_core.check_file("fields.json")
+    """仓库里的 fields.json 必须一条问题都没有（它是我们自己的基线）。
+
+    走 PROJECT_ROOT 拼绝对路径：以前写相对路径 "fields.json"，只有从仓库根
+    跑 pytest 时才成立，换个 cwd 就红（v6.26.0 修）。
+    """
+    from conftest import PROJECT_ROOT
+    result = lint_core.check_file(str(PROJECT_ROOT / "fields.json"))
     assert result["ok"], [i["message"] for i in result["issues"]]
 
 
