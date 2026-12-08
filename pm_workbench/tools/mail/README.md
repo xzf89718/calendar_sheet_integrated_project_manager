@@ -292,12 +292,15 @@ mail reports --since 7d --out D:/备份/邮件
 写入时**先继承当前快照的全部字段**，再覆盖邮件里给的：只写一句话不会把客户名、金额
 这些列抹成空。回信只给三项：`快照：xxxxxxxx` / `状态：…` / `下次跟进：…`。
 
+**并发**：同一时刻只允许一轮处理（`logs/mail-remote.lock`，拿不到就退出并提示；
+超过 10 分钟的残留锁自动接管）——手动 `mail remote` 与常驻 `mail watch` 不会撞车。
+
 **幂等与节流（v6.22.14）**：指令合法时**先落 `Message-ID` 再写库**，回信失败也不会重复
-执行；`logs/mail-remote-seen.txt` 超过 5000 行只留最近一半。写库有频率上限
+执行；没有 `Message-ID` 时按「主题+正文前 512 字+Date+发件人」兜底去重；`logs/mail-remote-seen.txt` 超过 5000 行只留最近一半。写库有频率上限
 （`max_writes_per_hour` 20 / `max_writes_per_day` 50），错口令回信同一发件人每小时一次。
 
-**取信边界**：只取 `HEADER + TEXT`，**不拉附件**；单封超过 `max_mail_kb`（默认 256KB）
-直接跳过。`folder` / `processed_folder` / `subject_tag` 里不许有引号、反斜与换行。
+**取信边界**：只取 `HEADER + TEXT`，**不拉附件**；服务器不支持分段取时**直接跳过**
+（不回退整封，记 `remote_skip no_partial`）；单封超过 `max_mail_kb`（默认 256KB）跳过。`folder` / `processed_folder` / `subject_tag` 里不许有引号、反斜与换行。
 
 **备份**：`mail config --purge-backups` 清掉 `mail.json.*.bak`——历史备份里可能留着
 迁移前的明文授权码。
