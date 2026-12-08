@@ -123,7 +123,7 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
   "mode": "dry-run",
   "mailbox": "you@your-mail.com",
   "allowed_senders": ["you@qq.com"],
-  "token": "<8~16 位，mail remote token 生成 16 位>",
+  "token": "<16 位，mail remote token 生成>",
   "commands": {"template": true, "new": true,
                "follow": false, "list": false},
   "folder": "INBOX",
@@ -141,12 +141,38 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 | 关 | 做法 | 失败时 |
 |---|---|---|
 | 白名单 | `allowed_senders` 精确地址（大小写不敏感），不做域名通配 | **丢弃、不回信**（避免被探测邮箱活性） |
-| 口令 | 写在**主题**里（`pm_workbench 动作 口令 [标识]`），8~16 位；`hmac.compare_digest` 比较 | 回信"口令不对"，不执行 |
+| 口令 | 写在**主题**里（`pm_workbench 动作 口令 [标识]`），**固定 16 位**（v6.24.0）；`hmac.compare_digest` 比较 | 回信"口令不对"，不执行；长度不对也拒（回信带"重新生成"） |
 | 认证头 | 服务商写的 `Authentication-Results`：`spf`/`dkim` 明确 fail → 丢；头不存在 → 记日志放行 | 同上 |
 
 另外**一律拒绝**：`Auto-Submitted` / `Precedence: bulk|auto_reply`、带 `List-Id`、
 **转发信**（`Resent-From` 或正文出现转发分隔线）。收件人校验：`To`/`Cc` 必须含
 `remote.mailbox`；纯 Bcc 投递拒绝。
+
+### 4.5 威胁模型（v6.24.0 定稿）
+
+**信什么、不信什么**
+
+| 威胁 | 现状 | 是不是设计取舍 |
+|---|---|---|
+| 邮件在服务商处被读 | 传输 TLS，内容明文；**口令在主题里**，永久留在账号的"已发送" | 是（换通道才能根治） |
+| 邮箱账号被攻破 | 攻击者拿到口令与全部历史指令 = 完全控制 | 是；恢复 = 换口令 + 删本机凭据 + 改邮箱密码 |
+| 同一封重投 | `Message-ID` 去重（先落标记再写库） | 已解决 |
+| 改过 Message-ID 的旧信重投 | `remote.max_age_hours`（**默认 72 小时**，0 = 不检查） | 已缓解，粗粒度 |
+| 白名单地址被伪造 | `Authentication-Results` 里 spf/dkim/dmarc 任一 fail 就丢；头不存在则记日志放行 | 依赖服务商写这个头 |
+| 口径被穷举 | 口令固定 16 位（64 bit），错口令每小时只回一封 | 已解决 |
+| 日志泄漏内容 | `DENY_KEYS` 拦正文/主题/字段值/口令；地址打码；Message-ID 存哈希 | 已解决 |
+
+**明确不做**（要动之前先改这里）
+
+- 端到端加密（S/MIME / PGP）：收发双方都要配证书，与"手机随手发一封"冲突。
+- 指令签名（HMAC）、时间戳 + nonce：工程量 2~3 天，还要手机端每次手打随机串，
+  收益是把"被截获指令的可用期"从∞缩到几分钟——单人场景不划算。结论见
+  `docs/mail-review.md` §8.1。
+- 换个通道（App / 网页）来替代邮件验证：本期不讨论。
+
+**别拆的那一层**：这个邮箱里有厂家来信，正文是外人写的。程序靠
+「白名单 + 主题标记 + 口令」把外人挡在外面；如果今后把未过滤的邮件正文喂给会执行
+指令的 AI/agent，那层防护就形同不存在。做 agent 集成时必须自己再过一遍 `admit()`。
 
 ### 4.5 调度与积压
 
@@ -193,7 +219,7 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 |---|---|---|
 | 〔邮箱地址〕 | 专用收信邮箱 | 已注册；填 `remote.mailbox` |
 | 〔IMAP 主机〕 | 服务商收信服务器 | 待你提供（QQ/163/自建） |
-| 〔token〕 | 8~16 位随机串（`mail remote token` 生成 16 位） | mail.json 的 `remote.token` |
+| 〔token〕 | 16 位随机串（`mail remote token` 生成；64 bit） | mail.json 的 `remote.token` |
 | 〔N〕 | 展示行数 / 月数等阈值 | `digest.max_lines_per_section`、`digest.trend_months` |
 
 ## 8. 分步实施
@@ -241,5 +267,8 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 
 ## 11. 变更记录
 
+- 2026-12-08：v6.24.0 口令固定 16 位（旧 8~15 位配置报错并提示重新生成）；
+  `max_age_hours` 默认值 0 → 72；`mail config --check` 对明文授权码给迁移提示；
+  新增 §4.5 威胁模型（含"明确不做"清单与 agent 集成的防线要求）。
 - 2026-12-07：建文件。汇总此前讨论：只开两个远程命令（模板 / 跟进）、其余留接口；
   日报改版为零项目信息、五区块可配置；流水账已落地（v6.20.0）；收信仍是空白。

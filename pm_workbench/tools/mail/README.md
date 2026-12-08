@@ -160,6 +160,26 @@ mail log --prune                # 顺手删掉 30 天前的流水账
 - **凭据**：v6.22.0 起授权码存**系统凭据管理器**（`mail config --ask-password`），
   `mail.json` 里不再有明文；旧配置用 `mail config --migrate` 搬过去。
   环境变量 `PW_MAIL_PASSWORD` 默认关闭，要用得显式 `allow_env_password: true`。
+  还留在 `mail.json` 明文里的（`password_source: file`）会被 `mail config --check`
+  提示一句——提示不阻止使用，是给老配置的迁移提醒。
+
+**远程指令通道的威胁模型**（v6.24.0 写清，别指望它更多）
+
+- **口令在主题里，服务商永远看得见**，而且它会长久留在你账号的"已发送"里。
+  keyring 保护的是本机这一份，**保护不了邮箱服务端那一份**。想少暴露就定期
+  `mail remote token` 换一个（换完旧口令立刻失效）。
+- **邮箱账号被攻破 = 全丢**：攻击者能读到你过去所有指令（也就拿到了口令），还能
+  直接发指令。这跟邮件这个通道绑死，本工具不解决。发现异常就三步：换口令
+  （`mail remote token`）、删本机凭据（`mail config --forget-password`）、
+  改邮箱密码并踢掉所有登录设备。
+- **重放**：同一封重投按 `Message-ID` 挡；改过 `Message-ID` 的旧信靠
+  `remote.max_age_hours`（默认 72 小时）挡。它是粗粒度防线，不是防伪造。
+- **不做**：端到端加密（S/MIME、PGP）、指令签名（HMAC）、时间戳 + nonce。
+  这几样都要手机端配合，和"手机随手发一封邮件"的核心诉求冲突，结论见
+  `docs/mail-review.md` §8.1。
+- **别把整个收件箱喂给 AI/agent**：这个邮箱里有厂家来信，正文是别人写的。
+  程序这边只认「白名单发件人 + 主题标记 + 口令」，天然免疫；但你要是把未过滤的
+  邮件正文塞进一个会执行指令的助手，那些正文就变成了输入——这层别自己拆掉。
 
 ## 凭据怎么存（v6.22.0，keyring 必装）
 
@@ -223,8 +243,9 @@ mail check                                    # 连一次试试（--connect）�
 
 标记支持三种写法：`pm_workbench NEW …`、`[pm_workbench] NEW …`、`【pm_workbench】NEW …`。
 
-**主题格式：`pm_workbench <动作> <口令> [标识]`**——口令 8~16 位；标识是**不带空格**的
-一段文字（项目 8 位 id 或标题关键词），方便在邮箱列表里一眼认出是哪条。正文不再写口令。
+**主题格式：`pm_workbench <动作> <口令> [标识]`**——口令**固定 16 位**（`mail remote token`
+生成）；标识是**不带空格**的一段文字（项目 8 位 id 或标题关键词），方便在邮箱列表里一眼
+认出是哪条。正文不再写口令。旧配置里 8~15 位的口令已不再接受，重新生成一次即可。
 
 ```text
 主题：pm_workbench TEMPLATE K7p2Xq9v
@@ -253,7 +274,7 @@ mail check                                    # 连一次试试（--connect）�
 但主题里的标记不能省。回信主题同样带 `pm_workbench`，在邮箱里是一串。
 
 ```bash
-mail remote token     # 生成 16 位口令（8~16 位合法）并写进 mail.json
+mail remote token     # 生成 16 位口令并写进 mail.json
 mail remote           # 处理一轮未读（默认 dry-run：只回信不写库）
 mail remote --apply   # 这一轮真写库
 mail watch --interval 30   # 常驻：每 30 分钟一轮（Ctrl+C 退出）
@@ -299,7 +320,7 @@ mail reports --since 7d --out D:/备份/邮件
 
 **回执带操作 id**：`操作：ab12cd34`（同一封的去重键前 8 位），可在 `logs/mail-*.log` 里定位。
 
-**太旧的邮件不执行**：`remote.max_age_hours`（默认 0 = 不检查）只看 `Date` 头，
+**太旧的邮件不执行**：`remote.max_age_hours`（**默认 72 小时**；写 0 = 不检查）只看 `Date` 头，
 是粗粒度防线（可伪造），主要防"翻出几天前的旧指令再发一遍"。
 项目定位三级——8 位 id 前缀 → 标题全等 → 关键词模糊；**多命中不猜**，回信列出候选 id。
 写入时**先继承当前快照的全部字段**，再覆盖邮件里给的：只写一句话不会把客户名、金额
