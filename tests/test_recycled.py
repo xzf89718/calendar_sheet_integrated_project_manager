@@ -48,7 +48,7 @@ def pkg_rec(tmp_path, cfg_rec):
     import json as _json
 
     from conftest import minimal_config_data
-    from test_workbench_ui import copy_pkg
+    from conftest import copy_pkg
 
     pkg = tmp_path / "pkg"
     pkg.mkdir()

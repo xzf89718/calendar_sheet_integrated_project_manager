@@ -9,53 +9,14 @@
   * notify 只打印到终端（测试钉死：不 import win10toast 路径）。
 """
 import os
-import shutil
 import subprocess
 import sys
 
 import pytest
 
-from conftest import mod_path, sub_env, PROJECT_ROOT, _patch_cfg, minimal_config_data, pid_by_row
+from conftest import (mod_path, sub_env, _patch_cfg, minimal_config_data,
+                      pid_by_row, run_ui)
 from pm_workbench.ui import bench_core as bc
-
-
-def copy_pkg(dst):
-    """把源码树（除掉版本控制/缓存/库文件/构建产物/分析输出）拷到 dst。
-
-    v3.13.1：排除对齐 .gitignore（bin/exports/build/dist），copytree
-    忽略 db_analysis 的 pie/ timeline/ 输出子目录——本地真实分析
-    输出不得被拷进测试沙箱污染断言。
-    v4.0.1：排除 .git / .venv / .tmp / .pytest_cache——uv 迁移后 .venv
-    就在仓库根，逐个用例整目录拷贝会把门禁拖成分钟级（且 teardown
-    卡在删 60 万个文件上）。"""
-    skip = {".fslckout", "_FOSSIL_", "__pycache__", ".pytest_cache",
-            ".git", ".venv", ".docs-venv", ".tmp", "backups", "bin",
-            "exports", "build", "dist"}
-    for name in os.listdir(PROJECT_ROOT):
-        if name in skip or name.endswith(".db"):
-            continue
-        src = os.path.join(PROJECT_ROOT, name)
-        tgt = os.path.join(str(dst), name)
-        if os.path.isdir(src):
-            shutil.copytree(src, tgt,
-                            ignore=shutil.ignore_patterns(
-                                "__pycache__", "pie", "timeline", "chi2"))
-        else:
-            shutil.copy2(src, tgt)
-
-
-@pytest.fixture()
-def pkg(tmp_path):
-    d = tmp_path / "pkg"
-    d.mkdir()
-    copy_pkg(d)
-    return d
-
-
-def run_ui(pkg, *argv):
-    return subprocess.run(
-        [sys.executable, "-m", mod_path("workbench_ui"), *argv],
-        cwd=str(pkg), capture_output=True, encoding="utf-8", errors="replace", env=sub_env(), timeout=120)
 
 
 # ---------- CLI 全链路 ----------

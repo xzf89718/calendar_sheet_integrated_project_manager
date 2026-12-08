@@ -14,7 +14,7 @@ import pytest
 import pm_workbench.core.db as db_mod
 from pm_workbench.core import db_migrate
 from conftest import mod_path, sub_env, PROJECT_ROOT
-from test_workbench_ui import copy_pkg
+from conftest import copy_pkg
 
 
 def _run(mod, *argv, cwd):

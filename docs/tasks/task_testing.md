@@ -1,67 +1,163 @@
-# 任务：加 / 改测试
+# 任务：加 / 改测试（含"把测试全面审一遍"的做法）
 
-> 最后核对：2026-12-05（v6.3.3）
-> 验证方式：`uv run python -m pytest tests/ -q`（期望见下"步骤"里的基线）
-> 用途：新增测试、改 `conftest`、动 GUI 用例前必读。改被测逻辑本身时先看对应任务文件。
-> 相关红线：AGENTS.md ①-7（不碰真实库）、①-5（pytest.ini 纯 ASCII）
+> 最后核对：2026-12-09（v6.25.1）
+> 验证方式：`uv run python -m pytest tests/ -q`（基线见 §2）
+> 用途：新增/修改测试、动 `conftest`、调 GUI 用例，以及"全面审查测试"时必读。
+> 相关红线：AGENTS ①-7（不碰真实库）、①-5（`pytest.ini` 纯 ASCII）、
+> ②（提交 >1 MiB 文件前必须停下）。
 
-## 适用 / 不适用
+## 1. 分层与现状（2026-12-09：47 个文件、820+ 用例）
 
-- 适用：写用例、调 `tests/conftest.py`、处理平台相关失败、跑发布前冒烟。
-- 不适用：只想确认某子命令行为（去 [task_cli.md](task_cli.md)）。
+| 层 | 判据 | 代表文件 | 特征 |
+|---|---|---|---|
+| **L1 纯逻辑** | 不 import tkinter、不起子进程 | `test_db` / `test_config` / `test_roundtrip` / `test_snapshot_parent` / `test_fts_reindex` / `test_merge_*`（V2 三方合并）/ `test_quick_config_*` / `test_mail_*` / `test_big_files_guard` | 毫秒~秒级，改逻辑先跑这层 |
+| **L2 GUI 防回归** | 真建 Tk 窗口；只断言 `winfo_*` / `pack_slaves` 几何 | `test_gui_layout` / `test_view_modes` / `test_merge_gui_layout` / `test_mail_gui` / `test_quick_config_gui` / `test_editor_wheel` | 需 DISPLAY；Windows 上必须 `update()` 才映射窗口 |
+| **L2 子进程全链路** | `python -m ...` 跑在**源码树副本**里 | `test_workbench_ui` / `test_submodule_cli` / `test_db_analysis` / `test_db_migrate*` / `test_main_cli` / `test_recycled` / `test_quick_config_cli` | 每个进程 0.2~0.3s，占全量时间的大头 |
+| **L3 手动冒烟** | `tests/smoke.py`，不入 pytest | `smoke.py` | 发布前人工跑：启动→翻页→搜索→收藏夹→导出→截图 |
 
-## 变量
+`fixtures/` 放**历史版本的 golden 库**（`db_v0_legacy` / `db_v1` / `db_v2` / `db_v3`）：
+加迁移步骤时必须同时加一个，见 `fixtures/README.md`。
 
-- 不适用（用例自带临时目录与最小配置）。
+## 2. 基线（改完测试就同步这里）
 
-## 步骤
+Windows 本机、`uv sync`（**不装** `--extra plot`）：
 
-1. 分层（见 `tests/README.md`）：L1 纯逻辑（`test_db` / `test_config` /
-   `test_roundtrip`，毫秒级）；L2 GUI 防回归（`test_gui_layout` /
-   `test_view_modes` / `test_main_cli` / `test_workbench_ui` 等，需 DISPLAY，
-   无显示时 `importorskip` / `skipif`）；L3 `tests/smoke.py` 手动端到端，不入 pytest。
-2. `tests/conftest.py` 是正确性关键：用临时目录生成的**最小 `fields.json`**
-   构造 `Config`，再用 `_patch_cfg` 替换 `config` / `db` / `importer` /
-   `exporter` / `reader` / `pm_workbench.entry` / `pm_workbench.ui.app` /
-   `db_merge.merge_core` / `core.diag` 里 `from config import CFG` 的模块级引用，
-   以及 `db._SCHEMA`、`db.SNAPSHOT_FIELDS`、`db.STATUS_OPTIONS`、`db.MILESTONES`、
-   `importer` 的 `DATE/INT/FLOAT/ALIASES`、`exporter` 的 `COLS/HEADS`。
-   **新增同类冻结量必须同步补进 `_patch_cfg`**。子进程用例（`python -m ...`）
-   注意：子进程按 **cwd** 导入包、按 cwd 找 `fields.json`（v6.3.1），
-   跨配置的用例要用 `conftest.mod_path()` + pkg 沙箱，别靠静默补列。
-3. GUI 用例规矩：禁用 `sleep`；断言只用 `winfo_*` / `pack_slaves` 几何，不做
-   像素对比；Windows 下窗口映射需显式 `update()`；会弹 `messagebox` 的路径
-   必须打桩（无窗口管理器会永久阻塞）。
-4. `tests/pytest.ini` **必须保持纯 ASCII**（中文 Windows 上 pytest 用 locale
-   编码读 ini，非 ASCII 会让收集阶段崩），已用 `-p no:cacheprovider`。
-5. 双平台纪律：日常开发可在 Linux（`xvfb-run`），**交付以 Windows 本机跑通为准**；
-   用例不得依赖平台隐式行为（文件编码、路径分隔符、窗口映射）。
-6. 跑全量：
-
-```bash
+```
 uv run python -m pytest tests/ -q
+→ 829 passed, 5 skipped  ≈ 3 分钟
 ```
 
-> 期望（2026-12-05 基线，装了 `--extra plot`）：`546 passed / 2 skipped`；
-> 不装 matplotlib 时多 3 个 skip（`546 passed / 5 skipped`）。timeline 的日期脆弱性已在
-> v4.0.1 修掉（数据相对今天构造），此基线应随月份变化保持全绿。
+5 个 skip 分三类，都属正常：
+
+| 数量 | 原因 |
+|---|---|
+| 3 | `matplotlib` 未安装（`--extra plot` 后这 3 条会跑起来 → 825 passed / 2 skipped） |
+| 1 | `pty` 模块（Windows 没有 `termios`） |
+| 1 | `setup.sh` 是 Linux/macOS 脚本，Windows 上跳过 |
+
+数字会随版本涨——**涨了就在 PR 里写"新增 N 条"，并把这节更新**；掉了要能逐条解释。
+
+## 3. 怎么跑
 
 ```bash
-uv run python tests/smoke.py
+uv run python -m pytest tests/ -q                    # 全量（交付前必须绿）
+uv run python -m pytest tests/test_db.py -q          # 单文件
+uv run python -m pytest tests/ -q --durations=25     # 找慢用例
+uv run python -m pytest tests/ -q -ra                # 看每个 skip 的理由
+uv run python -m pytest tests/ -q -k "mail or merge" # 按名字挑
+uv run python tests/smoke.py                         # L3 手动冒烟
 ```
 
-> 期望：启动→翻页→搜索→收藏夹→导出全流程走完并打印截图路径（发布前人工跑）。
+Linux 无显示环境：`xvfb-run -a uv run python -m pytest tests/ -q`。
+**交付以 Windows 本机跑通为准**，Linux 绿不算数。
 
-## 验收
+## 4. `tests/conftest.py` 是正确性关键
 
-- [ ] 新增用例属于 L1 还是 L2 已在文件名 / docstring 里体现，L2 有跳过保护。
-- [ ] 用例只写 `tmp_path`，未读写源码目录 `fields.json` 与真实 `.db`。
-- [ ] 全量末行与基线一致，或差异在 PR 正文里逐条解释。
+### 4.1 冻结绑定必须补进 `_patch_cfg`
 
-## 失败与例外
+`from config import CFG` 是 import 时绑定；`db` 还用 `CFG.names` 冻结了
+`SNAPSHOT_FIELDS` / `_SCHEMA`，`importer` / `exporter` 同样冻结了
+`DATE/INT/FLOAT/ALIASES`、`COLS/HEADS`。所以每个用例构造 `Database` 前，
+`_patch_cfg` 必须把 `config` / `db` / `importer` / `exporter` / `reader` /
+`pm_workbench.entry` / `pm_workbench.ui.app` / `db_merge.merge_core` /
+`core.diag` 里的模块级引用换成本用例的最小配置。
+**新增同类冻结量必须同步补进去**，否则测试会悄悄用真实配置（看起来绿，其实测错）。
 
-- 跑完 `scripts/show_icon.ps1` / `show_icon.sh` 显示 modified：已知良性（测试
-  重写成 CRLF），`git checkout HEAD -- scripts/show_icon.ps1 scripts/show_icon.sh` 还原。
-- timeline 用例再出现跨月失败：说明有用例把月份标签或"今天"写死了，按
-  `_rel()` / `_rolling_labels()` 的写法改（v4.0.1 的修法）。
-- 中文 Windows 收集阶段崩：检查 `tests/pytest.ini` 是否混进了非 ASCII 字节。
+### 4.2 子进程沙箱：`copy_pkg` / `pkg` / `run_ui`（v6.25.1 收编）
+
+子进程按 **cwd** 找 `fields.json` 与库，所以 CLI 用例要在"整棵源码树副本"里跑。
+三个设施都在 `conftest.py`，别再各写一份：
+
+| 名字 | 用途 |
+|---|---|
+| `copy_pkg(dst)` | 拷源码树到 `dst`；排除 `COPY_SKIP`（`.git` / `.venv` / `dist` / `build` / `logs` / `backups` / `exports` / `bin` / `shortcuts` / 缓存 / `*.db`） |
+| `pkg`（fixture） | 建好副本、返回 `tmp_path/pkg` |
+| `run_ui(pkg, *argv)` | 在副本里跑 `python -m pm_workbench.ui ...` |
+
+**为什么必须排除 `.git` / `.venv`**：曾有一个用例自己拷整棵树（漏了排除项），
+单条跑 **17.8s**，全量门禁被拖慢；收编后同一条 0.2s。
+写新用例时**不要自己 `shutil.copytree`**，用 `pkg`。
+
+## 5. GUI 用例规矩
+
+- 禁用 `sleep`；等待用 `update()` / `update_idletasks()`。
+- 断言只用 `winfo_*` / `pack_slaves` / `pack_info` 几何，不做像素对比。
+- Windows 下窗口映射需显式 `update()`（X11 会自动 map）。
+- 会弹 `messagebox` 的路径必须打桩——无窗口管理器时会永久阻塞。
+- 用例结束 `destroy()`；Toplevel 记得 `grab_release()`。
+- 视图切换、弹窗引用这类"重建"逻辑：断言引用被清空 + 之后还能再打开
+  （参考 `test_gui_layout.py::test_switch_view_drops_help_window_reference`）。
+
+## 6. 全面审查一遍：按这个顺序做（v6.25.1 定）
+
+1. **全量 + `--durations=25` + `-ra`**：先看慢用例与每个 skip 的理由。
+   单条 >2s 的必须有解释（子进程/大库/分析报告），否则找原因。
+2. **找"读了仓库文件的"用例**：`grep -n 'check_file("fields.json")\|open("fields.json")' tests/*.py`。
+   必须用 `PROJECT_ROOT` 拼**绝对路径**——相对路径只在"从仓库根跑 pytest"时成立。
+   这类用例只许**读**仓库配置，且要能容忍用户改过 `fields.json`。
+3. **找没有断言的用例**：
+
+   ```bash
+   uv run python - <<'PY'
+   import ast, pathlib, re
+   for p in sorted(pathlib.Path("tests").glob("*.py")):
+       src = p.read_text(encoding="utf-8"); tree = ast.parse(src)
+       for n in ast.walk(tree):
+           if isinstance(n, ast.FunctionDef) and n.name.startswith("test_"):
+               seg = ast.get_source_segment(src, n) or ""
+               if not re.search(r"\bassert\b|pytest\.(raises|fail|skip|xfail)", seg):
+                   print(p.name, n.lineno, n.name)
+   PY
+   ```
+
+   允许的只有 §6.1 白名单那几条；新增"无断言用例"要在 docstring 写清"怎么算失败"。
+4. **找 `sleep` / 真网络 / 真弹窗**：`grep -n "sleep(\|smtplib\|imaplib" tests/*.py`，
+   网络必须打桩（mail 用例都用假的 IMAP/SMTP）。
+5. **找重复设施**：同一个 helper 出现在 ≥3 个文件 → 收进 `conftest`（`copy_pkg` 就是这样来的）。
+6. **查覆盖缺口**：列出 `pm_workbench/**` 里在 tests 中一次都没出现的模块，
+   逐个判定"子进程端到端已覆盖"还是"真缺"。已知结论见 §7。
+7. **跑完看 `git status`**：必须干净。已知例外只有 `scripts/show_icon.*` 被测试
+   重写成 CRLF（`git checkout HEAD -- scripts/show_icon.ps1 scripts/show_icon.sh` 还原）。
+
+### 6.1 允许"没有 assert"的用例（白名单，新增要说明理由）
+
+| 用例 | 为什么可以 |
+|---|---|
+| `test_merge_apply_v2::test_fast_forward_target` | 断言在 `_assert_same()` 里 |
+| `test_runlog_mailer::test_runlog_is_silent_when_unwritable` | 反向用例：**不抛**就是通过 |
+| `test_show_icon::test_splash_window_shows_and_closes` | 几何断言在 helper 里 |
+| `test_view_modes::test_calendar_reload_without_table` | 只验"不抛 + 弹窗能关" |
+
+## 7. 已知覆盖取舍（别为覆盖率写空转用例）
+
+- `db_split.split_core` / `db_assign.assign_core` / `weekreport_clean.clean_core` /
+  `db_analysis.analysis_core` **没有模块级单测**，靠 `test_submodule_cli` /
+  `test_weekreport_clean_cli` / `test_db_analysis` 的**子进程端到端**覆盖
+  （真建库、真跑命令、校验输出文件）。要动这几个模块的核心算法时，先在对应
+  CLI 用例里加一条断言，而不是另写 mock 单测。
+- 各 `*_gui.py`（`db_copy` / `db_split` / `db_append` / `db_assign` / `db_recycled` /
+  `weekreport_clean` 的界面）**不做像素级测试**，只测"能打开、按钮存在、
+  回调不炸"这一层（`test_gui_subcommand` / `test_submodule_icon`）。
+- `scripts/check_big_files.py` 有单测（`test_big_files_guard`）：它是"超 1 MiB
+  停下等审核"那条红线的守门人，别再让它裸奔。
+
+## 8. 验收（新增/改测试后逐条勾）
+
+- [ ] 新用例属于哪一层写进了文件头 docstring，L2 有跳过保护
+      （`importorskip("tkinter")` / `skipif(no DISPLAY)`）。
+- [ ] 只写 `tmp_path`；读仓库文件一律 `PROJECT_ROOT` 拼绝对路径，且只读。
+- [ ] 没有新增 `sleep`、没有真网络、没有未打桩的 `messagebox`。
+- [ ] 全量末行与 §2 基线一致，或差异在 PR 正文逐条解释；`--durations` 里
+      没有无法解释的 >2s 用例。
+- [ ] `git status` 干净（除已知的 `show_icon.*` CRLF）。
+- [ ] 改了测试总数 / 基线 → 同步更新 §2 与 `tests/README.md`。
+
+## 9. 失败与例外
+
+- 跑完 `scripts/show_icon.ps1` / `show_icon.sh` 显示 modified：已知良性（测试重写
+  成 CRLF），`git checkout HEAD -- scripts/show_icon.ps1 scripts/show_icon.sh` 还原。
+- timeline 用例跨月失败：说明有用例把月份标签或"今天"写死了，按 `_rel()` /
+  `_rolling_labels()` 的写法改（v4.0.1 的修法）。
+- 中文 Windows 收集阶段崩：检查 `tests/pytest.ini` 是否混进非 ASCII 字节。
+- `Database(...)` 后仓库根冒出 `sales_pm.db`：某个用例没传 `db=tmp_db`（mail 远程
+  用例踩过），改成显式传入。

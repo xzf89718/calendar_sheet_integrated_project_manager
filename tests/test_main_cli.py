@@ -10,7 +10,6 @@
 """
 import json
 import os
-import shutil
 import subprocess
 import sys
 
@@ -55,21 +54,8 @@ def test_check_config_no_db_created():
 
 # ---------- --check-config：坏配置（生产事故路径） ----------
 
-def test_check_config_broken_exit_1(tmp_path):
+def test_check_config_broken_exit_1(pkg):
     """坏 fields.json → 退出码 1、错误逐条列出、无 traceback。"""
-    pkg = tmp_path / "pkg"
-    pkg.mkdir()
-    for name in os.listdir(PROJECT_ROOT):
-        if name in (".fslckout", "_FOSSIL_", "__pycache__",
-                    ".pytest_cache") or name.endswith(".db"):
-            continue
-        src = os.path.join(PROJECT_ROOT, name)
-        dst = str(pkg / name)
-        if os.path.isdir(src):
-            shutil.copytree(src, dst,
-                            ignore=shutil.ignore_patterns("__pycache__"))
-        else:
-            shutil.copy2(src, dst)
     cfg_path = pkg / "fields.json"
     data = json.loads(cfg_path.read_text(encoding="utf-8"))
     data["fields"] = []          # 触发校验错误

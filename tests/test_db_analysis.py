@@ -16,8 +16,8 @@ import sys
 
 import pytest
 
-from conftest import mod_path, sub_env, PROJECT_ROOT, pid_by_row
-from test_workbench_ui import copy_pkg, run_ui
+from conftest import mod_path, sub_env, pid_by_row
+from conftest import copy_pkg, run_ui
 
 HAS_MPL = importlib.util.find_spec("matplotlib") is not None
 
