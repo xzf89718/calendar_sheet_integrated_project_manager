@@ -4,6 +4,7 @@
 > 验证方式：`uv run python -m pytest tests/test_runlog_mailer.py tests/test_mail_log.py -q`
 > 用途：动邮件相关的东西先读这里；口径与"哪些能做、哪些只留接口"都在本文。
 > 相关红线：AGENTS ①-11（不读仓库外配置）、②（危险动作）、⑨（可变框架）
+> 安全与边界评审（结论 + 待拍板）：[../mail-review.md](../mail-review.md)
 
 ## 1. 定位
 
