@@ -181,7 +181,8 @@ def test_unknown_field_is_reported(cfg):
 
 def test_template_uses_subject_and_lists_fields(cfg):
     text = command_core.render_template()
-    assert "pm_workbench FOLLOW <口令> <项目标识>" in text
+    assert "pm_workbench NEW <你的口令>" in text
+    assert "FOLLOW 与 LIST 暂不开放" in text
     assert "客户" in text                # 中文列名来自 fields.json
     assert "口令=" not in text           # 正文不再要口令
 
@@ -321,7 +322,7 @@ def test_run_once_replies_to_template_and_never_writes(tmp_path, cfg, logs,
         db.close()
     assert result["processed"] == 1
     assert replies and replies[0][0] == "跟进模板"
-    assert "pm_workbench FOLLOW <口令> <项目标识>" in replies[0][1]
+    assert "pm_workbench NEW <你的口令>" in replies[0][1]
     assert "pm_workbench" in fake.copied       # 挪进已处理夹
 
 
@@ -375,15 +376,16 @@ def test_watch_runs_rounds_and_stops(tmp_path, cfg, logs, monkeypatch):
 
 
 # ---------- 两个命令 ----------
-def test_disabled_command_replies_not_enabled(tmp_path, cfg, logs, monkeypatch):
+def test_follow_is_not_openable(tmp_path, cfg, logs, monkeypatch):
+    """FOLLOW 的代码还在，但**不开放**：发到只回"未开放"，不执行。"""
     replies = []
     monkeypatch.setattr(remote_core, "reply",
                         lambda conf, msg, subj, body: replies.append(subj))
     action, reason = remote_core.handle(
         None, _conf(), _msg(subject=f"{TAG} FOLLOW {TOKEN}", body="aaaa1111"),
         dry_run=True)
-    assert (action, reason) == ("rejected", "disabled")
-    assert replies == ["命令未启用：follow"]
+    assert (action, reason) == ("rejected", "not_implemented")
+    assert replies == ["命令未开放：follow"]
 
 
 def test_new_writes_project(tmp_path, cfg, logs, monkeypatch):
@@ -395,7 +397,8 @@ def test_new_writes_project(tmp_path, cfg, logs, monkeypatch):
         action, reason = remote_core.handle(
             db, _apply_conf(),
             _msg(subject=f"{TAG} NEW {TOKEN}",
-                 body="客户=甲方集团\n产品=报价单"), dry_run=False)
+                 body="客户=甲方集团\n产品=报价单\n开始日期=2026-03-01"),
+            dry_run=False)
         assert (action, reason) == ("written", "new")
         assert replies[0][0] == "已新建项目"
         assert "项目：" in replies[0][1]
@@ -414,7 +417,7 @@ def test_new_dry_run_does_not_write(tmp_path, cfg, logs, monkeypatch):
         monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
         action, reason = remote_core.handle(
             db, _apply_conf(),
-            _msg(subject=f"{TAG} NEW {TOKEN}", body="客户=甲方"),
+            _msg(subject=f"{TAG} NEW {TOKEN}", body="客户=甲方\n开始日期=2026-03-01"),
             dry_run=True)
         after = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
         assert (action, reason) == ("replied", "new_dry_run")
@@ -438,50 +441,105 @@ def test_new_without_content_is_refused(tmp_path, cfg, logs, monkeypatch):
         db.close()
 
 
+# ---------- v6.23.3：NEW 必填字段（配置驱动，不写死字段名） ----------
+def _cfg_required(tmp_path, monkeypatch, fields_patch):
+    data = conftest.minimal_config_data()
+    for f in data["fields"]:
+        if f["name"] in fields_patch:
+            f.update(fields_patch[f["name"]])
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    c = config.Config(path=str(p))
+    conftest._patch_cfg(monkeypatch, c)
+    return c
+
+
+def test_required_fields_falls_back_to_start_role(tmp_path, monkeypatch):
+    c = _cfg_required(tmp_path, monkeypatch, {})
+    assert c.required_fields == ["start_date"]
+
+
+def test_new_missing_required_start_is_refused(tmp_path, cfg, logs,
+                                               monkeypatch):
+    db = _db(tmp_path, cfg)
+    try:
+        replies = []
+        monkeypatch.setattr(
+            remote_core, "reply",
+            lambda conf, msg, subj, body: replies.append((subj, body)))
+        action, reason = remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}", body="客户=甲方"), dry_run=False)
+        assert (action, reason) == ("rejected", "new_error")
+        assert replies[0][0] == "新建没写成"
+        assert "开始日期" in replies[0][1]
+        n = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+        assert n == 0
+    finally:
+        db.close()
+
+
+def test_new_required_flag_overrides_start_fallback(tmp_path, logs,
+                                                    monkeypatch):
+    _cfg_required(tmp_path, monkeypatch, {"customer": {"required": True}})
+    db = _db(tmp_path, None, "req2.db")
+    try:
+        replies = []
+        monkeypatch.setattr(
+            remote_core, "reply",
+            lambda conf, msg, subj, body: replies.append((subj, body)))
+        action, reason = remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}", body="开始日期=2026-03-01"),
+            dry_run=False)
+        assert (action, reason) == ("rejected", "new_error")
+        assert "客户" in replies[0][1]
+        assert "开始日期" not in replies[0][1]
+    finally:
+        db.close()
+
+
 def _follow_msg(key, body):
     return _msg(subject=f"{TAG} FOLLOW {TOKEN}", body=f"{key}\n{body}")
 
 
-def test_followup_writes_snapshot_and_keeps_other_fields(tmp_path, cfg, logs,
-                                                         monkeypatch):
+def _parse_follow(key, body):
+    return command_core.parse(body, subject=f"{TAG} FOLLOW {TOKEN} {key}",
+                              tag=TAG)
+
+
+def test_followup_internals_write_and_keep_other_fields(tmp_path, cfg, logs):
+    """命令层不开放，但实现保留：直接测 _apply_followup，将来放开时能接上。"""
     db = _db(tmp_path, cfg, "f.db")
     try:
         pid = db.create_project(manufacturer="甲", customer="客户甲")
         db.add_snapshot(pid, manufacturer="甲", customer="客户甲",
                         followup_note="第一条")
-        replies = []
-        monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append(body))
-        action, reason = remote_core.handle(
-            db, _apply_conf(commands={"template": True, "new": True,
-                                      "follow": True}),
-            _follow_msg(pid[:8], "第二次沟通，已发样册"), dry_run=False)
-        assert (action, reason) == ("written", "follow")
-        assert "快照：" in replies[0] and "状态：" in replies[0]
+        parsed = _parse_follow(pid[:8], "第二次沟通，已发样册")
+        allowed = remote_core.follow_allowed_fields(_conf())
+        _pid, sid, extra = remote_core._apply_followup(db, parsed, allowed)
+        assert sid
         cur = db.get_current(pid)
         assert "已发样册" in str(cur["followup_note"])
         assert cur["customer"] == "客户甲"          # 别的列不能被抹成 NULL
+        assert "status" in extra
     finally:
         db.close()
 
 
-def test_followup_ambiguous_does_not_write(tmp_path, cfg, logs, monkeypatch):
+def test_followup_ambiguous_does_not_write(tmp_path, cfg, logs):
     db = _db(tmp_path, cfg, "famb.db")
     try:
         for name in ("客户甲A", "客户甲B"):
             db.create_project(manufacturer="甲", customer=name)
-        replies = []
-        monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append((subj, body)))
         before = db.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
-        action, reason = remote_core.handle(
-            db, _apply_conf(commands={"template": True, "new": True,
-                                      "follow": True}),
-            _follow_msg("客户甲", "想写给谁？"), dry_run=False)
+        parsed = _parse_follow("客户甲", "想写给谁？")
+        allowed = remote_core.follow_allowed_fields(_conf())
+        with pytest.raises(UserError) as ei:
+            remote_core._apply_followup(db, parsed, allowed)
+        assert "匹配到" in ei.value.message
         after = db.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
-        assert (action, reason) == ("rejected", "follow_error")
         assert before == after
-        assert "匹配到" in replies[0][1]
     finally:
         db.close()
 
@@ -521,6 +579,7 @@ def test_default_commands_are_template_and_new(tmp_path, monkeypatch):
     p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(mail_core, "keyring_password", lambda user: "码")
     conf = mail_core.load_config(str(p))
+    # 能力表里的默认值：template/new 开，follow 关（list/reports 未实现，不出现）
     assert conf["remote"]["commands"] == {"template": True, "new": True}
     assert conf["remote"]["subject_tag"] == TAG
 
@@ -528,7 +587,7 @@ def test_default_commands_are_template_and_new(tmp_path, monkeypatch):
 # ---------- v6.22.14：安全加固（H1/M1/M2/M3/M4/L2/L3/H3） ----------
 def test_reply_failure_does_not_duplicate_write(tmp_path, cfg, logs, monkeypatch):
     """H1：先落 Message-ID 再写库——回信失败也不会重复建项目。"""
-    raw = _raw("boss@example.com", "客户=甲方",
+    raw = _raw("boss@example.com", "客户=甲方\n开始日期=2026-03-01",
                f"{TAG} NEW {TOKEN}", msg_id="<dup@x>")
     fake = FakeIMAP([{"uid": "9", "raw": raw}])
     monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
@@ -655,3 +714,226 @@ def test_reports_skip_others_mail(monkeypatch):
     rows = inbox_core.fetch_reports(conf, "[T]", conn=Fake())
     assert len(rows) == 1
     assert "报表正文" in rows[0]["body"]
+
+
+# ---------- v6.23.0 阶段 A：命令表 / 不回退整封 / 并发锁 / 空 Message-ID ----------
+def test_unimplemented_command_replies_not_executed(cfg, logs, monkeypatch):
+    """A3：配置拦不住时（比如手改文件后没校验），也绝不静默忽略。"""
+    replies = []
+    monkeypatch.setattr(remote_core, "reply",
+                        lambda conf, msg, subj, body: replies.append((subj, body)))
+    msg = _msg(subject=f"{TAG} LIST {TOKEN}", body="")
+    action, reason = remote_core.handle(None, _conf(), msg, dry_run=True)
+    assert (action, reason) == ("rejected", "not_implemented")
+    assert replies and "命令未开放" in replies[0][0]
+
+
+def test_validate_rejects_enabling_unimplemented():
+    problems = mail_core.validate({
+        "protocol": "imap", "host": "h", "user": "u@x.com", "password": "x",
+        "to": ["a@x.com"],
+        "remote": {"enabled": True, "mailbox": "u@x.com",
+                   "allowed_senders": ["u@x.com"], "token": TOKEN,
+                   "commands": {"list": True}}})
+    assert any("list 还没实现" in p for p in problems)
+
+
+def test_commands_table_is_single_source():
+    """A3：默认值、实现状态都从 COMMANDS 推出来。"""
+    assert mail_core.DEFAULT_COMMANDS == {"template": True, "new": True}
+    assert mail_core.IMPLEMENTED_COMMANDS == ("template", "new")
+    for closed in ("follow", "list"):
+        assert closed not in mail_core.IMPLEMENTED_COMMANDS
+    assert "reports" not in mail_core.REMOTE_COMMANDS      # 不是邮件动词
+    assert mail_core.TEMPLATE["remote"]["commands"] == \
+        mail_core.DEFAULT_COMMANDS
+
+
+def test_no_whole_message_fallback(logs):
+    """A4：服务器不支持分段取时不再整封下载（附件会进内存）。"""
+    class Fake:
+        def login(self, *a):
+            return ("OK", [b""])
+
+        def select(self, *a, **k):
+            return ("OK", [b""])
+
+        def uid(self, cmd, *args):
+            if cmd == "SEARCH":
+                return ("OK", [b"1"])
+            if cmd == "FETCH":
+                return ("OK", [])          # 分段取拿不到
+            return ("OK", [b""])
+
+        def close(self):
+            return ("OK", [b""])
+
+        def logout(self):
+            return ("BYE", [b""])
+
+    mails = inbox_core.fetch_unread(_conf(), 5, conn=Fake(), subject=TAG)
+    assert mails == []
+    from pm_workbench.tools.mail import mail_log
+    rows = mail_log.read(1, event="remote_skip")
+    assert rows and rows[0]["reason"] == "no_partial"
+
+
+def test_lock_blocks_second_round(logs, monkeypatch):
+    """A5：同一时刻只允许一轮；拿不到锁就退出。"""
+    lock = remote_core.acquire_lock()
+    try:
+        result = remote_core.run_once(_conf(), limit=5, dry_run=True)
+        assert result["skipped"] is True and result["reason"] == "busy"
+    finally:
+        remote_core.release_lock(lock)
+
+
+def test_stale_lock_is_taken_over(logs):
+    """A5：超过 10 分钟的残留锁自动清掉。"""
+    import os
+    import time
+    path = remote_core.acquire_lock()
+    assert path
+    remote_core.release_lock(path)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("999999")
+    old = time.time() - 3600
+    os.utime(path, (old, old))
+    lock = remote_core.acquire_lock()
+    assert lock is not None
+    remote_core.release_lock(lock)
+
+
+def test_empty_message_id_still_dedupes(tmp_path, cfg, logs, monkeypatch):
+    """A6：没有 Message-ID 时按「主题+正文+日期+发件人」兜底去重。"""
+    raw = _raw("boss@example.com", "", f"{TAG} TEMPLATE {TOKEN}",
+               msg_id="").replace(b"Message-ID: \r\n", b"")
+    fake = FakeIMAP([{"uid": "1", "raw": raw}])
+    monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
+    monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+    db = _db(tmp_path, cfg, "dedupe.db")
+    try:
+        first = remote_core.run_once(_conf(), limit=5, dry_run=True, db=db)
+        second = remote_core.run_once(_conf(), limit=5, dry_run=True, db=db)
+    finally:
+        db.close()
+    assert first["processed"] == 1
+    assert second["processed"] == 0       # 同一内容不会被处理两次
+
+
+# ---------- v6.23.1 阶段 B：字段白名单 / 操作 id / 太旧的邮件 ----------
+def test_follow_rejects_main_data_fields(tmp_path, cfg, logs):
+    """B1：FOLLOW 只允许写跟进类字段，客户/金额这类主数据必须回工作台改。"""
+    db = _db(tmp_path, cfg, "b1.db")
+    try:
+        pid = db.create_project(manufacturer="甲", customer="客户甲")
+        db.add_snapshot(pid, manufacturer="甲", customer="客户甲")
+        parsed = _parse_follow(pid[:8], "客户=篡改客户\n跟进一句")
+        allowed = remote_core.follow_allowed_fields(_conf())
+        with pytest.raises(UserError) as ei:
+            remote_core._apply_followup(db, parsed, allowed)
+        assert "不允许远程写" in ei.value.message
+        assert "FOLLOW 只允许写" in ei.value.hint
+        cur = db.get_current(pid)
+        assert cur["customer"] == "客户甲"        # 主数据没被改
+    finally:
+        db.close()
+
+
+def test_follow_allows_note_and_next_date(tmp_path, cfg, logs):
+    db = _db(tmp_path, cfg, "b1b.db")
+    try:
+        pid = db.create_project(manufacturer="甲", customer="客户甲")
+        db.add_snapshot(pid, manufacturer="甲", customer="客户甲")
+        parsed = _parse_follow(pid[:8], "下次跟进=2026-12-20\n电话沟通一次")
+        allowed = remote_core.follow_allowed_fields(_conf())
+        remote_core._apply_followup(db, parsed, allowed)
+        cur = db.get_current(pid)
+        assert cur["next_followup"] == "2026-12-20"
+        assert "电话沟通一次" in str(cur["followup_note"])
+    finally:
+        db.close()
+
+
+def test_receipt_carries_operation_id(tmp_path, cfg, logs, monkeypatch):
+    """B2：回执带「操作：xxxxxxxx」，能在流水账里定位同一封。"""
+    db = _db(tmp_path, cfg, "op.db")
+    try:
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append(body))
+        remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}", body="客户=甲方\n开始日期=2026-03-01",
+                 message_id="<opid@x>"), dry_run=False)
+        assert "操作：" in replies[0]
+        expect = remote_core.op_id(_msg(message_id="<opid@x>"))
+        assert expect in replies[0]
+    finally:
+        db.close()
+
+
+def test_stale_mail_is_rejected_when_window_set(cfg, logs, monkeypatch):
+    """C-B1：设了 max_age_hours 后，太旧的邮件不执行。"""
+    conf = _conf()
+    conf["remote"]["max_age_hours"] = 24
+    replies = []
+    monkeypatch.setattr(remote_core, "reply",
+                        lambda conf_, msg, subj, body: replies.append(subj))
+    old_msg = _msg(date="Mon, 01 Jan 2024 09:00:00 +0800")
+    action, reason = remote_core.handle(None, conf, old_msg, dry_run=True)
+    assert (action, reason) == ("rejected", "stale")
+    assert replies == ["邮件太旧，没有执行"]
+
+
+def test_fresh_mail_passes_window(cfg, logs, monkeypatch):
+    from email.utils import formatdate
+    conf = _conf()
+    conf["remote"]["max_age_hours"] = 24
+    monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+    fresh = _msg(date=formatdate(localtime=True))
+    action, reason = remote_core.handle(None, conf, fresh, dry_run=True)
+    assert action == "replied" and reason == "template"
+
+
+def test_validate_follow_fields_and_age():
+    problems = mail_core.validate({
+        "protocol": "imap", "host": "h", "user": "u@x.com", "password": "x",
+        "to": ["a@x.com"],
+        "fields": [{"name": "note", "label": "备注", "type": "text"}],
+        "remote": {"enabled": True, "mailbox": "u@x.com",
+                   "allowed_senders": ["u@x.com"], "token": TOKEN,
+                   "follow_fields": ["不存在的列"], "max_age_hours": 99999}})
+    text = " ".join(problems)
+    assert "follow_fields 里没有这个字段" in text
+    assert "max_age_hours" in text
+
+
+# ---------- v6.23.2：FOLLOW/LIST 不开放；reports 从命令表移除 ----------
+def test_follow_cannot_be_enabled_in_config():
+    problems = mail_core.validate({
+        "protocol": "imap", "host": "h", "user": "u@x.com", "password": "x",
+        "to": ["a@x.com"],
+        "remote": {"enabled": True, "mailbox": "u@x.com",
+                   "allowed_senders": ["u@x.com"], "token": TOKEN,
+                   "commands": {"follow": True}}})
+    assert any("follow 还没实现" in p or "follow" in p and "不能开启" in p
+               for p in problems)
+
+
+def test_legacy_reports_key_is_tolerated(tmp_path, monkeypatch):
+    """老配置里残留的 reports 键：不报错，读配置时直接忽略。"""
+    data = {"protocol": "imap", "host": "imap.x.com", "port": 993,
+            "user": "me@x.com", "password": "", "password_source": "keyring",
+            "smtp_host": "smtp.x.com", "smtp_port": 465, "tls": "ssl",
+            "to": ["me@x.com"], "from": "",
+            "remote": {"enabled": True, "mailbox": "me@x.com",
+                       "allowed_senders": ["me@x.com"], "token": TOKEN,
+                       "commands": {"template": True, "new": True,
+                                    "reports": True}}}
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert mail_core.validate(data) == []          # 不报"不认识"
+    monkeypatch.setattr(mail_core, "keyring_password", lambda user: "码")
+    conf = mail_core.load_config(str(p))
+    assert "reports" not in conf["remote"]["commands"]

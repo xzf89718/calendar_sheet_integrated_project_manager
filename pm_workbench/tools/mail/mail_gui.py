@@ -32,15 +32,29 @@ def save_config(path: str, data: dict) -> tuple:
     problems = mail_core.validate(data)
     if problems:
         return (False, "配置还有问题：\n· " + "\n· ".join(problems))
+    hint = ""
     try:
         if os.path.exists(path):
+            # 备份挪到 logs/backups：配置文件目录里留 .bak，容易被一起拷走/同步
+            try:
+                import pm_workbench.core.diag as diag
+                folder = diag.log_dir()
+            except Exception:
+                folder = None
+            bak_dir = (os.path.join(folder, "backups") if folder
+                       else os.path.dirname(os.path.abspath(path)))
+            os.makedirs(bak_dir, exist_ok=True)
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-            shutil.copy2(path, f"{path}.{stamp}.bak")
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-    except OSError as e:
+            shutil.copy2(path, os.path.join(
+                bak_dir, f"{os.path.basename(path)}.{stamp}.bak"))
+            old_text = open(path, encoding="utf-8").read()
+            if '"password"' in old_text and '"password": ""' not in old_text:
+                hint = ("\n提醒：旧文件里可能有明文授权码，备份在 "
+                        f"{bak_dir}；确认后跑 mail config --purge-backups 清理")
+        mail_core.write_json_atomic(path, data)
+    except Exception as e:
         return (False, f"写不进去：{e}")
-    return (True, f"已保存：{path}")
+    return (True, f"已保存：{path}{hint}")
 
 
 # 读原始配置（不校验，界面要能打开半成品配置）；坏 JSON 返回 None
@@ -108,7 +122,7 @@ class MailWindow(tk.Tk):
                            ("allow_env_password", "允许环境变量提供密码")):
             bvar: Any = tk.BooleanVar(value=bool(self.data.get(key, False)))
             self.vars[key] = bvar
-            tk.Checkbutton(frm, text=label, variable=var).grid(
+            tk.Checkbutton(frm, text=label, variable=bvar).grid(
                 row=row, column=1, sticky="w")
             row += 1
 
@@ -146,7 +160,7 @@ class MailWindow(tk.Tk):
         rvar: Any = tk.BooleanVar(
             value=bool(self.data.get("remote", {}).get("enabled", False)))
         self.vars["remote_enabled"] = rvar
-        tk.Checkbutton(frm, text="启用远程收信", variable=var).grid(
+        tk.Checkbutton(frm, text="启用远程收信", variable=rvar).grid(
             row=row, column=1, sticky="w")
         row += 1
 
@@ -238,7 +252,14 @@ class MailWindow(tk.Tk):
             return
         self.data["password"] = ""
         self.data["password_source"] = "keyring"
-        self.hint.config(text="授权码已存进系统凭据管理器，mail.json 里没有明文。")
+        # 立即落盘：否则用户不点保存直接关窗口，明文还留在 mail.json 里（A2）
+        ok, msg = save_config(self.cfg_path, self.data)
+        if ok:
+            self.hint.config(text="授权码已存进系统凭据管理器；mail.json 里的明文"
+                                  "已立刻清空。")
+        else:
+            self.hint.config(text="授权码已存进凭据管理器，但配置文件没写成功：" + msg)
+            messagebox.showwarning("配置没落盘", msg)
 
     def _migrate(self) -> None:
         user, msg = mail_core.migrate_to_keyring(self.cfg_path)

@@ -236,7 +236,12 @@ mail check                                    # 连一次试试（--connect）�
 正文：
 客户=甲方集团
 产品=报价单
+开始日期=2026-12-08
 ```
+
+`NEW` 有**必填字段**（v6.23.3）：默认是日历 `start` 类别绑定的日期字段（通常叫
+"开始日期"），也可以在 `fields.json` 的字段项里用 `"required": true` 自己指定一个或多个。
+少写必填字段 → 整封拒收，回信点名缺哪个，不写库。
 
 ```text
 主题：pm_workbench FOLLOW K7p2Xq9v 3f9a12cd
@@ -287,17 +292,28 @@ mail reports --since 7d --out D:/备份/邮件
 **收信只走 TLS**：`tls: none` 直接拒绝（明文登录等于交授权码），证书用
 `create_default_context()` 校验。
 
-**`new` / `follow` 写库**：`remote.mode=apply` 且对应 `commands` 为 true 时才真写。
+**`new` 写库**：`remote.mode=apply` 且 `commands.new` 为 true 时才真写。
+
+**FOLLOW 只写跟进类字段**（`remote.follow_fields`，不写则默认「跟进记录 + 下一个跟进日期」）：
+邮件里写客户、金额、阶段这类主数据会被**整封拒绝**并回信列出允许的字段——主数据回工作台改。
+
+**回执带操作 id**：`操作：ab12cd34`（同一封的去重键前 8 位），可在 `logs/mail-*.log` 里定位。
+
+**太旧的邮件不执行**：`remote.max_age_hours`（默认 0 = 不检查）只看 `Date` 头，
+是粗粒度防线（可伪造），主要防"翻出几天前的旧指令再发一遍"。
 项目定位三级——8 位 id 前缀 → 标题全等 → 关键词模糊；**多命中不猜**，回信列出候选 id。
 写入时**先继承当前快照的全部字段**，再覆盖邮件里给的：只写一句话不会把客户名、金额
 这些列抹成空。回信只给三项：`快照：xxxxxxxx` / `状态：…` / `下次跟进：…`。
 
+**并发**：同一时刻只允许一轮处理（`logs/mail-remote.lock`，拿不到就退出并提示；
+超过 10 分钟的残留锁自动接管）——手动 `mail remote` 与常驻 `mail watch` 不会撞车。
+
 **幂等与节流（v6.22.14）**：指令合法时**先落 `Message-ID` 再写库**，回信失败也不会重复
-执行；`logs/mail-remote-seen.txt` 超过 5000 行只留最近一半。写库有频率上限
+执行；没有 `Message-ID` 时按「主题+正文前 512 字+Date+发件人」兜底去重；`logs/mail-remote-seen.txt` 超过 5000 行只留最近一半。写库有频率上限
 （`max_writes_per_hour` 20 / `max_writes_per_day` 50），错口令回信同一发件人每小时一次。
 
-**取信边界**：只取 `HEADER + TEXT`，**不拉附件**；单封超过 `max_mail_kb`（默认 256KB）
-直接跳过。`folder` / `processed_folder` / `subject_tag` 里不许有引号、反斜与换行。
+**取信边界**：只取 `HEADER + TEXT`，**不拉附件**；服务器不支持分段取时**直接跳过**
+（不回退整封，记 `remote_skip no_partial`）；单封超过 `max_mail_kb`（默认 256KB）跳过。`folder` / `processed_folder` / `subject_tag` 里不许有引号、反斜与换行。
 
 **备份**：`mail config --purge-backups` 清掉 `mail.json.*.bak`——历史备份里可能留着
 迁移前的明文授权码。

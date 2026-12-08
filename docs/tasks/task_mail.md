@@ -4,6 +4,7 @@
 > 验证方式：`uv run python -m pytest tests/test_runlog_mailer.py tests/test_mail_log.py -q`
 > 用途：动邮件相关的东西先读这里；口径与"哪些能做、哪些只留接口"都在本文。
 > 相关红线：AGENTS ①-11（不读仓库外配置）、②（危险动作）、⑨（可变框架）
+> 安全与边界评审（结论 + 待拍板）：[../mail-review.md](../mail-review.md)
 
 ## 1. 定位
 
@@ -81,19 +82,23 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 
 | 命令 | 用途 | 回信 |
 |---|---|---|
-| `模板`（别名 `template`） | 要一份"跟进填写模板" | 回一份照着填就能用的模板（字段来自 `fields.json`：`label`、是否多行、choices） |
-| `跟进 <项目选择器>` + 正文 | 给已有项目加一条跟进 | 回"已记录 + 快照 id + 该项目当前状态摘要（只到字段级）" |
+| `模板`（别名 `template`） | 要一份"新建填写模板" | 回一份照着填就能用的模板（字段来自 `fields.json`：`label`、是否多行、choices） |
+| `新建`（别名 `new`） + 正文 | 建一个新项目 | 回"已新建 + 项目 id 前 8 位 + 状态 / 下次跟进" |
+
+`新建` 的必填字段（v6.23.3，配置驱动、不写死字段名）：字段项里写
+`"required": true` 的即为必填；一个都没写时回落到 `calendar_dates` 里 `start`
+类别绑定的日期字段（通常就是"开始日期"）。缺必填字段 → **整封拒收、不写库**，
+回信点名缺哪个。
 
 `模板` 的样子（由配置生成，不写死字段名）：
 
 ```text
-跟进 <这里填项目：8 位 id 或标题关键词>
-（下面写这次跟进的内容，可多行）
+主题：pm_workbench NEW <你的口令> [标识]
+正文：每行一个 键=值（键用中文列名就行）
 
-—— 可选：逐字段写
-客户=甲方集团
-产品=报价单
-下次跟进=2026-12-15
+客户=
+产品=
+开始日期=
 ```
 
 回填后回信即可；字段键认 `fields.json` 的 `name` / 中文 `label` / 导入别名表；
@@ -106,9 +111,9 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 
 | 命令 | 现状 |
 |---|---|
-| `新建` | 有解析函数与建库函数（`Database.create_project`），默认关闭 |
+| `跟进`（FOLLOW） | 代码与测试保留，**当前不开放**：`COMMANDS` 标 `implemented=false`，配置里写 true 直接报错 |
 | `查` | 有解析函数与查询函数，默认关闭 |
-| `报表` | 留给 §5 的报表归档，默认关闭 |
+| `报表` | 不是邮件动词，只有 CLI 的 `mail reports`；老配置里的 `reports` 键静默忽略 |
 
 ### 4.3 启用哪些命令也由 mail.json 决定
 
@@ -119,8 +124,8 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
   "mailbox": "you@your-mail.com",
   "allowed_senders": ["you@qq.com"],
   "token": "<8~16 位，mail remote token 生成 16 位>",
-  "commands": {"template": true, "followup": true,
-               "create": false, "query": false, "reports": false},
+  "commands": {"template": true, "new": true,
+               "follow": false, "list": false},
   "folder": "INBOX",
   "processed_folder": "pm_workbench",
   "poll_minutes": 30,
@@ -221,9 +226,9 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 - [ ] 白名单外发信 → 无回信、无写库、日志只有 `remote_reject` 一条
 - [ ] 口令错 → 回信"口令不对"，库不变
 - [ ] `模板` 回信里的字段与 `fields.json` 一致（改配置后模板跟着变）
-- [ ] `跟进` 成功 → 回信含快照 id；桌面端能看到该快照且父指针正确
+- [ ] `新建` 缺必填字段（默认开始日期）→ 整封拒收、回信点名、库不变
 - [ ] 同一封邮件重跑一次 → 不重复写（`Message-ID` 日志生效）
-- [ ] `remote.commands.create=false` 时发 `新建` → 回"未启用"，库不变
+- [ ] `remote.commands.new=false` 时发 `新建` → 回"未启用"，库不变
 - [ ] 日志无正文、地址打码、超长截断
 
 ## 10. 待补信息
