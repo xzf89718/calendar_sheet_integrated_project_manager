@@ -10,7 +10,10 @@ import json
 
 import pytest
 
+from pm_workbench.tools.mail import command_core
 from pm_workbench.tools.mail import config_core
+from pm_workbench.tools.mail import mail_core
+from pm_workbench.tools.mail import remote_core
 
 
 def _conf(**over):
@@ -66,6 +69,52 @@ def test_check_file_passes_on_good_config(tmp_path):
     p.write_text(json.dumps(_conf(), ensure_ascii=False), encoding="utf-8")
     ok, lines = config_core.check_file(str(p))
     assert ok is True and "通过" in lines[0]
+
+
+def test_check_file_warns_about_plaintext_password(tmp_path):
+    """v6.24.0：授权码还躺在 mail.json 里 → 校验通过但给一句迁移提示。"""
+    data = _conf(password="明文码", password_source="file")
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    ok, lines = config_core.check_file(str(p))
+    assert ok is True
+    assert any("凭据管理器" in ln for ln in lines)
+
+
+def test_check_file_no_warning_when_password_not_in_file(tmp_path):
+    data = _conf(password="", password_source="keyring")
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    ok, lines = config_core.check_file(str(p))
+    assert ok is True and not any("凭据管理器" in ln for ln in lines)
+
+
+def test_old_short_token_is_refused():
+    """v6.24.0：8~15 位旧口令不再接受，报错里带"重新生成"。"""
+    data = _conf()
+    data["remote"]["token"] = "abcdef01"
+    problems = mail_core.validate(data)
+    assert any("16" in p and "mail remote token" in p for p in problems)
+
+
+def test_new_token_is_16_chars_and_valid():
+    import secrets
+    assert command_core.TOKEN_LEN == 16
+    data = _conf()
+    data["remote"]["token"] = secrets.token_hex(8)
+    assert len(data["remote"]["token"]) == 16
+    assert not any("token" in p for p in mail_core.validate(data))
+
+
+def test_stale_mail_window_defaults_to_72h():
+    """v6.24.0：max_age_hours 默认 72，不是"不检查"。"""
+    assert mail_core.TEMPLATE["remote"]["max_age_hours"] == 72
+    conf = {"remote": {"token": command_core.TOKEN_LEN * "x",
+                       "max_age_hours": 72}}
+    fresh = {"date": "Mon, 07 Dec 2026 10:00:00 +0800"}
+    assert remote_core.too_old(fresh, conf) is False
+    old = {"date": "Mon, 01 Dec 2026 10:00:00 +0800"}
+    assert remote_core.too_old(old, conf) is True
 
 
 def test_describe_file_works_without_password(tmp_path):

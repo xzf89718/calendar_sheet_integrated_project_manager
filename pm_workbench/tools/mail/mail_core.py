@@ -24,6 +24,7 @@ from typing import Any
 from pm_workbench.core.config import CFG
 from pm_workbench.core.errors import UserError
 from pm_workbench.core import notifier
+from pm_workbench.tools.mail import command_core
 from pm_workbench.tools.mail import mail_log
 
 
@@ -94,13 +95,13 @@ TEMPLATE = {
         "trend_months": 3,
     },
     # 邮件驱动的远程操作：默认全关。口令写在**主题**里：
-    # pm_workbench 动作 口令 [标识]（8~16 位，正文不放口令）。
+    # pm_workbench 动作 口令 [标识]（v6.24.0 起固定 16 位，正文不放口令）。
     "remote": {
         "enabled": False,
         "mode": "dry-run",
         "mailbox": "",
         "allowed_senders": [],
-        "token": "",          # 8~16 位；放在主题里，正文不放
+        "token": "",          # 16 位；放在主题里，正文不放
         # 主题必须以这个标记开头（v6.22.10）：不打开邮件也能按主题筛选
         "subject_tag": "pm_workbench",
         "commands": dict(DEFAULT_COMMANDS),
@@ -115,8 +116,9 @@ TEMPLATE = {
         "bad_token_replies_per_hour": 1,
         # 阶段 B（v6.23.1）：FOLLOW 只允许写这些字段；不写=跟进记录 + 下一个跟进日期
         "follow_fields": [],
-        # 邮件太旧就不执行（0 = 不检查）。只做粗粒度防线，Date 头可伪造。
-        "max_age_hours": 0,
+        # 邮件太旧就不执行（v6.24.0 起默认 72 小时；写 0 = 不检查，
+        # 但 0 等于放弃这条防线——Date 头可伪造，它只挡误操作与旧信重投）。
+        "max_age_hours": 72,
     },
 }
 
@@ -177,11 +179,23 @@ def resolve_password(data: dict) -> tuple:
     return "", ""
 
 
-# 生成一个新的远程口令（16 位十六进制，落在 8~16 位限制内），写进 mail.json
+# 授权码还留在 mail.json 明文里时给一句提示（v6.24.0）。返回 "" = 没问题。
+# 为什么只提示不改：明文位是给老配置留的兼容口子，自动搬会让"配置改了但
+# 我不知道"更难查；让人看见、自己决定迁不迁。
+def plaintext_password_warning(data: dict) -> str:
+    _pw, src = resolve_password(data)
+    if src != "file":
+        return ""
+    return ("授权码还存在 mail.json 的 password 里（明文，同机任何程序都读得到）。"
+            "建议 mail config --ask-password 存进系统凭据管理器，"
+            "然后把 mail.json 里的 password 删掉")
+
+
+# 生成一个新的远程口令（16 位十六进制 = 64 bit，写进 mail.json）
 def new_remote_token(path: "str | None" = None) -> str:
     import json
     import secrets
-    token = secrets.token_hex(8)      # 16 位十六进制，落在 8~16 位限制内
+    token = secrets.token_hex(command_core.TOKEN_LEN // 2)
     target = path or config_path()
     try:
         with open(target, encoding="utf-8") as f:
@@ -396,8 +410,12 @@ def validate(data: dict) -> list:
             out.append("remote.enabled=true 时必须填 remote.mailbox"
                        "（本邮箱地址，用于校验收件人）")
         token_len = len(str(rm.get("token") or ""))
-        if not 8 <= token_len <= 16:
-            out.append("remote.token 要 8~16 位（生成：mail remote token）")
+        if token_len == 0:
+            out.append("remote.token 还没生成（生成：mail remote token）")
+        elif token_len != command_core.TOKEN_LEN:
+            out.append(f"remote.token 要正好 {command_core.TOKEN_LEN} 位，"
+                       f"现在是 {token_len} 位——旧口令已不再支持，"
+                       "重新生成：mail remote token")
         if not (rm.get("allowed_senders") or []):
             out.append("remote.enabled=true 时 remote.allowed_senders "
                        "至少要一个发件人")

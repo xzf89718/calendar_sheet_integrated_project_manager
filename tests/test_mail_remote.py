@@ -3,7 +3,7 @@
 
 钉住六件事：
 ① 收信只走 TLS（明文 IMAP 直接拒绝）；
-② 主题必须是「标记 + 动作 + 口令」三件套；口令 8~16 位，正文里不再放口令；
+② 主题必须是「标记 + 动作 + 口令」三件套；口令固定 16 位，正文里不再放口令；
 ③ 三道身份关：白名单（外人不回信）、口令、收件人；转发/自动回复/列表一律丢；
    共享邮箱里没标记的厂家来信**静默忽略**（绝不回信）；
 ④ `TEMPLATE` 回信的字段清单来自 fields.json；`NEW` 才写库，dry-run 不写；
@@ -22,7 +22,7 @@ from pm_workbench.tools.mail import command_core, inbox_core, mail_core
 from pm_workbench.tools.mail import remote_core
 
 TAG = "pm_workbench"
-TOKEN = "t" * 8          # 口令允许 8~16 位
+TOKEN = "t" * 16         # v6.24.0 起口令固定 16 位
 
 
 @pytest.fixture()
@@ -145,10 +145,14 @@ def test_subject_without_token_is_rejected():
     assert "少了口令" in err
 
 
-def test_token_length_is_bounded():
-    assert "8~16" in command_core.parse_subject(f"{TAG} NEW short", TAG)[3]
+def test_token_must_be_exactly_16():
+    err = command_core.parse_subject(f"{TAG} NEW short", TAG)[3]
+    assert "16" in err
+    assert command_core.parse_subject(f"{TAG} NEW " + "x" * 8, TAG)[3]
+    assert command_core.parse_subject(f"{TAG} NEW " + "x" * 15, TAG)[3]
     assert command_core.parse_subject(f"{TAG} NEW " + "x" * 17, TAG)[3]
-    assert command_core.parse_subject(f"{TAG} NEW " + "x" * 8, TAG)[3] == ""
+    assert command_core.parse_subject(
+        f"{TAG} NEW " + "x" * command_core.TOKEN_LEN, TAG)[3] == ""
 
 
 def test_subject_tag_case_insensitive_and_brackets():

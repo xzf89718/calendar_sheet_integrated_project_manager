@@ -32,8 +32,9 @@ KEY_HELP = {
     "remote.mode": "dry-run（只回信不写库，默认）/ apply（真写库）",
     "remote.mailbox": "本邮箱地址，用于校验收件人是不是我们",
     "remote.allowed_senders": "发件人白名单（精确地址）；不在名单直接丢弃、不回信",
-    "remote.token": "指令口令，8~16 位（mail remote token 生成 16 位）。写在**主题**里："
-                    "`pm_workbench 动作 口令 [标识]`；正文不放口令",
+    "remote.token": "指令口令，**固定 16 位**（mail remote token 生成，64 bit）。"
+                    "写在**主题**里：`pm_workbench 动作 口令 [标识]`；正文不放口令。"
+                    "旧配置里的 8~15 位口令已不再接受，重新生成一次即可",
     "remote.commands": "逐项开关（唯一来源是代码里的 COMMANDS 表）："
                        "只有 template / new 开放；follow / list 暂不开放，"
                        "配成 true 会直接报错",
@@ -47,6 +48,8 @@ KEY_HELP = {
     "remote.max_writes_per_hour": "每小时最多真写库几次（默认 20，超了只回信不写）",
     "remote.max_writes_per_day": "每天最多真写库几次（默认 50）",
     "remote.bad_token_replies_per_hour": "同一发件人每小时最多回几封「口令不对」（默认 1）",
+    "remote.max_age_hours": "邮件比这更旧就不执行（默认 72 小时；0 = 不检查）。"
+                            "只看 Date 头，挡误操作与旧信重投，不是防伪造",
 }
 
 
@@ -150,4 +153,8 @@ def check_file(path: str) -> tuple:
     problems = mail_core.validate(data)
     if problems:
         return (False, ["· " + p for p in problems])
-    return (True, ["配置校验通过：没有发现问题"])
+    lines = ["配置校验通过：没有发现问题"]
+    warn = mail_core.plaintext_password_warning(data)
+    if warn:
+        lines.append("提示：" + warn)
+    return (True, lines)
