@@ -21,6 +21,10 @@ VERB_ALIASES = {
 # 本期只允许执行这两个（配置还能再关）；follow / list 只留接口
 IMPLEMENTED = ("template", "new")
 
+# 口令长度（v6.24.0 起固定 16 位）：唯一的口令来源是主题，长度就是熵。
+# 8 位十六进制只有 32 bit，且开源后标记 / 格式全公开，只剩口令是秘密。
+TOKEN_LEN = 16
+
 # 签名与引用块的分隔特征（v6.22.5）：常见客户端都会带，
 # 混进"跟进记录"里就是脏数据，必须在解析前切掉。
 _SIG_LINES = frozenset({
@@ -92,9 +96,12 @@ def parse_subject(subject: str, tag: str) -> tuple:
                             f"TEMPLATE / NEW / FOLLOW / LIST")
     token = parts[1] if len(parts) > 1 else ""
     if not token:
-        return ("", "", "", f"主题里少了口令：写成 {tag} {word} <8~16位口令>")
-    if not 8 <= len(token) <= 16:
-        return ("", "", "", f"口令要 8~16 位，现在是 {len(token)} 位")
+        return ("", "", "",
+                f"主题里少了口令：写成 {tag} {word} <{TOKEN_LEN}位口令>")
+    if len(token) != TOKEN_LEN:
+        return ("", "", "",
+                f"口令要正好 {TOKEN_LEN} 位，现在是 {len(token)} 位"
+                "（重新生成：mail remote token）")
     if len(parts) > 3:
         return ("", "", "", "主题最多四段：标记 动作 口令 标识；标识里不能有空格")
     ident = parts[2] if len(parts) > 2 else ""
