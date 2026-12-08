@@ -577,3 +577,93 @@ def test_help_window_close_button_clears_reference(app):
     app._hot_help()                    # 还能再开
     assert app._help_win is not None
     app._help_win.close()
+
+
+# ---------- v6.25.0：视图切换（F2/F3/F4）与搜索默认走 FTS ----------
+
+def test_switch_view_table_then_calendar_then_back(app):
+    """切视图 = 拆部件重建：日历在/不在、树在/不在都要跟着换，且不报错。"""
+    assert app.view == "aggregate"
+    app.switch_view("table")
+    app.update_idletasks()
+    assert app.view == "table"
+    assert app.cal is None, "仅表格视图不该建日历"
+    assert app.tree.winfo_exists()
+    assert "仅表格" in app.title()
+
+    app.switch_view("calendar")
+    app.update_idletasks()
+    assert app.view == "calendar"
+    assert app.cal is not None and app.cal.winfo_exists()
+    assert "仅日历" in app.title()
+    # 仅日历视图只有两件顶层子部件：底部按钮行 + 日历
+    assert len(app.winfo_children()) == 2
+
+    app.switch_view("aggregate")
+    app.update_idletasks()
+    assert app.view == "aggregate"
+    assert app.cal is not None and app.tree.winfo_exists()
+    assert "仅" not in app.title()
+    app.switch_view("bogus")            # 不认识的视图名：什么都不做
+    assert app.view == "aggregate"
+
+
+def test_switch_view_drops_help_window_reference(app):
+    """弹窗是根窗口子部件，重建时被销毁——引用必须跟着清空。"""
+    app._hot_help()
+    assert app._help_win is not None
+    app.switch_view("table")
+    app.update_idletasks()
+    assert app._help_win is None
+    app._hot_help()                     # 还能再开（不会去碰已销毁的窗）
+    assert app._help_win is not None
+    app._help_win.close()
+
+
+def test_fts_checkbox_follows_config(tmp_path, monkeypatch):
+    """search.fts_search=true 时启动就勾上，不用每次手点。"""
+    import json
+
+    import conftest
+    from pm_workbench.core import config as _config
+    data = conftest.minimal_config_data(
+        search={"fts": True, "fts_search": True})
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    conftest._patch_cfg(monkeypatch, _config.Config(path=str(p)))
+    from pm_workbench.ui import app as _gui
+    a = _gui.WorkbenchWindow(db_path=str(tmp_path / "fts.db"))
+    try:
+        a.update_idletasks()
+        assert a.fts_var.get() is True
+    finally:
+        a.destroy()
+
+
+def test_fts_checkbox_defaults_off(app):
+    assert app.fts_var.get() is False
+
+
+def test_search_hotkey_is_inert_in_calendar_view(app):
+    """仅日历视图没有搜索框：Ctrl+F 不能炸（v6.25.0 修的空引用）。"""
+    app.switch_view("calendar")
+    app.update_idletasks()
+    app._hot_search()                   # 以前这里 AttributeError: search_btn
+    app._hot_clear()
+    assert app._search_popup is None
+
+
+def test_view_hotkeys_are_really_bound(app):
+    """F2/F3/F4 必须真的绑在窗口上（不只是 handler 能调）。"""
+    app.update()
+    app.focus_force()
+    app.update()
+    app.event_generate("<F4>")
+    app.update()
+    assert app.view == "table"
+    app.event_generate("<F3>")
+    app.update()
+    assert app.view == "calendar"
+    app.event_generate("<F2>")
+    app.update()
+    assert app.view == "aggregate"

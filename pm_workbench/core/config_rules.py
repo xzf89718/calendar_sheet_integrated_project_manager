@@ -321,6 +321,14 @@ def validate_config_issues(data: object) -> list[dict]:
         if fts is not None and not isinstance(fts, bool):
             add("search.fts", "search.fts 只能是 true / false",
                 "关掉就不建全文索引，搜索走逐行 LIKE")
+        # v6.25.0：搜索框默认状态。索引没建时勾了也没用，所以先看 fts
+        fts_search = sec.get("fts_search")
+        if fts_search is not None and not isinstance(fts_search, bool):
+            add("search.fts_search", "search.fts_search 只能是 true / false",
+                "true = 搜索框默认勾上「索引搜正文」")
+        elif fts_search and fts is False:
+            add("search.fts_search", "search.fts=false 时 fts_search 没有意义",
+                "索引都没建，勾了也只会走 LIKE；把其中一项改掉")
         list_fields = sec.get("fts_fields")
         if list_fields is not None:
             if not isinstance(list_fields, list) or not list_fields:

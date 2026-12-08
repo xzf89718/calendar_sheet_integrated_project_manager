@@ -468,7 +468,8 @@ mail             # 真发
 "search": {
   "fields": ["customer", "city"],
   "fts": true,
-  "fts_fields": ["brief", "followup_note"]
+  "fts_fields": ["brief", "followup_note"],
+  "fts_search": true
 }
 ```
 
@@ -477,6 +478,7 @@ mail             # 真发
 | `fts` | `true`（默认） | 建 `snapshots_fts`（FTS5 trigram），`--fts` 能搜正文（**只看当前快照**，不含历史）；库体积约 **+32%**（30 万条实测 225→298 MB） |
 | `fts` | `false` | **不建索引**，`--deep` 全部退回逐行 `LIKE`（结果一样，慢；库不增大） |
 | `fts_fields` | 字段名数组 | 索引**哪几列**。不写 = 所有 `text` / `longtext` 字段。只有这两种类型能进，写别的会被 `quick_config check` 拦下 |
+| `fts_search` | `true`（v6.25.0，默认 `false`） | 主窗口的「索引搜正文」复选框**启动时默认勾上**。以前每次打开都要手点一次；勾了就走 FTS，没勾走逐行 `LIKE`。`fts=false` 时写 true 会被 `quick_config check` 拦下 |
 
 **建议只索引自由文本**：`brief`（简述）、`followup_note`（跟进记录）、`fail_reason`（失败原因）
 这类语义密度高的长文本；`customer` / `city` / `product` / `status` 短名且取值高度重复，

@@ -293,6 +293,10 @@ class Config:
                            (data.get("search", {}).get("fts_fields") or _long)]
         self.search_fields = data.get("search", {}).get(
             "fields", self.names)
+        # 搜索框默认勾不勾「索引搜正文」（v6.25.0）：search.fts_search，缺省关。
+        # 以前每次启动都是关的，想用就得手点一下；写进配置就不用反复点。
+        self.fts_search_default = bool(
+            data.get("search", {}).get("fts_search", False))
         # timeline 分析模块配置（v3.8.4）：基准日期列 + 派生「最近跟进」
         # 列名 + 基准绘图模式（line=两日期连线 / spot=单日期画点）+
         # 基准四行配色。缺省从 calendar_dates 法定三类推导日期列。

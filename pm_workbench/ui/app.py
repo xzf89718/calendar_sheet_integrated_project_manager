@@ -86,14 +86,10 @@ class WorkbenchWindow(tk.Tk):
                 raise SystemExit(1)
         else:
             self.db = Database(self.db_path)
-        # 视图模式（v3.2.0）：启动时定、运行中不切换、不回写配置。
+        # 视图模式（v3.2.0；v6.25.0 起可按 F2/F3/F4 在运行中切换）。
         # view 已在入口按 命令行 --view > fields.json 缺省 > aggregate
         # 解析过；标题栏加视图标注，避免"界面怎么变了"的困惑
         self.view = view if view in VIEWS else "aggregate"
-        _view_mark = {"calendar": "仅日历", "table": "仅表格"}.get(self.view)
-        self._base_title = CFG.product_name + (
-            f" \u2014\u2014 [{_view_mark}]" if _view_mark else "")
-        self.title(self._base_title)   # 收藏夹模式时标题栏再追加夹名
         # 窗口按屏幕自适应：留边距，保证底部按钮一启动就可见（尺寸可配置）
         win = CFG.window
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
@@ -111,6 +107,22 @@ class WorkbenchWindow(tk.Tk):
         self.fav_coll: tuple | None = None   # (collection_id, name)
         # F1 速查窗（v6.19.1）：留着引用才能"再按一次就关"；None = 没开着
         self._help_win: "ShortcutHelp | None" = None
+        # 搜索弹窗 / 收藏夹面板的引用同样留着（视图切换时要清）
+        self._search_popup: "SearchPopup | None" = None
+        self._fav_dialog: Any = None
+        self._apply_view_title()
+        self._build_view_body()
+
+    # 标题栏带视图标注：切换视图时重算，避免"界面怎么变了"的困惑
+    def _apply_view_title(self) -> None:
+        _mark = {"calendar": "仅日历", "table": "仅表格"}.get(self.view)
+        self._base_title = CFG.product_name + (
+            f" \u2014\u2014 [{_mark}]" if _mark else "")
+        self.title(self._base_title)   # 收藏夹模式时标题栏再追加夹名
+
+    # 按 self.view 建"视图相关"的全部部件。视图切换（v6.25.0）靠拆了重建，
+    # 所以这里只放"随视图变化"的部分：数据库连接、字体、收藏夹状态都不动。
+    def _build_view_body(self) -> None:
         # ---- 上半：通用日历（v3.2.0 仅表格模式不创建） ----
         self.cal: CalendarWidget | None = None
         if self.view != "table":
@@ -120,8 +132,7 @@ class WorkbenchWindow(tk.Tk):
                 on_entry_click=self._open_project,   # 点条目 -> 看项目
                 on_day_click=self._open_day,     # 点日期/还有N条 -> 当天明细
                 # v3.4.2 分视图：纯日历吃满窗口、可放开条数；聚合/周报
-                # 格子行高有限，保持紧凑。视图在构造时一次性确定，
-                # 此处按视图选值即可，无需运行时切换。
+                # 格子行高有限，保持紧凑。
                 max_per_day=(CFG.cal_ui.get("max_per_day_view", 5)
                              if self.view == "calendar"
                              else CFG.cal_ui.get("max_per_day", 1)),
@@ -151,6 +162,35 @@ class WorkbenchWindow(tk.Tk):
             # 仅日历模式：无表格无按钮行，只需日期哨兵（日历开着过夜自动翻新）
             self._last_seen_date: "date | None" = None
             self._after_keep("date_watch", 60 * 1000, self._date_watch_loop)
+
+    # 切换视图（v6.25.0，F2/F3/F4）：视图决定"建哪些部件"，所以做法是
+    # 拆掉根窗口的全部子部件、按新视图重建。数据库连接、收藏夹模式、
+    # 列筛选配置都留着；分页回到第一页（列宽/排序是渲染态，重建即复位）。
+    def switch_view(self, view: str) -> None:
+        if view not in VIEWS or view == self.view:
+            return
+        # 速查窗 / 搜索框 / 收藏夹面板都是根窗口的子部件，重建时一起没；
+        # 先把引用清掉，免得后续代码去碰已经销毁的窗
+        for name in ("_search_popup", "_help_win", "_fav_dialog"):
+            setattr(self, name, None)
+        # 仅日历视图没有按钮行与收藏夹横幅：留在"收藏夹模式"里等于看不见的
+        # 筛选条件，切过去就退出
+        if view == "calendar":
+            self.fav_ids = None
+            self.fav_coll = None
+        for key in list(getattr(self, "_after_ids", {})):
+            self._after_drop(key)
+        for w in self.winfo_children():
+            w.destroy()
+        self.cal = None
+        self.view = view
+        self._apply_view_title()
+        self._build_view_body()
+        if self.fav_coll is not None:
+            self._fav_chrome()
+        self.update_idletasks()
+        if self.cal is not None:      # 仅日历视图没有 _build_list 的首次加载
+            self.reload()
 
     # ---------- 定时器（v6.6.1） ----------
     # 每分钟/每半小时的 after 原来没人 cancel，窗口销毁后照样触发，Tk 只好
@@ -257,7 +297,8 @@ class WorkbenchWindow(tk.Tk):
                                     command=self._open_search)
         self.search_btn.pack(side="right", padx=4)
         # 走全文索引搜正文/简述（v6.15.0）。默认关：保持原有"搜当前快照的列"语义。
-        self.fts_var = tk.BooleanVar(value=False)
+        self.fts_var = tk.BooleanVar(value=bool(getattr(
+            CFG, "fts_search_default", False)))
         self.fts_chk = tk.Checkbutton(
             btns, text="索引搜正文", variable=self.fts_var,
             command=self._on_fts_toggle,
@@ -266,7 +307,7 @@ class WorkbenchWindow(tk.Tk):
         self.search_var = tk.StringVar()
         # 防抖：停手 300ms 后才过滤。输入法合成期间界面不动，
         # 避免 Tk+中文IME 的合成串被重绘打断（按"-"吐出旧文字的病根）
-        self._search_popup: "SearchPopup | None" = None
+        self._search_popup = None
         self.search_var.trace_add("write", self._search_changed)
         # 提示单独一行，放在按钮行下方（保留引用：收藏夹横幅要插在
         # 它前面，保证小窗口下横幅不被挤出可视区——v2.7.2 修复）
@@ -428,6 +469,9 @@ class WorkbenchWindow(tk.Tk):
             ("<Control-t>", lambda e: self._hot_today()),
             ("<F5>", lambda e: self._hot_refresh()),
             ("<F1>", lambda e: self._hot_help()),
+            ("<F2>", lambda e: self._hot_view("aggregate")),
+            ("<F3>", lambda e: self._hot_view("calendar")),
+            ("<F4>", lambda e: self._hot_view("table")),
             ("<Escape>", lambda e: self._hot_escape()),
         ]
         for seq, fn in binds:
@@ -444,8 +488,8 @@ class WorkbenchWindow(tk.Tk):
             self._new_project()
 
     def _hot_search(self) -> None:
-        if self._typing():
-            return
+        if self._typing() or self.view == "calendar":
+            return                      # 仅日历视图没有搜索框（v6.25.0）
         self._open_search()
         # 打开弹窗后把光标放进输入框，直接打字即可
         popup = self._search_popup
@@ -453,8 +497,8 @@ class WorkbenchWindow(tk.Tk):
             popup._entry.focus_set()
 
     def _hot_clear(self) -> None:
-        if self._typing():
-            return
+        if self._typing() or self.view == "calendar":
+            return                      # 仅日历视图没有筛选行（v6.25.0）
         self.search_var.set("")
         self._clear_filters()
         self._update_search_btn()
@@ -480,6 +524,12 @@ class WorkbenchWindow(tk.Tk):
     def _hot_refresh(self) -> None:
         if not self._typing():
             self.reload()
+
+    # 视图切换（v6.25.0）：F2 聚合 / F3 仅日历 / F4 仅表格。
+    # 走 switch_view() 拆了重建，与命令行 --view 用的是同一套构建代码。
+    def _hot_view(self, view: str) -> None:
+        if not self._typing():
+            self.switch_view(view)
 
     def _hot_escape(self) -> None:
         if self._typing():
@@ -1036,8 +1086,8 @@ class WorkbenchWindow(tk.Tk):
 
     def _fav_hotkey(self, ev: tk.Event, alt: bool = False) -> None:
         keysym = getattr(ev, "keysym", "")
-        if not keysym.isdigit():
-            return
+        if not keysym.isdigit() or self.view == "calendar":
+            return                      # 仅日历视图没有收藏夹横幅（v6.25.0）
         # 输入框里打字时不抢快捷键（搜索框/编辑器都是 Entry/Text）
         w = self.focus_get()
         if w is not None and w.winfo_class() in (
@@ -1305,6 +1355,7 @@ SHORTCUTS = (
     ("Ctrl+S", "导出（格式按 fields.json 配置）"),
     ("Ctrl+T", "日历回到今天"),
     ("F5", "刷新列表"),
+    ("F2 / F3 / F4", "切换视图：聚合 / 仅日历 / 仅表格"),
     ("Ctrl+0", "退出收藏夹模式"),
     ("Ctrl+1~9", "进入第 N 个静态收藏夹"),
     ("Alt+1/2/3", "动态收藏夹：逾期 / 今日 / 本周"),
