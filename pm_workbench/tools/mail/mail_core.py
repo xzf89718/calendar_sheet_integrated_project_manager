@@ -111,6 +111,10 @@ TEMPLATE = {
         "max_writes_per_hour": 20,
         "max_writes_per_day": 50,
         "bad_token_replies_per_hour": 1,
+        # 阶段 B（v6.23.1）：FOLLOW 只允许写这些字段；不写=跟进记录 + 下一个跟进日期
+        "follow_fields": [],
+        # 邮件太旧就不执行（0 = 不检查）。只做粗粒度防线，Date 头可伪造。
+        "max_age_hours": 0,
     },
 }
 
@@ -405,6 +409,13 @@ def validate(data: dict) -> list:
         if "subject_tag" in rm and not str(rm.get("subject_tag") or "").strip():
             out.append("remote.subject_tag 不能写成空串"
                        "（主题靠它筛选；不写就默认 pm_workbench）")
+    names = {f.get("name") for f in data.get("fields", []) if isinstance(f, dict)}
+    for field in (rm.get("follow_fields") or []):
+        if names and str(field) not in names:
+            out.append(f"remote.follow_fields 里没有这个字段：{field}")
+    age = rm.get("max_age_hours")
+    if age is not None and not (isinstance(age, int) and 0 <= age <= 8760):
+        out.append(f"remote.max_age_hours 要写 0~8760 的整数（0=不检查），现在是 {age!r}")
     if str(rm.get("mode") or "dry-run") not in ("dry-run", "apply"):
         out.append(f"remote.mode 只能是 dry-run / apply，现在是 {rm.get('mode')!r}")
     cmds = rm.get("commands")
@@ -531,6 +542,11 @@ def load_config(path: "str | None" = None) -> dict:
                 (data.get("remote") or {}).get("max_writes_per_day") or 50),
             "bad_token_replies_per_hour": int(
                 (data.get("remote") or {}).get("bad_token_replies_per_hour") or 1),
+            "follow_fields": [str(x) for x in
+                              ((data.get("remote") or {}).get("follow_fields")
+                               or [])],
+            "max_age_hours": int(
+                (data.get("remote") or {}).get("max_age_hours") or 0),
         },
         "digest": {
             "sections": [x for x in ((data.get("digest") or {}).get("sections")

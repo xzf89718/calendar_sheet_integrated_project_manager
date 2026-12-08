@@ -761,3 +761,100 @@ def test_empty_message_id_still_dedupes(tmp_path, cfg, logs, monkeypatch):
         db.close()
     assert first["processed"] == 1
     assert second["processed"] == 0       # 同一内容不会被处理两次
+
+
+# ---------- v6.23.1 阶段 B：字段白名单 / 操作 id / 太旧的邮件 ----------
+def test_follow_rejects_main_data_fields(tmp_path, cfg, logs, monkeypatch):
+    """B1：FOLLOW 只允许写跟进类字段，客户/金额这类主数据必须回工作台改。"""
+    db = _db(tmp_path, cfg, "b1.db")
+    try:
+        pid = db.create_project(manufacturer="甲", customer="客户甲")
+        db.add_snapshot(pid, manufacturer="甲", customer="客户甲")
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append((subj, body)))
+        action, reason = remote_core.handle(
+            db, _apply_conf(commands={"template": True, "new": True,
+                                      "follow": True}),
+            _msg(subject=f"{TAG} FOLLOW {TOKEN} {pid[:8]}",
+                 body="客户=篡改客户\n跟进一句"), dry_run=False)
+        assert (action, reason) == ("rejected", "follow_error")
+        assert "不允许远程写" in replies[0][1]
+        assert "FOLLOW 只允许写" in replies[0][1]
+        cur = db.get_current(pid)
+        assert cur["customer"] == "客户甲"        # 主数据没被改
+    finally:
+        db.close()
+
+
+def test_follow_allows_note_and_next_date(tmp_path, cfg, logs, monkeypatch):
+    db = _db(tmp_path, cfg, "b1b.db")
+    try:
+        pid = db.create_project(manufacturer="甲", customer="客户甲")
+        db.add_snapshot(pid, manufacturer="甲", customer="客户甲")
+        monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+        action, reason = remote_core.handle(
+            db, _apply_conf(commands={"template": True, "new": True,
+                                      "follow": True}),
+            _msg(subject=f"{TAG} FOLLOW {TOKEN} {pid[:8]}",
+                 body="下次跟进=2026-12-20\n电话沟通一次"), dry_run=False)
+        assert (action, reason) == ("written", "follow")
+        cur = db.get_current(pid)
+        assert cur["next_followup"] == "2026-12-20"
+        assert "电话沟通一次" in str(cur["followup_note"])
+    finally:
+        db.close()
+
+
+def test_receipt_carries_operation_id(tmp_path, cfg, logs, monkeypatch):
+    """B2：回执带「操作：xxxxxxxx」，能在流水账里定位同一封。"""
+    db = _db(tmp_path, cfg, "op.db")
+    try:
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append(body))
+        remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}", body="客户=甲方",
+                 message_id="<opid@x>"), dry_run=False)
+        assert "操作：" in replies[0]
+        expect = remote_core.op_id(_msg(message_id="<opid@x>"))
+        assert expect in replies[0]
+    finally:
+        db.close()
+
+
+def test_stale_mail_is_rejected_when_window_set(cfg, logs, monkeypatch):
+    """C-B1：设了 max_age_hours 后，太旧的邮件不执行。"""
+    conf = _conf()
+    conf["remote"]["max_age_hours"] = 24
+    replies = []
+    monkeypatch.setattr(remote_core, "reply",
+                        lambda conf_, msg, subj, body: replies.append(subj))
+    old_msg = _msg(date="Mon, 01 Jan 2024 09:00:00 +0800")
+    action, reason = remote_core.handle(None, conf, old_msg, dry_run=True)
+    assert (action, reason) == ("rejected", "stale")
+    assert replies == ["邮件太旧，没有执行"]
+
+
+def test_fresh_mail_passes_window(cfg, logs, monkeypatch):
+    from email.utils import formatdate
+    conf = _conf()
+    conf["remote"]["max_age_hours"] = 24
+    monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+    fresh = _msg(date=formatdate(localtime=True))
+    action, reason = remote_core.handle(None, conf, fresh, dry_run=True)
+    assert action == "replied" and reason == "template"
+
+
+def test_validate_follow_fields_and_age():
+    problems = mail_core.validate({
+        "protocol": "imap", "host": "h", "user": "u@x.com", "password": "x",
+        "to": ["a@x.com"],
+        "fields": [{"name": "note", "label": "备注", "type": "text"}],
+        "remote": {"enabled": True, "mailbox": "u@x.com",
+                   "allowed_senders": ["u@x.com"], "token": TOKEN,
+                   "follow_fields": ["不存在的列"], "max_age_hours": 99999}})
+    text = " ".join(problems)
+    assert "follow_fields 里没有这个字段" in text
+    assert "max_age_hours" in text

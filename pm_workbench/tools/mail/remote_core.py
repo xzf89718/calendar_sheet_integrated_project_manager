@@ -187,6 +187,44 @@ def reply(conf: dict, msg: dict, subject: str, body: str) -> str:
                           references=msg_id or None)
 
 
+# FOLLOW 允许远程写的字段（B1）：默认「跟进记录 + 下一个跟进日期」
+def follow_allowed_fields(conf: dict) -> list:
+    raw = [str(x) for x in ((conf.get("remote") or {}).get("follow_fields") or [])]
+    if raw:
+        return raw
+    from pm_workbench.core.config import CFG
+    out = []
+    note = getattr(CFG, "note_field", "") or ""
+    if note:
+        out.append(note)
+    nxt = str((getattr(CFG, "timeline", {}) or {}).get("next") or "")
+    if nxt:
+        out.append(nxt)
+    return out
+
+
+# 邮件太旧就不执行（C-B1）：只看 Date 头，粗粒度防线（可伪造，默认可关）
+def too_old(msg: dict, conf: dict) -> bool:
+    hours = int((conf.get("remote") or {}).get("max_age_hours") or 0)
+    if hours <= 0:
+        return False
+    from datetime import timezone
+    from email.utils import parsedate_to_datetime
+    try:
+        sent = parsedate_to_datetime(str(msg.get("date") or ""))
+    except (TypeError, ValueError):
+        return False
+    if sent.tzinfo is None:
+        sent = sent.replace(tzinfo=timezone.utc)
+    age = (datetime.now(timezone.utc) - sent).total_seconds() / 3600
+    return age > hours
+
+
+# 操作 id（B2）：回执里带这个，方便在 logs/mail-*.log 里定位同一封
+def op_id(msg: dict) -> str:
+    return dedupe_key(msg)[:8]
+
+
 # 处理一封邮件：返回 (动作, 说明)，用于终端输出与日志
 # 回信失败不许中断整轮：记一笔，继续处理下一封
 def _safe_reply(conf: dict, msg: dict, subject: str, body: str) -> bool:
@@ -234,6 +272,14 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
                         message_id=mail_log.hash_id(msg.get("message_id")),
                         sender=msg.get("from"))
         return ("ignored", reason)
+    if too_old(msg, conf):
+        remember(dedupe_key(msg))
+        mail_log.record("remote_reject", reason="stale",
+                        message_id=mail_log.hash_id(msg.get("message_id")))
+        _safe_reply(conf, msg, "邮件太旧，没有执行",
+                    "这封邮件超过允许的时间（remote.max_age_hours），"
+                    "请重新发一封新的。")
+        return ("rejected", "stale")
     tag = str((conf.get("remote") or {}).get("subject_tag") or "").strip()
     parsed = command_core.parse(msg.get("body") or "",
                                 subject=str(msg.get("subject") or ""), tag=tag)
@@ -303,7 +349,8 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
         _safe_reply(conf, msg, "已新建项目",
                     "项目：" + pid[:8]
                     + " / 状态：" + (extra.get("status") or "（未填）")
-                    + " / 下次跟进：" + (extra.get("next") or "（未填）"))
+                    + " / 下次跟进：" + (extra.get("next") or "（未填）")
+                    + " / 操作：" + op_id(msg))
         return ("written", "new")
 
     if verb == "follow":
@@ -321,7 +368,8 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
                             command="follow")
             return ("rejected", "rate_limited")
         try:
-            pid, sid, extra = _apply_followup(db, parsed)
+            pid, sid, extra = _apply_followup(
+                db, parsed, follow_allowed_fields(conf))
         except UserError as e:
             mail_log.record("remote_err", command="follow", reason=e.message)
             _safe_reply(conf, msg, "跟进没写成",
@@ -333,7 +381,8 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
         _safe_reply(conf, msg, "已记录跟进",
                     "快照：" + sid[:8]
                     + " / 状态：" + (extra.get("status") or "（未填）")
-                    + " / 下次跟进：" + (extra.get("next") or "（未填）"))
+                    + " / 下次跟进：" + (extra.get("next") or "（未填）")
+                    + " / 操作：" + op_id(msg))
         return ("written", "follow")
     return ("ignored", "unknown_verb")
 
@@ -359,9 +408,19 @@ def _apply_new(db: Any, parsed: dict) -> tuple:
 
 
 # 真正写库：定位项目 + 追加一条快照（正文落到"跟进记录"列）
-def _apply_followup(db: Any, parsed: dict) -> tuple:
+def _apply_followup(db: Any, parsed: dict,
+                    allowed: "list | None" = None) -> tuple:
     from pm_workbench.core.config import CFG
 
+    wanted = dict(parsed.get("fields") or {})
+    if allowed is not None:
+        bad = [k for k in wanted if k not in allowed]
+        if bad:
+            names = "、".join(bad)
+            raise UserError(
+                f"这封邮件想改的字段不允许远程写：{names}",
+                "FOLLOW 只允许写：" + "、".join(allowed)
+                + "；客户/金额/阶段这类主数据请回工作台改")
     key = str(parsed.get("key") or "").strip()
     if not key:
         raise UserError("没写项目", "第一行写成 `follow <8 位 id 或标题关键词>`")
@@ -393,7 +452,15 @@ def _apply_followup(db: Any, parsed: dict) -> tuple:
     changed = dict(parsed.get("fields") or {})
     note_field = getattr(CFG, "note_field", "")
     text = str(parsed.get("body") or "").strip()
-    if text and note_field:
+    if text:
+        if not note_field:
+            raise UserError("认不出「跟进记录」是哪一列",
+                            "在 fields.json 里把跟进正文那列命名为约定名，"
+                            "或跑 quick_config upgrade --note-field <字段名>")
+        if allowed is not None and note_field not in allowed:
+            raise UserError(
+                f"正文写的「{note_field}」不在允许远程写的字段里",
+                "FOLLOW 只允许写：" + "、".join(allowed))
         changed[note_field] = text
     if not changed:
         raise UserError("这封邮件没内容", "正文写一句跟进内容，或按模板逐字段写")
