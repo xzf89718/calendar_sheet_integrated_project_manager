@@ -124,8 +124,8 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
   "mailbox": "you@your-mail.com",
   "allowed_senders": ["you@qq.com"],
   "token": "<8~16 位，mail remote token 生成 16 位>",
-  "commands": {"template": true, "followup": true,
-               "create": false, "query": false, "reports": false},
+  "commands": {"template": true, "new": true,
+               "follow": false, "list": false},
   "folder": "INBOX",
   "processed_folder": "pm_workbench",
   "poll_minutes": 30,
@@ -226,9 +226,9 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 - [ ] 白名单外发信 → 无回信、无写库、日志只有 `remote_reject` 一条
 - [ ] 口令错 → 回信"口令不对"，库不变
 - [ ] `模板` 回信里的字段与 `fields.json` 一致（改配置后模板跟着变）
-- [ ] `跟进` 成功 → 回信含快照 id；桌面端能看到该快照且父指针正确
+- [ ] `新建` 缺必填字段（默认开始日期）→ 整封拒收、回信点名、库不变
 - [ ] 同一封邮件重跑一次 → 不重复写（`Message-ID` 日志生效）
-- [ ] `remote.commands.create=false` 时发 `新建` → 回"未启用"，库不变
+- [ ] `remote.commands.new=false` 时发 `新建` → 回"未启用"，库不变
 - [ ] 日志无正文、地址打码、超长截断
 
 ## 10. 待补信息
