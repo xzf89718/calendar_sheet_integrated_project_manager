@@ -181,7 +181,8 @@ def test_unknown_field_is_reported(cfg):
 
 def test_template_uses_subject_and_lists_fields(cfg):
     text = command_core.render_template()
-    assert "pm_workbench FOLLOW <口令> <项目标识>" in text
+    assert "pm_workbench NEW <你的口令>" in text
+    assert "FOLLOW 与 LIST 暂不开放" in text
     assert "客户" in text                # 中文列名来自 fields.json
     assert "口令=" not in text           # 正文不再要口令
 
@@ -321,7 +322,7 @@ def test_run_once_replies_to_template_and_never_writes(tmp_path, cfg, logs,
         db.close()
     assert result["processed"] == 1
     assert replies and replies[0][0] == "跟进模板"
-    assert "pm_workbench FOLLOW <口令> <项目标识>" in replies[0][1]
+    assert "pm_workbench NEW <你的口令>" in replies[0][1]
     assert "pm_workbench" in fake.copied       # 挪进已处理夹
 
 
@@ -375,15 +376,16 @@ def test_watch_runs_rounds_and_stops(tmp_path, cfg, logs, monkeypatch):
 
 
 # ---------- 两个命令 ----------
-def test_disabled_command_replies_not_enabled(tmp_path, cfg, logs, monkeypatch):
+def test_follow_is_not_openable(tmp_path, cfg, logs, monkeypatch):
+    """FOLLOW 的代码还在，但**不开放**：发到只回"未开放"，不执行。"""
     replies = []
     monkeypatch.setattr(remote_core, "reply",
                         lambda conf, msg, subj, body: replies.append(subj))
     action, reason = remote_core.handle(
         None, _conf(), _msg(subject=f"{TAG} FOLLOW {TOKEN}", body="aaaa1111"),
         dry_run=True)
-    assert (action, reason) == ("rejected", "disabled")
-    assert replies == ["命令未启用：follow"]
+    assert (action, reason) == ("rejected", "not_implemented")
+    assert replies == ["命令未开放：follow"]
 
 
 def test_new_writes_project(tmp_path, cfg, logs, monkeypatch):
@@ -442,46 +444,43 @@ def _follow_msg(key, body):
     return _msg(subject=f"{TAG} FOLLOW {TOKEN}", body=f"{key}\n{body}")
 
 
-def test_followup_writes_snapshot_and_keeps_other_fields(tmp_path, cfg, logs,
-                                                         monkeypatch):
+def _parse_follow(key, body):
+    return command_core.parse(body, subject=f"{TAG} FOLLOW {TOKEN} {key}",
+                              tag=TAG)
+
+
+def test_followup_internals_write_and_keep_other_fields(tmp_path, cfg, logs):
+    """命令层不开放，但实现保留：直接测 _apply_followup，将来放开时能接上。"""
     db = _db(tmp_path, cfg, "f.db")
     try:
         pid = db.create_project(manufacturer="甲", customer="客户甲")
         db.add_snapshot(pid, manufacturer="甲", customer="客户甲",
                         followup_note="第一条")
-        replies = []
-        monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append(body))
-        action, reason = remote_core.handle(
-            db, _apply_conf(commands={"template": True, "new": True,
-                                      "follow": True}),
-            _follow_msg(pid[:8], "第二次沟通，已发样册"), dry_run=False)
-        assert (action, reason) == ("written", "follow")
-        assert "快照：" in replies[0] and "状态：" in replies[0]
+        parsed = _parse_follow(pid[:8], "第二次沟通，已发样册")
+        allowed = remote_core.follow_allowed_fields(_conf())
+        _pid, sid, extra = remote_core._apply_followup(db, parsed, allowed)
+        assert sid
         cur = db.get_current(pid)
         assert "已发样册" in str(cur["followup_note"])
         assert cur["customer"] == "客户甲"          # 别的列不能被抹成 NULL
+        assert "status" in extra
     finally:
         db.close()
 
 
-def test_followup_ambiguous_does_not_write(tmp_path, cfg, logs, monkeypatch):
+def test_followup_ambiguous_does_not_write(tmp_path, cfg, logs):
     db = _db(tmp_path, cfg, "famb.db")
     try:
         for name in ("客户甲A", "客户甲B"):
             db.create_project(manufacturer="甲", customer=name)
-        replies = []
-        monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append((subj, body)))
         before = db.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
-        action, reason = remote_core.handle(
-            db, _apply_conf(commands={"template": True, "new": True,
-                                      "follow": True}),
-            _follow_msg("客户甲", "想写给谁？"), dry_run=False)
+        parsed = _parse_follow("客户甲", "想写给谁？")
+        allowed = remote_core.follow_allowed_fields(_conf())
+        with pytest.raises(UserError) as ei:
+            remote_core._apply_followup(db, parsed, allowed)
+        assert "匹配到" in ei.value.message
         after = db.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
-        assert (action, reason) == ("rejected", "follow_error")
         assert before == after
-        assert "匹配到" in replies[0][1]
     finally:
         db.close()
 
@@ -522,8 +521,7 @@ def test_default_commands_are_template_and_new(tmp_path, monkeypatch):
     monkeypatch.setattr(mail_core, "keyring_password", lambda user: "码")
     conf = mail_core.load_config(str(p))
     # 能力表里的默认值：template/new 开，follow 关（list/reports 未实现，不出现）
-    assert conf["remote"]["commands"] == {"template": True, "new": True,
-                                          "follow": False}
+    assert conf["remote"]["commands"] == {"template": True, "new": True}
     assert conf["remote"]["subject_tag"] == TAG
 
 
@@ -668,7 +666,7 @@ def test_unimplemented_command_replies_not_executed(cfg, logs, monkeypatch):
     msg = _msg(subject=f"{TAG} LIST {TOKEN}", body="")
     action, reason = remote_core.handle(None, _conf(), msg, dry_run=True)
     assert (action, reason) == ("rejected", "not_implemented")
-    assert replies and "还没实现" in replies[0][0]
+    assert replies and "命令未开放" in replies[0][0]
 
 
 def test_validate_rejects_enabling_unimplemented():
@@ -683,10 +681,11 @@ def test_validate_rejects_enabling_unimplemented():
 
 def test_commands_table_is_single_source():
     """A3：默认值、实现状态都从 COMMANDS 推出来。"""
-    assert mail_core.DEFAULT_COMMANDS == {"template": True, "new": True,
-                                          "follow": False}
-    assert "list" not in mail_core.IMPLEMENTED_COMMANDS
-    assert "reports" not in mail_core.IMPLEMENTED_COMMANDS
+    assert mail_core.DEFAULT_COMMANDS == {"template": True, "new": True}
+    assert mail_core.IMPLEMENTED_COMMANDS == ("template", "new")
+    for closed in ("follow", "list"):
+        assert closed not in mail_core.IMPLEMENTED_COMMANDS
+    assert "reports" not in mail_core.REMOTE_COMMANDS      # 不是邮件动词
     assert mail_core.TEMPLATE["remote"]["commands"] == \
         mail_core.DEFAULT_COMMANDS
 
@@ -764,41 +763,32 @@ def test_empty_message_id_still_dedupes(tmp_path, cfg, logs, monkeypatch):
 
 
 # ---------- v6.23.1 阶段 B：字段白名单 / 操作 id / 太旧的邮件 ----------
-def test_follow_rejects_main_data_fields(tmp_path, cfg, logs, monkeypatch):
+def test_follow_rejects_main_data_fields(tmp_path, cfg, logs):
     """B1：FOLLOW 只允许写跟进类字段，客户/金额这类主数据必须回工作台改。"""
     db = _db(tmp_path, cfg, "b1.db")
     try:
         pid = db.create_project(manufacturer="甲", customer="客户甲")
         db.add_snapshot(pid, manufacturer="甲", customer="客户甲")
-        replies = []
-        monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append((subj, body)))
-        action, reason = remote_core.handle(
-            db, _apply_conf(commands={"template": True, "new": True,
-                                      "follow": True}),
-            _msg(subject=f"{TAG} FOLLOW {TOKEN} {pid[:8]}",
-                 body="客户=篡改客户\n跟进一句"), dry_run=False)
-        assert (action, reason) == ("rejected", "follow_error")
-        assert "不允许远程写" in replies[0][1]
-        assert "FOLLOW 只允许写" in replies[0][1]
+        parsed = _parse_follow(pid[:8], "客户=篡改客户\n跟进一句")
+        allowed = remote_core.follow_allowed_fields(_conf())
+        with pytest.raises(UserError) as ei:
+            remote_core._apply_followup(db, parsed, allowed)
+        assert "不允许远程写" in ei.value.message
+        assert "FOLLOW 只允许写" in ei.value.hint
         cur = db.get_current(pid)
         assert cur["customer"] == "客户甲"        # 主数据没被改
     finally:
         db.close()
 
 
-def test_follow_allows_note_and_next_date(tmp_path, cfg, logs, monkeypatch):
+def test_follow_allows_note_and_next_date(tmp_path, cfg, logs):
     db = _db(tmp_path, cfg, "b1b.db")
     try:
         pid = db.create_project(manufacturer="甲", customer="客户甲")
         db.add_snapshot(pid, manufacturer="甲", customer="客户甲")
-        monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
-        action, reason = remote_core.handle(
-            db, _apply_conf(commands={"template": True, "new": True,
-                                      "follow": True}),
-            _msg(subject=f"{TAG} FOLLOW {TOKEN} {pid[:8]}",
-                 body="下次跟进=2026-12-20\n电话沟通一次"), dry_run=False)
-        assert (action, reason) == ("written", "follow")
+        parsed = _parse_follow(pid[:8], "下次跟进=2026-12-20\n电话沟通一次")
+        allowed = remote_core.follow_allowed_fields(_conf())
+        remote_core._apply_followup(db, parsed, allowed)
         cur = db.get_current(pid)
         assert cur["next_followup"] == "2026-12-20"
         assert "电话沟通一次" in str(cur["followup_note"])
@@ -858,3 +848,33 @@ def test_validate_follow_fields_and_age():
     text = " ".join(problems)
     assert "follow_fields 里没有这个字段" in text
     assert "max_age_hours" in text
+
+
+# ---------- v6.23.2：FOLLOW/LIST 不开放；reports 从命令表移除 ----------
+def test_follow_cannot_be_enabled_in_config():
+    problems = mail_core.validate({
+        "protocol": "imap", "host": "h", "user": "u@x.com", "password": "x",
+        "to": ["a@x.com"],
+        "remote": {"enabled": True, "mailbox": "u@x.com",
+                   "allowed_senders": ["u@x.com"], "token": TOKEN,
+                   "commands": {"follow": True}}})
+    assert any("follow 还没实现" in p or "follow" in p and "不能开启" in p
+               for p in problems)
+
+
+def test_legacy_reports_key_is_tolerated(tmp_path, monkeypatch):
+    """老配置里残留的 reports 键：不报错，读配置时直接忽略。"""
+    data = {"protocol": "imap", "host": "imap.x.com", "port": 993,
+            "user": "me@x.com", "password": "", "password_source": "keyring",
+            "smtp_host": "smtp.x.com", "smtp_port": 465, "tls": "ssl",
+            "to": ["me@x.com"], "from": "",
+            "remote": {"enabled": True, "mailbox": "me@x.com",
+                       "allowed_senders": ["me@x.com"], "token": TOKEN,
+                       "commands": {"template": True, "new": True,
+                                    "reports": True}}}
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert mail_core.validate(data) == []          # 不报"不认识"
+    monkeypatch.setattr(mail_core, "keyring_password", lambda user: "码")
+    conf = mail_core.load_config(str(p))
+    assert "reports" not in conf["remote"]["commands"]

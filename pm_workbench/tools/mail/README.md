@@ -287,7 +287,7 @@ mail reports --since 7d --out D:/备份/邮件
 **收信只走 TLS**：`tls: none` 直接拒绝（明文登录等于交授权码），证书用
 `create_default_context()` 校验。
 
-**`new` / `follow` 写库**：`remote.mode=apply` 且对应 `commands` 为 true 时才真写。
+**`new` 写库**：`remote.mode=apply` 且 `commands.new` 为 true 时才真写。
 
 **FOLLOW 只写跟进类字段**（`remote.follow_fields`，不写则默认「跟进记录 + 下一个跟进日期」）：
 邮件里写客户、金额、阶段这类主数据会被**整封拒绝**并回信列出允许的字段——主数据回工作台改。

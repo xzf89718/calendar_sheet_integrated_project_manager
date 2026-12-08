@@ -306,9 +306,9 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
     if verb not in mail_core.IMPLEMENTED_COMMANDS:
         remember(dedupe_key(msg))
         mail_log.record("remote_reject", reason="not_implemented:" + verb)
-        _safe_reply(conf, msg, f"命令还没实现：{verb}",
-                    "这一条目前只留了接口，不会执行任何操作。"
-                    "mail.json 里也不要把它打开（校验会拦）。")
+        _safe_reply(conf, msg, f"命令未开放：{verb}",
+                    "现在只开放 TEMPLATE（要模板）与 NEW（新建项目）；"
+                    f"{verb} 在代码里还在，但暂不开放，也不会执行。")
         return ("rejected", "not_implemented")
     if not commands.get(verb, False):
         remember(dedupe_key(msg))

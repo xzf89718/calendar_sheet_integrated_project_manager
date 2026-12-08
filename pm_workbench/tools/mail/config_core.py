@@ -35,8 +35,8 @@ KEY_HELP = {
     "remote.token": "指令口令，8~16 位（mail remote token 生成 16 位）。写在**主题**里："
                     "`pm_workbench 动作 口令 [标识]`；正文不放口令",
     "remote.commands": "逐项开关（唯一来源是代码里的 COMMANDS 表）："
-                       "template / new / follow 已实现，默认开 template + new；"
-                       "list / reports 未实现，配成 true 会直接报错",
+                       "只有 template / new 开放；follow / list 暂不开放，"
+                       "配成 true 会直接报错",
     "remote.folder": "读哪个邮件夹，默认 INBOX",
     "remote.processed_folder": "处理完挪到哪个夹，默认 pm_workbench",
     "remote.subject_tag": "主题开头必须带的标记（默认 pm_workbench），"

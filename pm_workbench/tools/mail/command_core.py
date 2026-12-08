@@ -186,10 +186,10 @@ def parse(text: str, subject: str = "", tag: str = "") -> dict:
 # 跟进模板：字段清单全部来自 fields.json，不写死
 def render_template() -> str:
     from pm_workbench.core.config import CFG
-    lines = ["主题：pm_workbench FOLLOW <口令> <项目标识>",
-             "（标识：8 位 id 或标题关键词，不带空格）",
-             "正文：这次跟进的内容（可以多行）",
-             "（新建项目：主题写 pm_workbench NEW <口令> <标识>，正文逐字段写）",
+    lines = ["主题：pm_workbench NEW <你的口令> [标识]",
+             "（标识可选：不带空格的一段文字，方便在邮箱里认）",
+             "正文：每行一个 键=值（键用中文列名就行）",
+             "（FOLLOW 与 LIST 暂不开放；远程只做「新建项目」）",
              ""]
     optional = []
     for f in getattr(CFG, "fields", []):

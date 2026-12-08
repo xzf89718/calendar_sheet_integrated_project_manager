@@ -36,18 +36,20 @@ PASSWORD_SOURCES = ("auto", "keyring", "env", "file")
 
 # 远程命令能力表（v6.23.0）：**唯一一张表**——校验、GUI、README、测试都引用它。
 # implemented=False 的动词不允许在 remote.commands 里开启（配了直接报错）。
+# 现行只有两条：TEMPLATE（给它字段模板）与 NEW（新建项目）。
+# follow / list 的代码还在，但**标成不开放**：配置里写 true 直接报错，邮件里发到只回"不开放"。
 COMMANDS = {
     "template": {"implemented": True, "default": True,
-                 "desc": "要一份跟进填写模板"},
+                 "desc": "要一份填写模板"},
     "new": {"implemented": True, "default": True,
             "desc": "新建项目（字段白名单 + 校验）"},
-    "follow": {"implemented": True, "default": False,
-               "desc": "给已有项目加一条跟进（项目匹配必须唯一）"},
+    "follow": {"implemented": False, "default": False,
+               "desc": "给已有项目加跟进（暂不开放）"},
     "list": {"implemented": False, "default": False,
-             "desc": "查询项目（未实现，暂不开放）"},
-    "reports": {"implemented": False, "default": False,
-                "desc": "报表归档是 CLI 的 mail reports，不是邮件动词"},
+             "desc": "查询项目（暂不开放）"},
 }
+# 历史配置里可能残留的键：不是邮件动词，也不报错，读到就忽略
+LEGACY_COMMAND_KEYS = ("reports",)
 REMOTE_COMMANDS = tuple(COMMANDS)
 IMPLEMENTED_COMMANDS = tuple(k for k, v in COMMANDS.items() if v["implemented"])
 DEFAULT_COMMANDS = {k: v["default"] for k, v in COMMANDS.items()
@@ -422,7 +424,8 @@ def validate(data: dict) -> list:
     if cmds is not None and not isinstance(cmds, dict):
         out.append("remote.commands 要写成一个对象")
     elif isinstance(cmds, dict):
-        unknown = [k for k in cmds if k not in REMOTE_COMMANDS]
+        unknown = [k for k in cmds
+                   if k not in REMOTE_COMMANDS and k not in LEGACY_COMMAND_KEYS]
         if unknown:
             out.append(f"remote.commands 里有不认识的命令："
                        f"{'、'.join(map(str, unknown))}"
