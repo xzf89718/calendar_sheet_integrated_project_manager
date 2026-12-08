@@ -107,7 +107,7 @@ def admit(msg: dict, conf: dict) -> tuple:
     return (True, "")
 
 
-# 口令校验：配置里的 token 与邮件里的 `口令=` 比对（常量时间）
+# 口令校验：配置里的 token 与主题里那段口令比对（常量时间）
 def check_token(msg: dict, parsed: dict, conf: dict) -> bool:
     want = str((conf.get("remote") or {}).get("token") or "")
     if not want:

@@ -121,8 +121,12 @@ quick_config upgrade               # 补上（先备份 fields.json.bak_<时间>
 - **只加不改**：已存在的键一个都不覆盖，你调过的 alias / 开关原样保留
 - 补全规则：列 = 全部字段（alias 取 label）；日历 = 所有 date 字段；
   搜索 = 所有 text/longtext；status 段取第一个 status 字段的 choices
-- **新功能检测**：`KNOWN_FEATURES` 列出历次版本新增过的配置段（`search.fts`、
-  `analysis.health`、`favorites`、`recycle_bin`、`ui` …），缺哪段就在结果里点名
+- **新功能检测**：`FEATURE_DEFAULTS` 列出「开关类」配置段（`favorites`、
+  `recycle_bin`、`calendar_mode`、`backup`、`import_default_status`、`date_check`、
+  `ui`、`analysis.health`），缺哪段由 `missing_features()` 点名；`check` 末尾还会
+  用 `audit()` 报"不是最新默认值"的开关（只提示，不改）
+- **不在检测范围**：`search` / `templates` / `display_mainsheet` 这类**案例特定**的段
+  ——缺了不算缺陷（升级时只按字段类型推导，绝不覆盖你调过的值）
 - **统一格式化**：键按固定顺序排列（`product_name` 最前、`analysis` 最后），
   两格缩进、行尾 LF——两次运行结果一字不变
 - 产出必须过 `lint` 才落盘；校验不过就一行不写

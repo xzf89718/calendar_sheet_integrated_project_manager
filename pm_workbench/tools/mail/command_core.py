@@ -5,7 +5,7 @@
 # 对外入口：parse(text, subject, tag)、parse_subject(subject, tag)、
 #   strip_signature(text)、render_template()。
 # 依赖：core.config（CFG 的字段定义与标签）。
-# 约束：只认白名单里的动词；认不出的键整条报错，绝不猜；口令单独一行 `口令=xxx`；
+# 约束：只认白名单里的动词；认不出的键整条报错，绝不猜；口令在主题里（正文不放）；
 #   主题必须以配置里的 remote.subject_tag 开头（不打开邮件也能筛）。
 import re
 

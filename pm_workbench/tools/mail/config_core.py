@@ -18,7 +18,8 @@ KEY_HELP = {
     "allow_env_password": "是否允许用环境变量 PW_MAIL_PASSWORD 提供密码；默认 false",
     "smtp_host": "发信服务器，不填就把 host 里的 imap./pop. 换成 smtp.",
     "smtp_port": "发信端口，ssl 用 465，starttls 用 587",
-    "tls": "加密方式：ssl（全程）/ starttls（先连再升级）/ none（只许连本机）",
+    "tls": "加密方式：ssl（全程）/ starttls（先连再升级）/ none。"
+           "收信（IMAP）一律要求 TLS，none 只可能用于本机 SMTP",
     "to": "收件人列表，日报发给谁",
     "from": "发件人显示地址，缺省用 user",
     "subject_prefix": "主题前缀，如 [项目跟进]；也是 mail reports 检索报表的依据",
@@ -31,12 +32,21 @@ KEY_HELP = {
     "remote.mode": "dry-run（只回信不写库，默认）/ apply（真写库）",
     "remote.mailbox": "本邮箱地址，用于校验收件人是不是我们",
     "remote.allowed_senders": "发件人白名单（精确地址）；不在名单直接丢弃、不回信",
-    "remote.token": "指令口令（32 位随机串），每封信最后一行写 口令=…",
-    "remote.commands": "逐项开关：template / new / follow / list / reports",
+    "remote.token": "指令口令，8~16 位（mail remote token 生成 16 位）。写在**主题**里："
+                    "`pm_workbench 动作 口令 [标识]`；正文不放口令",
+    "remote.commands": "逐项开关：template / new / follow / list / reports。"
+                       "邮件里动作写大写（TEMPLATE / NEW / FOLLOW / LIST）；"
+                       "本期只开 TEMPLATE 与 NEW",
     "remote.folder": "读哪个邮件夹，默认 INBOX",
     "remote.processed_folder": "处理完挪到哪个夹，默认 pm_workbench",
+    "remote.subject_tag": "主题开头必须带的标记（默认 pm_workbench），"
+                          "也是 IMAP 检索条件——厂家来信靠它筛掉",
     "remote.poll_minutes": "mail watch 每轮间隔（分钟）",
     "remote.max_per_run": "每轮最多处理几封",
+    "remote.max_mail_kb": "单封超过多少 KB 直接跳过（默认 256；只取 HEADER+TEXT，不拉附件）",
+    "remote.max_writes_per_hour": "每小时最多真写库几次（默认 20，超了只回信不写）",
+    "remote.max_writes_per_day": "每天最多真写库几次（默认 50）",
+    "remote.bad_token_replies_per_hour": "同一发件人每小时最多回几封「口令不对」（默认 1）",
 }
 
 
