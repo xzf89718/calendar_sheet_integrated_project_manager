@@ -1291,3 +1291,126 @@ def test_second_watch_cli_exits_with_hint(monkeypatch, capsys):
     assert mail_cli.main(["remote", "watch"]) == 1
     err = capsys.readouterr().err
     assert "已经有一个 watch 在跑" in err and "4242" in err
+
+
+# ---------- v6.28.3：NEW 的字段值校验（类型/选项/日期/日期范围） ----------
+def test_new_rejects_bad_number(tmp_path, cfg, logs, monkeypatch):
+    """金额填字母：不写库，回信点名「金额」并说清要数字。"""
+    db = _db(tmp_path, cfg, "badnum.db")
+    try:
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append((subj, body)))
+        action, reason = remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}",
+                 body="客户=甲方\n开始日期=2026-03-01\n金额=abc"), dry_run=False)
+        assert (action, reason) == ("rejected", "new_error")
+        assert replies[0][0] == "新建没写成"
+        assert "金额" in replies[0][1] and "数字" in replies[0][1]
+        n = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+        assert n == 0
+    finally:
+        db.close()
+
+
+def test_new_rejects_invalid_choice(tmp_path, cfg, logs, monkeypatch):
+    db = _db(tmp_path, cfg, "badchoice.db")
+    try:
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append((subj, body)))
+        action, _ = remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}",
+                 body="客户=甲方\n开始日期=2026-03-01\n阶段=乱写"), dry_run=False)
+        assert action == "rejected"
+        assert "阶段" in replies[0][1] and "只能是" in replies[0][1]
+        assert db.conn.execute("SELECT COUNT(*) FROM projects"
+                               ).fetchone()[0] == 0
+    finally:
+        db.close()
+
+
+def test_new_rejects_impossible_date(tmp_path, cfg, logs, monkeypatch):
+    """日期格式对但日子不存在（2 月 30 日）也要拦住。"""
+    db = _db(tmp_path, cfg, "baddate.db")
+    try:
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append((subj, body)))
+        action, _ = remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}",
+                 body="客户=甲方\n开始日期=2026-02-30"), dry_run=False)
+        assert action == "rejected"
+        assert "开始日期" in replies[0][1] and "不存在" in replies[0][1]
+    finally:
+        db.close()
+
+
+def test_new_lists_all_problems_at_once(tmp_path, cfg, logs, monkeypatch):
+    """多处错一次性回给用户，别让他改一处发一封。"""
+    db = _db(tmp_path, cfg, "many.db")
+    try:
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append((subj, body)))
+        remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}",
+                 body="客户=甲方\n开始日期=2026-02-30\n金额=abc\n阶段=乱写"),
+            dry_run=False)
+        text = replies[0][1]
+        assert "3 处" in text
+        for label in ("开始日期", "金额", "阶段"):
+            assert label in text
+        assert "改好后重新发一封" in text
+    finally:
+        db.close()
+
+
+def test_new_normalizes_accepted_values(tmp_path, cfg, logs, monkeypatch):
+    """合法值照常写：数字字符串变成数字、日期归一化。"""
+    db = _db(tmp_path, cfg, "good.db")
+    try:
+        monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+        action, reason = remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}",
+                 body="客户=甲方\n开始日期=2026/3/5\n金额=12.5\n数量=3"),
+            dry_run=False)
+        assert (action, reason) == ("written", "new")
+        row = db.conn.execute(
+            "SELECT start_date, amount, qty FROM snapshots "
+            "ORDER BY rowid DESC LIMIT 1").fetchone()
+        assert row["start_date"] == "2026-03-05"
+        assert row["amount"] == 12.5 and row["qty"] == 3
+    finally:
+        db.close()
+
+
+def test_new_rejects_date_out_of_range(tmp_path, monkeypatch, logs):
+    """开了 date_check 时，关闭日期早于开始日期要拦（以前只有 GUI 拦）。"""
+    data = conftest.minimal_config_data(
+        date_check={"enabled": True, "fields": ["close_date"]})
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    c = config.Config(path=str(p))
+    conftest._patch_cfg(monkeypatch, c)
+    db = _db(tmp_path, c, "range.db")
+    try:
+        replies = []
+        monkeypatch.setattr(remote_core, "reply",
+                            lambda conf, msg, subj, body: replies.append((subj, body)))
+        action, _ = remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}",
+                 body="客户=甲方\n开始日期=2026-03-01\n关闭日期=2026-02-01"),
+            dry_run=False)
+        assert action == "rejected"
+        assert "关闭日期" in replies[0][1] and "晚于" in replies[0][1]
+        assert db.conn.execute("SELECT COUNT(*) FROM projects"
+                               ).fetchone()[0] == 0
+    finally:
+        db.close()

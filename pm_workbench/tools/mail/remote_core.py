@@ -467,6 +467,23 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
 
 
 # 新建：直接用邮件里的字段建项目（首条快照由 Database.create_project 负责）
+# 字段值校验（v6.28.3）：和 GUI 编辑器用同一套（`db.validate_snapshot_fields` +
+# `db.check_date_bounds`）——类型不对、选项不在列表里、日期不存在、超出日期范围，
+# 一律**不写库**，把问题一次性回信给用户，让他改好重发。
+# 以前 NEW 直接 create_project，SQLite 动态类型会把 "abc" 塞进金额列。
+def _validate_or_raise(fields: dict) -> dict:
+    from pm_workbench.core.db import check_date_bounds, validate_snapshot_fields
+
+    cleaned, errors = validate_snapshot_fields(fields)
+    errors += check_date_bounds(cleaned)
+    if errors:
+        detail = "；".join(f"{i}) {e}" for i, e in enumerate(errors, 1))
+        raise UserError(
+            f"这封邮件有 {len(errors)} 处要改（没有写进库）",
+            detail + "。改好后重新发一封即可")
+    return cleaned
+
+
 def _apply_new(db: Any, parsed: dict) -> tuple:
     from pm_workbench.core.config import CFG
 
@@ -488,6 +505,7 @@ def _apply_new(db: Any, parsed: dict) -> tuple:
             f"这封邮件缺必填字段：{names}",
             f"远程新建至少要写：{names}；每行一个「键=值」，键用中文列名。"
             "发一封 TEMPLATE 可取回完整模板")
+    fields = _validate_or_raise(fields)
     pid = db.create_project(changed_by="邮件远程", **fields)
     row = dict(db.get_current(pid) or {})
     status_field = getattr(CFG, "status_field", "") or "status"
@@ -553,7 +571,7 @@ def _apply_followup(db: Any, parsed: dict,
         changed[note_field] = text
     if not changed:
         raise UserError("这封邮件没内容", "正文写一句跟进内容，或按模板逐字段写")
-    fields = {**base, **changed}
+    fields = _validate_or_raise({**base, **changed})
     sid = db.add_snapshot(pid, changed_by="邮件远程", **fields)
     row = db.get_current(pid)
     cur = dict(row) if row is not None else {}      # sqlite3.Row 没有 .get
