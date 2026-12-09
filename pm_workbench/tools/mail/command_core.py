@@ -101,7 +101,7 @@ def parse_subject(subject: str, tag: str) -> tuple:
     if len(token) != TOKEN_LEN:
         return ("", "", "",
                 f"口令要正好 {TOKEN_LEN} 位，现在是 {len(token)} 位"
-                "（重新生成：mail remote token）")
+                "（重新生成：mail remote gentoken）")
     if len(parts) > 3:
         return ("", "", "", "主题最多四段：标记 动作 口令 标识；标识里不能有空格")
     ident = parts[2] if len(parts) > 2 else ""

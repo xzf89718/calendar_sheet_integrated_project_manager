@@ -10,6 +10,7 @@
 ⑤ 先落 Message-ID 再回信：同一封重放不会重复处理；
 ⑥ 常驻每轮报「本次 N / 还有 M」。
 """
+import imaplib
 import json
 
 import pytest
@@ -941,3 +942,296 @@ def test_legacy_reports_key_is_tolerated(tmp_path, monkeypatch):
     monkeypatch.setattr(mail_core, "keyring_password", lambda user: "码")
     conf = mail_core.load_config(str(p))
     assert "reports" not in conf["remote"]["commands"]
+
+
+# ---------- v6.25.2：服务器不认 SEARCH 写法时不许崩 ----------
+class _StrictIMAP(FakeIMAP):
+    """只认最朴素的 `UNSEEN`：带 SUBJECT / 括号的一律 BAD。
+
+    对标 QQ / 163 那类实现——它们对 `(UNSEEN SUBJECT "x")` 直接回
+    "invalid command or parameters"，imaplib 把它当异常抛出来。
+    """
+
+    def __init__(self, mails):
+        super().__init__(mails)
+        self.calls: list = []
+
+    def uid(self, cmd, *args):
+        if cmd == "SEARCH":
+            criteria = str(args[-1])
+            self.calls.append(criteria)
+            if "SUBJECT" in criteria.upper() or "(" in criteria:
+                raise imaplib.IMAP4.error(
+                    "BAD [b'invalid command or parameters']")
+            return ("OK", [b" ".join(m["uid"].encode() for m in self.mails)])
+        return super().uid(cmd, *args)
+
+
+def test_search_falls_back_when_server_rejects_subject(cfg, logs):
+    """第一步主题检索被 BAD 之后，退到 UNSEEN，再在本地按标记过滤。"""
+    mails = [{"uid": "7",
+              "raw": _raw("boss@example.com", "正文",
+                          f"{TAG} TEMPLATE {TOKEN}")},
+             {"uid": "8", "raw": _raw("vendor@x.com", "广告信", "厂家促销")}]
+    fake = _StrictIMAP(mails)
+    got = inbox_core.fetch_unread(_conf(), limit=10, conn=fake, subject=TAG)
+    assert [m["uid"] for m in got] == ["7"]      # 厂家来信在本地被筛掉
+    assert fake.calls[0].startswith("UNSEEN SUBJECT")
+    assert fake.calls[-1] == "UNSEEN"            # 最后退到最朴素的写法
+
+
+def test_fetch_error_skips_mail_without_killing_round(cfg, logs):
+    """单封 FETCH 被服务器拒绝：这封跳过，其它照常返回。"""
+    class _HalfBroken(_StrictIMAP):
+        def uid(self, cmd, *args):
+            if cmd == "FETCH":
+                uid = args[0].decode() if isinstance(args[0], bytes) else args[0]
+                if str(uid) == "7":
+                    raise imaplib.IMAP4.error("BAD fetch")
+            return super().uid(cmd, *args)
+
+    mails = [{"uid": "7", "raw": _raw("boss@example.com", "x",
+                                      f"{TAG} NEW {TOKEN}")},
+             {"uid": "9", "raw": _raw("boss@example.com", "y",
+                                      f"{TAG} TEMPLATE {TOKEN}")}]
+    got = inbox_core.fetch_unread(_conf(), limit=10, conn=_HalfBroken(mails),
+                                  subject=TAG)
+    assert [m["uid"] for m in got] == ["9"]
+
+
+def test_watch_survives_a_failed_round(cfg, logs, monkeypatch):
+    """常驻不能因为一轮失败就退出：报错交给 on_round，下一轮继续。"""
+    results = [
+        imaplib.IMAP4.error("BAD [b'invalid command or parameters']"),
+        {"skipped": False, "processed": 0, "remaining": 0, "actions": []},
+    ]
+
+    def fake_run_once(*_a, **_k):
+        item = results.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    monkeypatch.setattr(remote_core, "run_once", fake_run_once)
+    seen: list = []
+    remote_core.watch(_conf(), rounds=2, sleep=lambda _s: None,
+                      on_round=seen.append)
+    assert len(seen) == 2
+    assert seen[0]["reason"] == "error"
+    assert "BAD" in seen[0]["error"]        # imaplib 的异常文本就是服务器原话
+    assert seen[1]["processed"] == 0
+
+
+def test_transport_failure_is_written_to_mail_log(cfg, logs, monkeypatch):
+    """v6.25.2：连不上/服务器回错误时，`mail log` 里必须看得到这条 ERROR。
+
+    以前这类错误只往终端抛，流水账里一条都没有——排障时等于瞎。
+    """
+    from pm_workbench.tools.mail import mail_log
+
+    def boom(*_a, **_k):
+        raise UserError("连不上收信服务器", "检查 host 与授权码")
+
+    monkeypatch.setattr(inbox_core, "connect", boom)
+    with pytest.raises(UserError):
+        remote_core.run_once(_conf(), limit=1, dry_run=True, db=None)
+    rows = mail_log.read(1, event="remote_err")
+    assert rows and rows[0]["level"] == "ERROR"
+    assert rows[0]["stage"] == "connect"
+    assert "连不上" in rows[0]["reason"]
+
+
+def test_mail_log_cli_surfaces_error_count(logs, monkeypatch, capsys):
+    """`mail log` 明细前先给"共 N 条、其中异常 M 条"，并教怎么只看异常。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    from pm_workbench.tools.mail import mail_log
+
+    mail_log.record("remote_round", processed=1)
+    mail_log.record("remote_err", level="ERROR", stage="round",
+                    reason="IMAP4.error")
+    assert mail_cli.main(["log"]) == 0
+    out = capsys.readouterr().out
+    assert "其中异常 1 条" in out
+    assert "mail log --level ERROR" in out
+
+
+# ---------- v6.26.0：remote 变成一组动作（run / watch / gentoken） ----------
+def test_remote_subcommands_dispatch(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    calls: list = []
+    monkeypatch.setattr(mail_cli, "_cmd_watch",
+                        lambda a: calls.append(("watch", a.interval)) or 0)
+    monkeypatch.setattr(mail_cli, "_cmd_remote",
+                        lambda a: calls.append(("run", a.apply)) or 0)
+    # `remote watch` → 常驻
+    assert mail_cli.main(["remote", "watch", "--interval", "7"]) == 0
+    # 旧写法 `mail watch` 自动映射到 `remote watch`
+    assert mail_cli.main(["watch", "--interval", "9"]) == 0
+    # `remote get --apply` → 取一轮且真写库（子命令参数不许被父级默认值覆盖）
+    assert mail_cli.main(["remote", "get", "--apply"]) == 0
+    # `remote --apply get` → 同样认
+    assert mail_cli.main(["remote", "--apply", "get"]) == 0
+    # 旧写法 `remote run` 也映射到 get
+    assert mail_cli.main(["remote", "run"]) == 0
+    # 裸 `remote` → 取一轮（兼容老写法），默认 dry-run
+    assert mail_cli.main(["remote"]) == 0
+    assert calls == [("watch", 7), ("watch", 9), ("run", True), ("run", True),
+                     ("run", False), ("run", False)]
+
+
+def test_remote_gentoken_and_old_token_alias(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    made: list = []
+    monkeypatch.setattr(mail_cli.core, "new_remote_token",
+                        lambda: made.append(1) or "0123456789abcdef")
+    assert mail_cli.main(["remote", "gentoken"]) == 0
+    assert mail_cli.main(["remote", "token"]) == 0      # 旧名还能用
+    assert len(made) == 2
+    assert "0123456789abcdef" in capsys.readouterr().out
+
+
+def test_remote_help_lists_actions_without_suppress_noise(capsys):
+    """帮助里要能看到 run / watch / gentoken，且不许出现 "==SUPPRESS=="。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    with pytest.raises(SystemExit):
+        mail_cli.main(["remote", "--help"])
+    out = capsys.readouterr().out
+    for word in ("get", "watch", "gentoken", "status"):
+        assert word in out
+    assert "SUPPRESS" not in out
+
+
+def test_remote_status_shows_offline_facts(tmp_path, capsys):
+    """status 不联网：开关 / 口令长度 / 白名单 / 上一轮，全从 mail.json 与流水账读。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    data = {"protocol": "imap", "host": "imap.x.com", "user": "me@x.com",
+            "password": "", "password_source": "keyring",
+            "smtp_host": "smtp.x.com", "to": ["me@x.com"],
+            "remote": {"enabled": True, "mode": "apply", "mailbox": "me@x.com",
+                       "allowed_senders": ["a@x.com", "b@x.com"],
+                       "subject_tag": "pm_workbench",
+                       "token": "0123456789abcdef"}}
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert mail_cli.main(["remote", "status", "--path", str(p)]) == 0
+    out = capsys.readouterr().out
+    assert "已开启" in out and "apply" in out
+    assert "白名单 2 人" in out
+    assert "01…ef，16 位" in out
+    assert "锁：空闲" in out
+
+
+def test_remote_status_flags_short_token(tmp_path, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps({"user": "me@x.com", "remote": {
+        "enabled": True, "token": "abc12345"}}, ensure_ascii=False),
+        encoding="utf-8")
+    assert mail_cli.main(["remote", "status", "--path", str(p)]) == 0
+    out = capsys.readouterr().out
+    assert "长度不对（8 位" in out and "gentoken" in out
+
+
+def test_remote_status_without_config(tmp_path, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    missing = tmp_path / "nope.json"
+    assert mail_cli.main(["remote", "status", "--path", str(missing)]) == 1
+    assert "先跑 mail init" in capsys.readouterr().out
+
+
+# ---------- v6.26.1：默认听配置、并发说人话、只允许一个 watch ----------
+def test_round_dry_follows_config_mode(cfg, monkeypatch):
+    """不给参数时听 mail.json 的 mode；--dry-run / --apply 只覆盖这一轮。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    class A:
+        force_dry = False
+        apply = False
+
+    conf = {"remote": {"mode": "apply"}}
+    assert mail_cli._round_is_dry(A(), conf) is False
+    conf_dry = {"remote": {"mode": "dry-run"}}
+    assert mail_cli._round_is_dry(A(), conf_dry) is True
+    A.apply = True
+    assert mail_cli._round_is_dry(A(), conf_dry) is False   # --apply 硬覆盖
+    A.force_dry = True
+    assert mail_cli._round_is_dry(A(), conf) is True        # --dry-run 优先
+    assert mail_cli._round_is_dry(A(), {}) is True          # 没配 = dry-run
+
+
+def test_apply_flag_really_writes_when_config_says_dry(tmp_path, cfg, logs,
+                                                       monkeypatch):
+    """`--apply` 以前被 handle() 里的 mode 判断吞掉（提示说"真写库"其实没写）。"""
+    db = _db(tmp_path, cfg, "forced.db")
+    try:
+        monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+        conf = _conf(mode="dry-run")       # 配置说 dry-run，本轮 --apply
+        action, reason = remote_core.handle(
+            db, conf,
+            _msg(subject=f"{TAG} NEW {TOKEN}",
+                 body="客户=甲方\n开始日期=2026-03-01"), dry_run=False)
+        assert (action, reason) == ("written", "new")
+        n = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+        assert n == 1
+    finally:
+        db.close()
+
+
+def test_busy_round_is_not_reported_as_disabled(monkeypatch, capsys):
+    """另一个终端占着锁时，要报"另一轮正在跑"，不能报成"收信是关着的"。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    from pm_workbench.tools.mail import remote_core
+
+    monkeypatch.setattr(mail_cli.core, "load_config",
+                        lambda *a, **k: {"remote": {"enabled": True,
+                                                    "mode": "dry-run"}})
+    monkeypatch.setattr(remote_core, "run_once",
+                        lambda *a, **k: {"skipped": True, "reason": "busy"})
+    assert mail_cli.main(["remote", "get"]) == 1
+    err = capsys.readouterr().err
+    assert "另一轮正在跑" in err and "收信是关着的" not in err
+
+
+def test_watch_slot_refuses_second_watch(cfg, logs):
+    ok, _pid = remote_core.acquire_watch_slot()
+    assert ok
+    try:
+        ok2, other = remote_core.acquire_watch_slot()
+        assert ok2 is False and other
+    finally:
+        remote_core.release_watch_slot()
+    assert remote_core.acquire_watch_slot()[0] is True   # 释放后能再抢
+    remote_core.release_watch_slot()
+
+
+def test_watch_slot_takes_over_stale_file(cfg, logs):
+    import os as _os
+    import time as _time
+
+    ok, _ = remote_core.acquire_watch_slot()
+    assert ok
+    path = remote_core._watch_path()
+    assert path
+    old = _time.time() - 6 * 3600                     # 6 小时没心跳
+    _os.utime(path, (old, old))
+    ok2, _pid = remote_core.acquire_watch_slot(stale_minutes=90)
+    assert ok2 is True                                # 残骸被接管
+    remote_core.release_watch_slot()
+
+
+def test_second_watch_cli_exits_with_hint(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    from pm_workbench.tools.mail import remote_core
+
+    monkeypatch.setattr(mail_cli.core, "load_config",
+                        lambda *a, **k: {"remote": {"enabled": True,
+                                                    "mode": "dry-run"}})
+    monkeypatch.setattr(remote_core, "acquire_watch_slot",
+                        lambda stale_minutes=90: (False, "4242"))
+    assert mail_cli.main(["remote", "watch"]) == 1
+    err = capsys.readouterr().err
+    assert "已经有一个 watch 在跑" in err and "4242" in err

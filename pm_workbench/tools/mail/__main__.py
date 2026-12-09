@@ -16,9 +16,10 @@
 
 import argparse
 import json
+import os
 import sys
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from pm_workbench.core.db import Database
@@ -162,6 +163,12 @@ def _cmd_log(a: argparse.Namespace) -> int:
     if not items:
         print(f"最近 {a.days} 天没有记录（日志在 logs/mail-YYYYMMDD.log）。")
         return 0
+    errors = [x for x in items
+              if str(x.get("level") or "").upper() in ("ERROR", "WARN")]
+    if errors and not a.level:
+        # 异常容易被一堆 INFO 淹掉：先给一句汇总 + 怎么看（v6.25.2）
+        print(f"最近 {a.days} 天：{len(items)} 条，其中异常 {len(errors)} 条"
+              "（只看异常：mail log --level ERROR）")
     for it in items:
         extra = " ".join(f"{k}={v}" for k, v in it.items()
                          if k not in ("ts", "level", "event"))
@@ -215,6 +222,101 @@ def _cmd_reports(a: argparse.Namespace) -> int:
     return 0
 
 
+# 这一轮到底写不写库（v6.26.1）：默认听 mail.json 的 remote.mode，
+# --dry-run 强制不写、--apply 强制写（只对这一轮生效）。
+# 以前默认恒为 dry-run，配置里写 mode=apply 也得每次加 --apply，等于配置白写。
+def _round_is_dry(a: argparse.Namespace, conf: dict) -> bool:
+    if getattr(a, "force_dry", False):
+        return True
+    if getattr(a, "apply", False):
+        return False
+    return str((conf.get("remote") or {}).get("mode") or "dry-run") != "apply"
+
+
+# 现状（不联网，v6.26.0）：开关 / 口令 / 授权码来源 / 锁 / 上一轮
+# 给"watch 怎么没动静"排障用——所有信息都不需要连服务器
+def _cmd_status(a: argparse.Namespace) -> int:
+    from pm_workbench.tools.mail import mail_log, remote_core
+
+    path = getattr(a, "path", None) or core.config_path()
+    print(f"配置：{path}")
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        print("  还没有这个文件：先跑 mail init")
+        return 1
+    except ValueError as e:
+        print(f"  不是合法 JSON：{e}")
+        return 1
+    if not isinstance(data, dict):
+        print("  顶层必须是一个对象")
+        return 1
+    rm = data.get("remote") or {}
+    raw = str(rm.get("token") or "")
+    if not raw:
+        token = "未生成（mail remote gentoken）"
+    elif len(raw) == 16:
+        token = f"已设置（{raw[:2]}…{raw[-2:]}，16 位）"
+    else:
+        token = f"长度不对（{len(raw)} 位，已不再支持 → mail remote gentoken）"
+    src = {"keyring": "系统凭据管理器", "env": "环境变量 PW_MAIL_PASSWORD",
+           "file": "mail.json 明文（不推荐）"}.get(
+               str(data.get("password_source") or "").lower(),
+               "自动（keyring 优先）")
+    mode = str(rm.get("mode") or "dry-run")
+    print("收信：" + ("已开启" if rm.get("enabled")
+                      else "关闭（remote.enabled=false，watch 会直接退出）"))
+    print(f"模式：{mode}" + ("（只回信，不写库）" if mode == "dry-run"
+                            else "（会真写库）"))
+    print(f"邮箱：{data.get('user') or '（未填）'}"
+          f"　白名单 {len(rm.get('allowed_senders') or [])} 人"
+          f"　主题标记 {rm.get('subject_tag') or '（未设）'}")
+    print(f"口令：{token}")
+    print(f"授权码来源：{src}")
+    try:
+        from pm_workbench.tools.mail import outbox
+        waiting = outbox.count()
+    except Exception:
+        waiting = 0
+    print(f"回执队列：{waiting} 条待发"
+          + ("（回信失败过，下一轮会自动补发）" if waiting else ""))
+    print(f"频率：每 {rm.get('poll_minutes') or 30} 分钟一轮，"
+          f"每轮最多 {rm.get('max_per_run') or 20} 封")
+    lp = remote_core._lock_path()
+    if lp and os.path.exists(lp):
+        try:
+            pid = open(lp, encoding="utf-8").read().strip()
+        except OSError:
+            pid = "?"
+        print(f"锁：正在跑（{remote_core.LOCK_NAME}，pid={pid}；"
+              f"超 {remote_core.LOCK_STALE_MINUTES} 分钟算残留）")
+    else:
+        print("锁：空闲")
+    wp = remote_core._watch_path()
+    if wp and os.path.exists(wp):
+        try:
+            wpid = open(wp, encoding="utf-8").read().strip()
+        except OSError:
+            wpid = "?"
+        try:
+            age = (time.time() - os.path.getmtime(wp)) / 60
+        except OSError:
+            age = 0
+        print(f"常驻：正在跑（pid={wpid}，{age:.0f} 分钟前有心跳）")
+    else:
+        print("常驻：没在跑")
+    rows = mail_log.read(7, event="remote_round", limit=1)
+    if not rows:
+        print("上一轮：最近 7 天没有记录")
+    else:
+        r = rows[0]
+        print(f"上一轮：{r.get('ts', '')}　处理 {r.get('processed', '?')} 封"
+              f" / 剩 {r.get('remaining', '?')}"
+              + ("（dry-run）" if str(r.get("dry_run")) == "True" else ""))
+    return 0
+
+
 # 常驻：每 N 分钟一轮，每轮结束报「本次 N / 还有 M」
 def _cmd_watch(a: argparse.Namespace) -> int:
     from pm_workbench.tools.mail import remote_core
@@ -226,24 +328,41 @@ def _cmd_watch(a: argparse.Namespace) -> int:
         return 1
     interval = a.interval or int(rc.get("poll_minutes") or 30)
     limit = a.limit or int(rc.get("max_per_run") or 20)
-    dry = not a.apply
+    dry = _round_is_dry(a, conf)
+    # 只允许一个 watch（v6.26.1）：两个同时跑会互相抢锁，每轮一半被"busy"挡掉，
+    # 两边都不报错、都像没动静。这里直接拒绝第二个。
+    slot_minutes = max(2 * interval, 30)
+    ok, other = remote_core.acquire_watch_slot(stale_minutes=slot_minutes)
+    if not ok:
+        print(f"已经有一个 watch 在跑（pid={other}）。\n"
+              "要换到这个终端，先到那个窗口按 Ctrl+C 停掉；"
+              f"如果是上次异常退出留下的残骸，超过 {slot_minutes} 分钟"
+              "没心跳会自动接手。", file=sys.stderr)
+        return 1
     print(f"常驻中：每 {interval} 分钟收一轮"
           + ("（dry-run：只回信不写库）" if dry else "（apply：真写库）")
           + "，Ctrl+C 退出")
 
     def report(result: "dict") -> None:
+        if result.get("error"):
+            print(f"{time.strftime('%H:%M:%S')}  这一轮没跑成：{result['error']}"
+                  "（下一轮自动重试）", file=sys.stderr)
+            return
         print(f"{time.strftime('%H:%M:%S')}  本次处理 {result['processed']} 封"
               f" / 还有 {result.get('remaining', 0)} 封待处理")
 
     try:
         remote_core.watch(conf, interval=interval, limit=limit,
-                          dry_run=dry, on_round=report)
+                          dry_run=dry, on_round=report,
+                          heartbeat=remote_core.touch_watch_slot)
     except KeyboardInterrupt:
         print("\n已退出。")
         return 0
     except errors.UserError as e:
         print(errors.render(e), file=sys.stderr)
         return 1
+    finally:
+        remote_core.release_watch_slot()
     return 0
 
 
@@ -255,9 +374,9 @@ def _cmd_remote(a: argparse.Namespace) -> int:
         print("收信是关着的：mail.json 的 remote.enabled 改成 true 再试。",
               file=sys.stderr)
         return 1
-    dry = True if a.force_dry else not a.apply
-    if a.apply and conf["remote"].get("mode") != "apply":
-        print("提醒：配置里 mode 还是 dry-run；本轮按 --apply 真写库。")
+    dry = _round_is_dry(a, conf)
+    if a.apply and not dry and             str(conf["remote"].get("mode") or "") != "apply":
+        print("提醒：配置里 mode 不是 apply；本轮按 --apply 真写库。")
     limit = a.limit or int(conf["remote"].get("max_per_run") or 20)
     try:
         result = remote_core.run_once(conf, limit=limit, dry_run=dry)
@@ -265,6 +384,11 @@ def _cmd_remote(a: argparse.Namespace) -> int:
         print(errors.render(e), file=sys.stderr)
         return 1
     if result.get("skipped"):
+        if result.get("reason") == "busy":
+            # 另一个终端（或正在跑的 watch）占着锁：说清楚，别报成"收信关着"
+            print("另一轮正在跑（或刚结束没清锁），这次没执行。"
+                  "稍等再试；想看是谁占着：mail remote status", file=sys.stderr)
+            return 1
         print("收信是关着的（remote.enabled=false）。")
         return 0
     print(f"本轮处理 {result['processed']} 封"
@@ -313,6 +437,21 @@ def _serve(at: str) -> int:
 
 def main(argv: "list | None" = None) -> int:
     console_io.enable_utf8()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # 旧写法映射（v6.26.0 重新设计）：不在 argparse 里挂别名子命令——
+    # 那样 help 会打出 "==SUPPRESS==" 的噪音。
+    #   mail watch            → mail remote watch
+    #   mail remote token     → mail remote gentoken
+    #   mail remote run ...   → mail remote get ...
+    if argv and argv[0] == "watch":
+        argv = ["remote", "watch", *argv[1:]]
+    elif len(argv) > 1 and argv[0] == "config" and argv[1] == "upgrade":
+        # `mail config upgrade` 与 `mail config --upgrade` 等价（v6.27.0）
+        argv = ["config", "--upgrade", *argv[2:]]
+    elif len(argv) > 1 and argv[0] == "remote" and argv[1] == "token":
+        argv[1] = "gentoken"
+    elif len(argv) > 1 and argv[0] == "remote" and argv[1] == "run":
+        argv[1] = "get"
     ap = argparse.ArgumentParser(
         prog="mail", description="待跟进摘要邮件（配置在 mail.json）")
     sub = ap.add_subparsers(dest="cmd")
@@ -373,6 +512,10 @@ def main(argv: "list | None" = None) -> int:
     cf.add_argument("--purge-backups", dest="purge_backups",
                     action="store_true",
                     help="删掉 mail.json.*.bak 历史备份（里面可能留着明文授权码）")
+    cf.add_argument("--upgrade", dest="upgrade", action="store_true",
+                    help="补齐新版本加的配置键（只补缺、不动已有值，先备份）")
+    cf.add_argument("--dry-run", dest="cfg_dry_run", action="store_true",
+                    help="配合 --upgrade：只列出要补哪些键，不写盘")
     cf.add_argument("--weekdays-only", dest="cfg_weekdays_only",
                     action="store_true", default=None, help="只在工作日发（默认）")
     cf.add_argument("--any-day", dest="cfg_weekdays_only",
@@ -383,16 +526,40 @@ def main(argv: "list | None" = None) -> int:
     cf.add_argument("--no-allow-plaintext", dest="cfg_allow_plaintext",
                     action="store_false", help="收回明文许可（默认就是关）")
 
+    # remote 是一组动作（v6.26.0 重新设计）：
+    #   mail remote             跑一轮（= get；不写子命令最省事，兼容老写法）
+    #   mail remote get         取一轮未读（默认 dry-run）
+    #   mail remote watch       常驻：每 N 分钟取一轮
+    #   mail remote gentoken    生成 16 位口令
+    #   mail remote status      看现状（不联网）：开没开、口令、锁、上一轮
+    # 旧写法 `mail remote token` → gentoken、顶级 `mail watch` → remote watch，
+    # 都在 main() 里用 argv 预处理映射，不再挂别名子命令（会打出 SUPPRESS 噪音）。
+    def add_round_flags(p: Any, suppress: bool = False) -> None:
+        p.add_argument("--limit", type=int,
+                       default=argparse.SUPPRESS if suppress else None,
+                       help="本轮最多处理几封（默认取 remote.max_per_run）")
+        p.add_argument("--apply", action="store_true",
+                       default=argparse.SUPPRESS if suppress else False,
+                       help="无视 remote.mode，本轮真写库（谨慎）")
+        p.add_argument("--dry-run", dest="force_dry", action="store_true",
+                       default=argparse.SUPPRESS if suppress else False,
+                       help="强制只回信不写库")
+
     rp = sub.add_parser(
-        "remote", help="处理一轮收信指令（模板 / 跟进）；默认 dry-run")
-    rp.add_argument("--limit", type=int, default=None,
-                    help="本轮最多处理几封（默认取 remote.max_per_run）")
-    rp.add_argument("--apply", action="store_true",
-                    help="无视 remote.mode，本轮真写库（谨慎）")
-    rp.add_argument("--dry-run", dest="force_dry", action="store_true",
-                    help="强制只回信不写库")
+        "remote", help="收信动作：get（取一轮）/ watch（常驻）/ gentoken / status")
+    add_round_flags(rp)
     rsub = rp.add_subparsers(dest="remote_cmd")
-    rsub.add_parser("token", help="生成新的远程口令并写进 mail.json")
+    # 子命令上再挂一份参数（带 SUPPRESS 默认）：`remote get --apply` 与
+    # `remote --apply get` 两种写法都认，且不会覆盖父级已解析的值
+    add_round_flags(rsub.add_parser("get", help="取一轮未读（默认 dry-run）"),
+                    suppress=True)
+    rw = rsub.add_parser("watch", help="常驻：每 N 分钟取一轮")
+    add_round_flags(rw, suppress=True)
+    rw.add_argument("--interval", type=int, default=None,
+                    help="多少分钟一轮（默认取 remote.poll_minutes）")
+    rsub.add_parser("gentoken", help="生成新的 16 位口令并写进 mail.json")
+    st = rsub.add_parser("status", help="看现状（不联网）：开关/口令/锁/上一轮")
+    st.add_argument("--path", default=None, help="mail.json 路径（默认程序目录）")
 
     gu = sub.add_parser("gui", help="打开图形界面：配置编辑器 + 流水账查看器")
     gu.add_argument("--path", default=None, help="mail.json 路径（默认程序目录）")
@@ -405,20 +572,16 @@ def main(argv: "list | None" = None) -> int:
                      help="输出目录（默认 exports/mail-reports）")
     rpt.add_argument("--limit", type=int, default=200, help="最多取多少封")
 
-    wc = sub.add_parser(
-        "watch", help="常驻：每 N 分钟处理一轮收信（电脑开着才跑）")
-    wc.add_argument("--interval", type=int, default=None,
-                    help="多少分钟一轮（默认取 remote.poll_minutes，缺省 30）")
-    wc.add_argument("--limit", type=int, default=None,
-                    help="每轮最多处理几封（默认取 remote.max_per_run）")
-    wc.add_argument("--apply", action="store_true", help="真写库（默认 dry-run）")
-
     lg = sub.add_parser(
         "log", help="查询流水账（只记动作与结果，不含邮件内容）")
     lg.add_argument("--days", type=int, default=1, help="看最近几天（默认 1）")
     lg.add_argument("--event", default=None,
                     help="只看某个事件：send / digest / preview / check / "
-                         "serve_start / skip / schedule")
+                         "serve_start / skip / schedule / "
+                         "remote_ok / remote_err / remote_reject / remote_skip / "
+                         "remote_round / reply_failed / reply_queued / "
+                         "reply_flush / reply_retry / reply_retry_ok / "
+                         "reply_drop")
     lg.add_argument("--level", default=None, help="只看某个级别：INFO / WARN / ERROR")
     lg.add_argument("--limit", type=int, default=None, help="最多几条")
     lg.add_argument("--stats", action="store_true", help="按天汇总，不看明细")
@@ -445,6 +608,12 @@ def main(argv: "list | None" = None) -> int:
         updates = _updates(a)
         if a.explain:
             print(config_core.explain(a.explain))
+            return 0
+        if getattr(a, "upgrade", False):
+            lines, _n = config_core.upgrade_file(
+                core.config_path(), dry_run=bool(a.cfg_dry_run))
+            for line in lines:
+                print(line)
             return 0
         if a.check:
             ok, lines = config_core.check_file(core.config_path())
@@ -536,15 +705,18 @@ def main(argv: "list | None" = None) -> int:
         return mail_gui.run_gui(a.path)
     if cmd == "reports":
         return _cmd_reports(a)
-    if cmd == "watch":
-        return _cmd_watch(a)
     if cmd == "remote":
-        if getattr(a, "remote_cmd", None) == "token":
+        rc = getattr(a, "remote_cmd", None)
+        if rc == "gentoken":
             token = core.new_remote_token()
             print(f"新口令（已写进 mail.json 的 remote.token）：{token}")
             print("把它存进手机备忘录；主题写成 `pm_workbench 动作 " + token + " [标识]`")
             return 0
-        return _cmd_remote(a)
+        if rc == "watch":
+            return _cmd_watch(a)
+        if rc == "status":
+            return _cmd_status(a)
+        return _cmd_remote(a)          # 没写子命令或 get：取一轮
     if cmd == "log":
         return _cmd_log(a)
     if cmd == "test":

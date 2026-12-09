@@ -13,7 +13,8 @@ from typing import Any
 
 from pm_workbench.core import diag
 from pm_workbench.core.errors import UserError
-from pm_workbench.tools.mail import command_core, inbox_core, mail_core, mail_log
+from pm_workbench.tools.mail import (command_core, inbox_core, mail_core,
+                                     mail_log, outbox)
 
 SEEN_FILE = "mail-remote-seen.txt"
 
@@ -56,6 +57,75 @@ def acquire_lock() -> "str | None":
 
 
 def release_lock(path: "str | None") -> None:
+    if not path:
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+# ---------- 常驻槽位（A7）：同一个邮箱只允许一个 watch ----------
+# 两个 watch 同时跑不会出错，但会互相抢锁：每轮一半被对方"busy"挡掉，
+# 两边都不报错、看起来都没动静——比报错更难查。所以第二个直接拒绝启动。
+WATCH_NAME = "mail-watch.pid"
+
+
+def _watch_path() -> "str | None":
+    folder = diag.log_dir()
+    return os.path.join(folder, WATCH_NAME) if folder else None
+
+
+# 抢常驻槽位：返回 (是否抢到, 占位者的 pid 文本)。超过 stale_minutes 没心跳
+# 视为上次异常退出留下的残骸，直接接管。
+def acquire_watch_slot(stale_minutes: int = 90) -> tuple:
+    path = _watch_path()
+    if not path:
+        return (True, "")
+    for _attempt in (0, 1):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            pid = ""
+            try:
+                with open(path, encoding="utf-8") as f:
+                    pid = f.read().strip()
+            except OSError:
+                pass
+            try:
+                age = (datetime.now().timestamp()
+                       - os.path.getmtime(path)) / 60
+            except OSError:
+                age = 0
+            if age < stale_minutes:
+                return (False, pid or "?")
+            try:
+                os.remove(path)                 # 残骸：清掉再抢一次
+            except OSError:
+                return (False, pid or "?")
+            continue
+        try:
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+        except OSError:
+            pass
+        return (True, "")
+    return (False, "?")
+
+
+# 每轮心跳一次：让"另一个 watch 是不是还活着"能靠 mtime 判断
+def touch_watch_slot() -> None:
+    path = _watch_path()
+    if not path:
+        return
+    try:
+        os.utime(path, None)
+    except OSError:
+        pass
+
+
+def release_watch_slot() -> None:
+    path = _watch_path()
     if not path:
         return
     try:
@@ -226,12 +296,17 @@ def op_id(msg: dict) -> str:
 
 
 # 处理一封邮件：返回 (动作, 说明)，用于终端输出与日志
-# 回信失败不许中断整轮：记一笔，继续处理下一封
+# 回信失败不许中断整轮：记一笔、**把这条回执存进本地队列**（v6.27.1），
+# 下一轮先补发。没有队列的话 SMTP 失败一次 = 库改了、邮件已读、用户什么都没收到。
 def _safe_reply(conf: dict, msg: dict, subject: str, body: str) -> bool:
     try:
         reply(conf, msg, subject, body)
     except Exception as e:                 # SMTP/网络问题：只记日志
         mail_log.record("reply_failed", reason=type(e).__name__)
+        try:
+            outbox.enqueue(conf, msg, subject, body)
+        except Exception:
+            pass
         return False
     return True
 
@@ -328,7 +403,7 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
         return ("replied", "template")
 
     if verb == "new":
-        if dry_run or str((conf.get("remote") or {}).get("mode")) != "apply":
+        if dry_run:
             _safe_reply(conf, msg, "新建（演练）", "dry-run：这次不会写库。")
             mail_log.record("remote_ok", command="new", mode="dry-run")
             return ("replied", "new_dry_run")
@@ -354,7 +429,7 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
         return ("written", "new")
 
     if verb == "follow":
-        if dry_run or str((conf.get("remote") or {}).get("mode")) != "apply":
+        if dry_run:
             _safe_reply(conf, msg, "跟进（演练）",
                         "dry-run：这次不会写库。 "
                         f"选择器：{parsed['key'] or '(空)'} / "
@@ -505,6 +580,14 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
     done: list = []
     remaining = 0
     try:
+        # 上一轮没发出去的回执，先补发（补不上就留着，下一轮再来）
+        sent_backlog, left_backlog = outbox.flush(conf)
+        if sent_backlog or left_backlog:
+            mail_log.record("reply_flush", sent=sent_backlog,
+                            pending=left_backlog)
+    except Exception:                       # 队列坏了不能拖累收信
+        pass
+    try:
         conn = inbox_core.connect(conf, factory)
         try:
             # 一个连接走完：取未读（按 UID 升序 = 收信时间正序）→ 逐封处理 → 数剩余
@@ -522,6 +605,16 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
             remaining = inbox_core.count_unseen(conn)
         finally:
             inbox_core.close(conn)
+    except UserError as e:
+        # 连不上 / 选不了夹 / 配置不全：**必须留痕**（v6.25.2）。以前这类错误
+        # 只往终端抛，`mail log` 里一条都没有——用户排障时等于瞎。
+        mail_log.record("remote_err", level="ERROR", stage="connect",
+                        reason=e.message)
+        raise
+    except Exception as e:
+        mail_log.record("remote_err", level="ERROR", stage="round",
+                        reason=type(e).__name__, error=str(e)[:200])
+        raise
     finally:
         if own_db and db is not None:
             db.close()
@@ -536,13 +629,26 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
 def watch(conf: dict, interval: int = 30, limit: int = 20,
           dry_run: bool = True, rounds: "int | None" = None,
           sleep: Any = None, factory: "Any | None" = None,
-          on_round: Any = None) -> None:
+          on_round: Any = None, heartbeat: Any = None) -> None:
     import time as _time
     wait = max(1, int(interval)) * 60
     sleeper = sleep or _time.sleep
     count = 0
     while rounds is None or count < rounds:
-        result = run_once(conf, limit=limit, dry_run=dry_run, factory=factory)
+        if heartbeat:
+            heartbeat()          # 常驻槽位心跳：另一个 watch 靠它判断还活着
+        # 一轮失败不许把常驻打死（v6.25.2）：网络抖动、服务器偶发 BAD、
+        # 邮箱被别的客户端占着，都可能抛一次；记一笔，下一轮照常再试。
+        # 失败原因交给 on_round 打印，用户能看到"这轮为什么没动"。
+        try:
+            result = run_once(conf, limit=limit, dry_run=dry_run,
+                              factory=factory)
+        except Exception as e:               # 捕获面故意放最大：常驻不能死
+            result = {"skipped": True, "reason": "error",
+                      "error": f"{type(e).__name__}: {e}",
+                      "processed": 0, "remaining": 0, "actions": []}
+            mail_log.record("remote_round", level="ERROR",
+                            reason=type(e).__name__)
         count += 1
         if on_round:
             on_round(result)

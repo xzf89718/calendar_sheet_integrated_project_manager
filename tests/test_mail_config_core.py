@@ -94,7 +94,7 @@ def test_old_short_token_is_refused():
     data = _conf()
     data["remote"]["token"] = "abcdef01"
     problems = mail_core.validate(data)
-    assert any("16" in p and "mail remote token" in p for p in problems)
+    assert any("16" in p and "mail remote gentoken" in p for p in problems)
 
 
 def test_new_token_is_16_chars_and_valid():
@@ -315,3 +315,80 @@ def test_ask_secret_falls_back_to_visible_input(monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     assert mail_cli._ask_secret() == "可见输入的码"
     assert "改用可见输入" in capsys.readouterr().out
+
+
+# ---------- v6.27.0：mail config upgrade（mail.json 不进 git，得能跟上新版本） ----------
+def test_upgrade_plan_fills_missing_and_keeps_values():
+    data = {"host": "imap.x.com", "user": "me@x.com",
+            "to": ["me@x.com"], "remote": {"enabled": True,
+                                           "mode": "apply"}}
+    new, added = config_core.upgrade_plan(data)
+    assert "remote.max_age_hours" in added
+    assert "digest.trend_months" in added
+    assert new["remote"]["mode"] == "apply"          # 已有值不动
+    assert new["remote"]["enabled"] is True
+    assert new["remote"]["max_age_hours"] == 72
+    # 身份/地址类绝不替你填（补个占位地址比缺着更糟）
+    assert new["host"] == "imap.x.com" and new["user"] == "me@x.com"
+    assert "smtp_host" not in added and "smtp_host" not in new
+
+
+def test_upgrade_plan_does_not_touch_unknown_keys():
+    data = {"remote": {"my_own_key": 1}}
+    new, _added = config_core.upgrade_plan(data)
+    assert new["remote"]["my_own_key"] == 1
+
+
+def test_upgrade_file_writes_with_backup_and_is_idempotent(tmp_path):
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps({"user": "me@x.com", "remote": {"enabled": True}},
+                            ensure_ascii=False), encoding="utf-8")
+    lines, n = config_core.upgrade_file(str(p))
+    assert n > 0 and any("已写入" in x for x in lines)
+    assert list(tmp_path.glob("mail.json.bak_*"))
+    data = json.loads(p.read_text(encoding="utf-8"))
+    assert data["remote"]["max_age_hours"] == 72
+    again, n2 = config_core.upgrade_file(str(p))
+    assert n2 == 0 and "已经是最新" in again[0]
+
+
+def test_upgrade_file_dry_run_does_not_write(tmp_path):
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps({"user": "me@x.com"}, ensure_ascii=False),
+                 encoding="utf-8")
+    before = p.read_text(encoding="utf-8")
+    lines, n = config_core.upgrade_file(str(p), dry_run=True)
+    assert n > 0 and any("dry-run" in x for x in lines)
+    assert p.read_text(encoding="utf-8") == before
+    assert not list(tmp_path.glob("mail.json.bak_*"))
+
+
+def test_upgrade_file_refuses_broken_json(tmp_path):
+    p = tmp_path / "mail.json"
+    p.write_text("{bad", encoding="utf-8")
+    lines, n = config_core.upgrade_file(str(p))
+    assert n == 0 and any("不是合法 JSON" in x for x in lines)
+
+
+def test_check_hints_upgradable_keys(tmp_path):
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps({"host": "imap.x.com", "user": "me@x.com",
+                             "to": ["me@x.com"], "password": "",
+                             "password_source": "keyring"},
+                            ensure_ascii=False), encoding="utf-8")
+    ok, lines = config_core.check_file(str(p))
+    assert ok is True
+    assert any("mail config upgrade" in x for x in lines)
+
+
+def test_cli_config_upgrade_alias(tmp_path, monkeypatch, capsys):
+    """`mail config upgrade` 与 `--upgrade` 等价（argv 映射）。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps({"user": "me@x.com"}, ensure_ascii=False),
+                 encoding="utf-8")
+    monkeypatch.setattr(mail_cli.core, "config_path", lambda: str(p))
+    assert mail_cli.main(["config", "upgrade", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "要补" in out and "dry-run" in out

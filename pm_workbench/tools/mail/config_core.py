@@ -32,7 +32,7 @@ KEY_HELP = {
     "remote.mode": "dry-run（只回信不写库，默认）/ apply（真写库）",
     "remote.mailbox": "本邮箱地址，用于校验收件人是不是我们",
     "remote.allowed_senders": "发件人白名单（精确地址）；不在名单直接丢弃、不回信",
-    "remote.token": "指令口令，**固定 16 位**（mail remote token 生成，64 bit）。"
+    "remote.token": "指令口令，**固定 16 位**（mail remote gentoken 生成，64 bit）。"
                     "写在**主题**里：`pm_workbench 动作 口令 [标识]`；正文不放口令。"
                     "旧配置里的 8~15 位口令已不再接受，重新生成一次即可",
     "remote.commands": "逐项开关（唯一来源是代码里的 COMMANDS 表）："
@@ -154,7 +154,102 @@ def check_file(path: str) -> tuple:
     if problems:
         return (False, ["· " + p for p in problems])
     lines = ["配置校验通过：没有发现问题"]
+    missing = missing_keys(data)
+    if missing:
+        lines.append(f"提示：有 {len(missing)} 个新版本加的键没配（不影响使用），"
+                     "跑 `mail config upgrade` 可补齐")
     warn = mail_core.plaintext_password_warning(data)
     if warn:
         lines.append("提示：" + warn)
     return (True, lines)
+
+
+# ---------- 升级（v6.27.0）：mail.json 不进 git，就得有"跟上新版本"的路 ----------
+# 只补"有真默认值"的键：开关、阈值、区块。**身份与地址类绝不替你填**
+# （host/user/to 补一个 me@qq.com 的占位值比缺着更糟）。
+IDENTITY_KEYS = frozenset({
+    "host", "port", "user", "password", "password_source",
+    "smtp_host", "smtp_port", "to", "from",
+})
+
+
+# 返回 (新配置, 补齐的键路径)：已有值一个都不动，空默认值与身份键也不填
+def upgrade_plan(data: dict) -> tuple:
+    import copy
+
+    out = copy.deepcopy(data)
+    added: list = []
+
+    def walk(tmpl: dict, cur: dict, prefix: str) -> None:
+        for key, value in tmpl.items():
+            if str(key).startswith("_"):
+                continue                    # 说明键不进别人的配置
+            path = f"{prefix}.{key}" if prefix else str(key)
+            if isinstance(value, dict):
+                sub = cur.get(key)
+                if sub is None:
+                    cur[key] = {}
+                    sub = cur[key]
+                elif not isinstance(sub, dict):
+                    continue                # 类型不对：不动，交给 check 报
+                walk(value, sub, path)
+                continue
+            if key in cur:
+                continue
+            if path in IDENTITY_KEYS or value in ("", [], None):
+                continue
+            cur[key] = copy.deepcopy(value)
+            added.append(path)
+
+    walk(mail_core.TEMPLATE, out, "")
+    return out, added
+
+
+# 只算"能补的"，给 check 的提示用（不判错：默认值本来就能跑）
+def missing_keys(data: dict) -> list:
+    return upgrade_plan(data)[1]
+
+
+# 补全 mail.json：先备份、原子写、写完再校验。返回 (给人看的行, 改了几项)
+def upgrade_file(path: str, dry_run: bool = False) -> tuple:
+    import json
+    import os
+    import time
+
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except OSError as e:
+        return ([f"读不到 {path}：{e}"], 0)
+    except ValueError as e:
+        return ([f"{path} 不是合法 JSON：{e}（先修好再升级）"], 0)
+    if not isinstance(data, dict):
+        return (["顶层必须是对象"], 0)
+    new, added = upgrade_plan(data)
+    if not added:
+        return ([f"{path} 已经是最新，没有要补的键"], 0)
+    shown = added[:8]
+    more = "" if len(added) <= 8 else f" 等 {len(added)} 项"
+    lines = [f"要补 {len(added)} 项：" + "、".join(shown) + more]
+    if dry_run:
+        lines.append("（--dry-run：没有写盘）")
+        return (lines, len(added))
+    backup = path + ".bak_" + time.strftime("%Y%m%d_%H%M%S")
+    try:
+        with open(path, encoding="utf-8") as f:
+            original = f.read()
+        with open(backup, "w", encoding="utf-8", newline="\n") as f:
+            f.write(original)
+    except OSError as e:
+        return ([f"备份失败，没敢改：{e}"], 0)
+    try:
+        mail_core.write_json_atomic(path, new)
+    except Exception as e:
+        return ([f"写不进去：{e}（原文件没动，备份在 "
+                 f"{backup}）"], 0)
+    lines.append(f"已写入 {path}（备份 {os.path.basename(backup)}）")
+    problems = mail_core.validate(new)
+    if problems:
+        lines.append("还有这些要自己修（不是升级造成的）：")
+        lines.extend("  · " + p for p in problems)
+    return (lines, len(added))

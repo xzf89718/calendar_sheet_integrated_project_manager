@@ -411,11 +411,11 @@ def validate(data: dict) -> list:
                        "（本邮箱地址，用于校验收件人）")
         token_len = len(str(rm.get("token") or ""))
         if token_len == 0:
-            out.append("remote.token 还没生成（生成：mail remote token）")
+            out.append("remote.token 还没生成（生成：mail remote gentoken）")
         elif token_len != command_core.TOKEN_LEN:
             out.append(f"remote.token 要正好 {command_core.TOKEN_LEN} 位，"
                        f"现在是 {token_len} 位——旧口令已不再支持，"
-                       "重新生成：mail remote token")
+                       "重新生成：mail remote gentoken")
         if not (rm.get("allowed_senders") or []):
             out.append("remote.enabled=true 时 remote.allowed_senders "
                        "至少要一个发件人")

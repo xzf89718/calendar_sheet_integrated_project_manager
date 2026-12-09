@@ -129,12 +129,21 @@ mail gui --path D:/别处/mail.json
 ```bash
 mail log                        # 今天的明细（新的在前）
 mail log --days 7               # 最近 7 天
-mail log --event send           # 只看发信：send / digest / preview / check /
-                                #   serve_start / skip / schedule / remote
+mail log --event send           # 只看某个事件：send / digest / preview / check /
+                                #   serve_start / skip / schedule /
+                                #   remote_ok / remote_err / remote_reject /
+                                #   remote_skip / remote_round / reply_failed
 mail log --level ERROR          # 只看失败的
 mail log --stats --days 7       # 按天汇总：总条数 / 正常 / 异常 / 各事件计数
 mail log --prune                # 顺手删掉 30 天前的流水账
 ```
+
+有异常时，明细前面会先给一句汇总：`最近 1 天：37 条，其中异常 2 条（只看异常：
+mail log --level ERROR）`——不至于被一堆 INFO 淹掉。
+
+**收信这条链路也记**：连不上服务器、服务器回 BAD、单封取信失败、整轮异常，
+都会落一条 `ERROR`（事件 `remote_err` / `remote_round`），常驻下一轮会自己重试。
+以前这些只往终端抛，`mail log` 里一条都没有（v6.25.2 修）。
 
 **只追加不覆盖**：按天分文件，永远往后写，不会回头改旧行；同一事件发生两次就是两行。
 
@@ -167,10 +176,10 @@ mail log --prune                # 顺手删掉 30 天前的流水账
 
 - **口令在主题里，服务商永远看得见**，而且它会长久留在你账号的"已发送"里。
   keyring 保护的是本机这一份，**保护不了邮箱服务端那一份**。想少暴露就定期
-  `mail remote token` 换一个（换完旧口令立刻失效）。
+  `mail remote gentoken` 换一个（换完旧口令立刻失效）。
 - **邮箱账号被攻破 = 全丢**：攻击者能读到你过去所有指令（也就拿到了口令），还能
   直接发指令。这跟邮件这个通道绑死，本工具不解决。发现异常就三步：换口令
-  （`mail remote token`）、删本机凭据（`mail config --forget-password`）、
+  （`mail remote gentoken`）、删本机凭据（`mail config --forget-password`）、
   改邮箱密码并踢掉所有登录设备。
 - **重放**：同一封重投按 `Message-ID` 挡；改过 `Message-ID` 的旧信靠
   `remote.max_age_hours`（默认 72 小时）挡。它是粗粒度防线，不是防伪造。
@@ -193,8 +202,27 @@ mail config --check                           # 只校验 JSON 与规则，不�
 mail config --user me@qq.com --ask-password   # 交互输入：不回显、输两次比对，直接进凭据管理器
 mail config --migrate                         # 旧明文一键搬进凭据管理器并清空文件字段
 mail config --forget-password [--yes]         # 删掉凭据管理器里的授权码（会先问 y/N）
+mail config upgrade                           # 补齐新版本加的配置键（= --upgrade，先备份）
+mail config upgrade --dry-run                 # 只列出要补哪些键，不写盘
 mail check                                    # 连一次试试（--connect），会打印「授权码来源」
 ```
+
+### `mail config upgrade`：mail.json 不进 git，怎么跟上新版本（v6.27.0）
+
+`mail.json` 是**本机文件、不进仓库**，所以版本更新给它加的键（`remote.max_age_hours`、
+`digest.trend_months`、`remote.commands.*` …）不会自己出现在你的旧文件里。升级规则：
+
+- **只补缺的键，一个已有值都不动**；每个键用的都是代码里的真默认值，补完行为不变
+- **身份与地址类绝不替你填**（`host` / `port` / `user` / `password` / `smtp_host` /
+  `smtp_port` / `to` / `from`）——补一个 `me@qq.com` 的占位地址比缺着更糟
+- 先备份成 `mail.json.bak_时间戳`（已 gitignore），原子写，写完再跑一遍校验；
+  校验还有问题会列出来，并说明"不是升级造成的"
+- 第二次跑就是「已经是最新，没有要补的键」（幂等）
+- `mail config --check` 通过后会提示一句「有 N 个新版本加的键没配（不影响使用），
+  跑 `mail config upgrade` 可补齐」——不报错、不挡人
+
+> 期望：`mail config upgrade` 之后 `mail config --check` 不再出现那条提示；
+> 再跑一次 upgrade 输出「已经是最新」。
 
 `mail config` 的定位和 `quick_config` 对 `fields.json` 一样：**配置出问题时给人话，
 而不是让人去翻 JSON**。没填全也能看——排障时正是这个状态。
@@ -225,7 +253,7 @@ mail check                                    # 连一次试试（--connect）�
   "mode": "dry-run",
   "mailbox": "pm-x7k2@your-mail.com",
   "allowed_senders": ["you@qq.com"],
-  "token": "<mail remote token 生成>",
+  "token": "<mail remote gentoken 生成>",
   "subject_tag": "pm_workbench",
   "commands": {"template": true, "new": true,
                "follow": false, "list": false, "reports": false},
@@ -243,7 +271,7 @@ mail check                                    # 连一次试试（--connect）�
 
 标记支持三种写法：`pm_workbench NEW …`、`[pm_workbench] NEW …`、`【pm_workbench】NEW …`。
 
-**主题格式：`pm_workbench <动作> <口令> [标识]`**——口令**固定 16 位**（`mail remote token`
+**主题格式：`pm_workbench <动作> <口令> [标识]`**——口令**固定 16 位**（`mail remote gentoken`
 生成）；标识是**不带空格**的一段文字（项目 8 位 id 或标题关键词），方便在邮箱列表里一眼
 认出是哪条。正文不再写口令。旧配置里 8~15 位的口令已不再接受，重新生成一次即可。
 
@@ -274,18 +302,34 @@ mail check                                    # 连一次试试（--connect）�
 但主题里的标记不能省。回信主题同样带 `pm_workbench`，在邮箱里是一串。
 
 ```bash
-mail remote token     # 生成 16 位口令并写进 mail.json
-mail remote           # 处理一轮未读（默认 dry-run：只回信不写库）
-mail remote --apply   # 这一轮真写库
-mail watch --interval 30   # 常驻：每 30 分钟一轮（Ctrl+C 退出）
+mail remote status                # 看现状（不联网）：开关 / 口令 / 锁 / 常驻 / 上一轮
+mail remote gentoken              # 生成 16 位口令并写进 mail.json（旧名 token 仍可用）
+mail remote                       # 取一轮未读：**按 mail.json 的 remote.mode 来**
+mail remote get --dry-run         # 这一轮只看不写（覆盖配置）
+mail remote get --apply           # 这一轮真写库（覆盖配置）
+mail remote watch --interval 30   # 常驻：每 30 分钟一轮（旧写法 mail watch 仍可用）
 ```
 
-电脑不常开也不要紧：开着的时候 `mail watch` 每 30 分钟处理一轮，或者手动 `mail remote`
-补一轮。每轮结束会报「本次处理 N 封 / 还有 M 封待处理」——按收信时间**正序**处理，
-每轮最多 `remote.max_per_run` 封。
+**写不写库的顺序**：`--dry-run` > `--apply` > `mail.json 的 remote.mode`。
+以前默认恒为 dry-run，配置里写 `mode: apply` 也得每次加 `--apply`——等于配置白写
+（v6.26.1 修）。
 
-> 期望：`mail watch` 启动后打印「常驻中：每 30 分钟收一轮」，每轮一行
-> 「HH:MM:SS  本次处理 N 封 / 还有 M 封待处理」。
+`remote` 是一组动作：**不写子命令 = `get`（取一轮）**，另有 `watch`（常驻）、
+`gentoken`（换口令）、`status`（排障看现状）。
+
+**同一时间只能有一个 `watch`**：第二个会直接拒绝启动并告诉你占位进程的 pid
+（两个一起跑会互相抢锁，每轮一半被"busy"挡掉，两边都像没动静）。而 `mail remote` /
+`get` 在 watch 睡着的间隙随时能跑，它只跟"正在处理的那一轮"互斥——撞上了会明说
+「另一轮正在跑」，不会假装跑完了。`mail watch`、`mail remote token`、
+`mail remote run` 这些旧写法都会在入口自动映射到新名字，脚本与备忘录不用改。
+
+电脑不常开也不要紧：开着的时候 `mail remote watch` 每 30 分钟处理一轮，或者手动
+`mail remote` 补一轮。每轮结束会报「本次处理 N 封 / 还有 M 封待处理」——按收信时间
+**正序**处理，每轮最多 `remote.max_per_run` 封。
+
+> 期望：`mail remote watch` 启动后打印「常驻中：每 30 分钟收一轮」，每轮一行
+> 「HH:MM:SS  本次处理 N 封 / 还有 M 封待处理」；某一轮失败会打
+> 「这一轮没跑成：…（下一轮自动重试）」并继续。
 
 ### 把报表收回本地（v6.22.4）
 
@@ -322,6 +366,39 @@ mail reports --since 7d --out D:/备份/邮件
 
 **太旧的邮件不执行**：`remote.max_age_hours`（**默认 72 小时**；写 0 = 不检查）只看 `Date` 头，
 是粗粒度防线（可伪造），主要防"翻出几天前的旧指令再发一遍"。
+
+### 回执发不出去怎么办（v6.27.1：本地回执队列）
+
+写库成功、回信失败时，**库已经改了、邮件也已经标记已读**——如果就把这条确认丢了，
+你会很久以后才发现"我明明发过，怎么没进库 / 怎么没回信"。
+
+现在：回信失败会把这条回执存进 `logs/mail-outbox.jsonl`（含收件人、主题、正文、
+原信 Message-ID），**下一轮开头先补发**。规则：
+
+- 发出去就删；发不出去累加 `attempts`，下一轮再试
+- 试满 5 次或超过 48 小时 → 丢弃并记 `reply_drop`（ERROR，带原因）
+- 同一条（收件人 + 主题 + 原信 Message-ID）只留一份，不会越堆越多
+- 授权码没取到时**不算"试过失败"**，不会把重试次数烧光
+- `mail remote status` 会显示「回执队列：N 条待发」；查原因：
+  `mail log --level ERROR` 或 `mail log --event reply_retry`
+
+队列文件在 `logs/` 下（已 gitignore），内容是回执正文——**库里有什么它就可能有什么**
+（项目 id 前 8 位、状态、下次跟进），不要随手贴出去。
+
+### 收到 `UID command error: BAD [b'invalid command or parameters']`（v6.25.2）
+
+这是**收信服务器不认 SEARCH 的写法**，不是你的配置错。国内邮箱（QQ / 163 一类）常见：
+它们不接受 `(UNSEEN SUBJECT "pm_workbench")` 这种括号分组。
+
+程序现在按兼容性往下退，任何一步被拒就换下一种：
+
+1. `UNSEEN SUBJECT "pm_workbench"`（不带括号，最通用）
+2. `(UNSEEN SUBJECT "pm_workbench")`（RFC 写法）
+3. `UNSEEN`（只筛未读，再在本地按主题标记过滤——结果一样，只是多取几封）
+
+单封 `FETCH` 被服务器拒绝时也只跳过那一封，不连累整轮。常驻 `mail watch` 遇到整轮
+失败**不会退出**：终端打一行「这一轮没跑成：…（下一轮自动重试）」，流水账里记
+`ERROR`，下一轮照常再收。想复盘就 `mail log --level ERROR`。
 项目定位三级——8 位 id 前缀 → 标题全等 → 关键词模糊；**多命中不猜**，回信列出候选 id。
 写入时**先继承当前快照的全部字段**，再覆盖邮件里给的：只写一句话不会把客户名、金额
 这些列抹成空。回信只给三项：`快照：xxxxxxxx` / `状态：…` / `下次跟进：…`。

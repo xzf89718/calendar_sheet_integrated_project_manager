@@ -12,6 +12,77 @@
   - 新增测试 2 条：三视图来回切（含经停仅日历）后搜索/筛选/排序不变、
     手动勾上的 FTS 不被配置默认值重置
 
+- **v6.28.0**（2026-12-09，回执本地队列：确认不发出去不算完）
+  - **回信失败不再等于"没人知道"**：写库成功后 SMTP 失败，回执存进
+    `logs/mail-outbox.jsonl`，**下一轮开头先补发**（以前库改了、邮件已读、用户什么都没收到）
+  - 发出去就删；失败累加 `attempts`，**试满 5 次或超 48 小时**丢弃并记
+    `reply_drop`（ERROR）；同一份回执按 收件人+主题+原信 Message-ID 去重
+  - 授权码都没取到时不算"试过失败"，不烧重试次数
+  - 新增流水账事件：`reply_queued` / `reply_flush` / `reply_retry` /
+    `reply_retry_ok` / `reply_drop`；`mail remote status` 显示「回执队列：N 条待发」
+  - 新增测试 8 条：入队与去重、补发成功清空、失败累加、到上限丢弃、超 48 小时丢弃、
+    没密码不烧次数、`_safe_reply` 失败入队
+
+- **v6.27.0**（2026-12-09，`mail config upgrade`：本地配置跟上新版本）
+  - **新增 `mail config upgrade` / `--upgrade`**（带 `--dry-run`）：把新版本加的键补进
+    本机 `mail.json`。只说"补缺"，一个已有值都不动；身份与地址类
+    （host / user / password / smtp_* / to / from）**绝不代填占位值**
+  - 先备份 `mail.json.bak_时间戳`（已 gitignore），原子写，写完再校验；幂等
+  - **`mail config --check` 通过后提示**「有 N 个新版本加的键没配（不影响使用），
+    跑 `mail config upgrade` 可补齐」——只提示、不挡人
+  - 兼容写法：`mail config upgrade` 与 `mail config --upgrade` 等价（argv 映射）
+  - 新增测试 7 条：只补缺不动值、不填身份键、不动未知键、备份与幂等、dry-run、
+    坏 JSON 拒绝、check 提示、CLI 别名
+
+- **v6.26.1**（2026-12-09，收信默认与并发）
+  - **默认听 `mail.json` 的 `remote.mode`**：`mail remote` / `get` / `watch` 不带参数时
+    按配置来（以前恒为 dry-run，配置里写 `mode: apply` 也得每次加 `--apply`）。
+    优先级：`--dry-run` > `--apply` > 配置
+  - **修：`--apply` 其实没生效**——`handle()` 里还有一道 `mode != "apply"` 判断把
+    `--apply` 吞了，终端提示"本轮按 --apply 真写库"是假的。现在 caller 定，handle 只认
+    `dry_run` 参数
+  - **并发说人话**：撞上另一轮时以前报「收信是关着的」，现在报
+    「另一轮正在跑（或刚结束没清锁）…（status 看是谁）」，退出码 1
+  - **只允许一个 `watch`**：新增 `mail-watch.pid` 心跳槽位，第二个 watch 直接拒绝启动
+    并给出占位 pid；超过 `max(2×轮询间隔, 30)` 分钟没心跳的残骸自动接管
+  - `mail remote status` 多一行「常驻：正在跑（pid=…，N 分钟前有心跳）/ 没在跑」
+  - 新增测试 6 条：默认听配置、`--apply` 真写库、busy 文案、watch 槽位拒绝/接管、
+    第二个 watch 的 CLI 提示
+
+- **v6.26.0**（2026-12-09，mail CLI 重新设计：remote 是一组动作）
+  - **`remote` 原本只有一个 `token` 子命令，主命令自己兼职"跑一轮"**，读起来像
+    "remote 只能生成口令"。重新设计为明确的四个动作：
+    - `mail remote` / `mail remote get` —— 取一轮未读（默认 dry-run）
+    - `mail remote watch` —— 常驻：每 N 分钟取一轮
+    - `mail remote gentoken` —— 生成 16 位口令
+    - `mail remote status` —— **新**：不联网看现状（开关 / 模式 / 口令长度 /
+      授权码来源 / 白名单人数 / 并发锁 / 上一轮处理了多少），专门给
+      "watch 怎么没动静"排障
+  - **旧写法全部仍可用**（入口处 argv 映射，不挂别名子命令——否则 help 会打出
+    `==SUPPRESS==` 噪音）：`mail watch` → `remote watch`、
+    `mail remote token` → `gentoken`、`mail remote run` → `get`
+  - `--limit / --apply / --dry-run` 三种位置都认：`remote --apply`、
+    `remote get --apply`、`remote --apply get`
+  - 文档里所有 `mail remote token` 的说法批量改成 `gentoken`
+  - 新增测试 5 条：子命令分发与参数优先级、旧写法映射、gentoken、
+    status 三种情形（正常 / 口令长度不对 / 没有配置）、help 无 SUPPRESS 噪音
+
+- **v6.25.2**（2026-12-09，收信兼容性 + 错误留痕）
+  - **修 `UID command error: BAD [b'invalid command or parameters']`**：QQ/163 一类
+    服务器不认 `(UNSEEN SUBJECT "标记")` 这种括号分组，imaplib 还会把 `BAD` 当异常
+    抛出来，整轮收信直接崩。现在按兼容性退三种写法（无括号 → 有括号 → 只筛未读 +
+    本地按主题过滤），任何一步被拒就换下一种
+  - **单封取信失败只跳那一封**：`UID FETCH` 被拒以前会连带整轮失败，现在记
+    `remote_skip reason=fetch_error` 继续下一封
+  - **常驻不再一轮失败就退出**：`mail watch` 每轮用 try 包住，终端打
+    「这一轮没跑成：…（下一轮自动重试）」，流水账记 `ERROR`
+  - **收信链路的错误进流水账**（原来只往终端抛，`mail log` 里一条没有）：
+    `remote_err`（stage=connect / round）+ `remote_round` ERROR
+  - **`mail log` 明细前先给汇总**：`最近 1 天：37 条，其中异常 2 条（只看异常：
+    mail log --level ERROR）`；`--event` 的帮助补全收信的五个事件名
+  - 新增测试 5 条：SEARCH 退路、单封 FETCH 失败跳过、常驻扛住一轮失败、
+    传输错误落盘、`mail log` 汇总行
+
 - **v6.25.1**（2026-12-09，测试全面审查：提速、收编、补缺、立规矩）
   - **提速**：`test_main_cli` 的坏配置用例原本自己拷整棵源码树、漏了 `.git` /
     `.venv` 排除，单条 **17.8s**；改用共享的 `pkg` fixture 后 **0.2s**

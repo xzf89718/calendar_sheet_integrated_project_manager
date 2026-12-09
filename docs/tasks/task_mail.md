@@ -123,7 +123,7 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
   "mode": "dry-run",
   "mailbox": "you@your-mail.com",
   "allowed_senders": ["you@qq.com"],
-  "token": "<16 位，mail remote token 生成>",
+  "token": "<16 位，mail remote gentoken 生成>",
   "commands": {"template": true, "new": true,
                "follow": false, "list": false},
   "folder": "INBOX",
@@ -176,12 +176,40 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 
 ### 4.5 调度与积压
 
-电脑不常开：开着时 `mail watch --interval 30` 每 30 分钟一轮；也可以
-`mail remote [--limit N] [--since 7d] [--dry-run]` 手动补一轮。
+电脑不常开：开着时 `mail remote watch --interval 30` 每 30 分钟一轮；也可以
+`mail remote [get] [--limit N] [--dry-run]` 手动补一轮。
+CLI 形状（v6.26.0）：`remote` 是一组动作——不写子命令 = `get`（取一轮），另有
+`watch`（常驻）/ `gentoken`（换口令）/ `status`（不联网看开关、口令、锁、上一轮）。
+旧写法 `mail watch` → `remote watch`、`remote token` → `gentoken`、`remote run` → `get`，
+都在 `main()` 里做 argv 映射（不挂别名子命令，否则 help 里会漏出 SUPPRESS 噪音）。
 
+- **写不写库**：`--dry-run` > `--apply` > `remote.mode`（v6.26.1 起默认听配置；
+  以前恒 dry-run，`mode=apply` 等于白写）；
+- **配置升级**：`mail.json` 不进 git，版本加的键要靠 `mail config upgrade` 补
+  （只补缺、不动已有值；身份/地址类绝不代填；先备份、原子写）。给 mail.json 加新键时
+  必须同时确认它能被 upgrade 补上，并在 `check` 里给出可升级提示（v6.27.0）；
+- **回执不能丢**（v6.27.1）：写库成功后回信失败 → 回执进 `logs/mail-outbox.jsonl`，
+  下一轮先补发；试满 5 次 / 超 48 小时丢弃并记 `reply_drop`。**不要改回"失败就算"**
+  ——那等于库改了、邮件已读、用户毫不知情；
+- **并发**：同一时刻只跑一轮（`mail-remote.lock`）；**只允许一个 watch**
+  （`mail-watch.pid` + 心跳，第二个直接拒绝启动），`get` 可以在 watch 睡着的间隙跑；
 - 按收信时间**正序**处理；每轮最多 `max_per_run` 封；
 - **先落 `Message-ID` 日志、再回信**：回信失败也不能重复执行；
 - 每轮结束记一笔「本次 N 封 / 还有 M 封」。
+
+### 4.6 收信服务器的兼容性退让（v6.25.2）
+
+不同 IMAP 服务商对命令写法容忍度差很多，**不能假设 RFC 写了就都认**：
+
+| 现象 | 原因 | 现在的做法 |
+|---|---|---|
+| `UID command error: BAD [b'invalid command or parameters']` | QQ/163 一类不认 `(UNSEEN SUBJECT "x")` 的括号分组；imaplib 对 BAD 是**抛异常**，对 NO 才是返回元组 | SEARCH 依次退：`UNSEEN SUBJECT "x"` → `(UNSEEN SUBJECT "x")` → `UNSEEN`（本地再按标记过滤） |
+| 单封取不到 | 服务器不认 `BODY.PEEK[HEADER] BODY.PEEK[TEXT]` 的分段取 | 只跳这一封，记 `remote_skip reason=fetch_error` |
+| 整轮报错 | 网络抖动 / 邮箱被别的客户端占着 | `mail watch` **不退出**：终端打一行、流水账记 `ERROR`，下一轮重试 |
+
+两条硬规矩：① 所有 `conn.uid(...)` 都要能被 `imaplib` 的异常包住（`_search()` /
+`_fetch_one()` 就是这个包），否则一个 BAD 就把常驻打死；② 任何失败都要落
+`mail_log`（`remote_err` / `remote_round`），**只打终端等于没记**。
 
 ## 5. 报表邮件归档（可选，最后做）
 
@@ -219,7 +247,7 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 |---|---|---|
 | 〔邮箱地址〕 | 专用收信邮箱 | 已注册；填 `remote.mailbox` |
 | 〔IMAP 主机〕 | 服务商收信服务器 | 待你提供（QQ/163/自建） |
-| 〔token〕 | 16 位随机串（`mail remote token` 生成；64 bit） | mail.json 的 `remote.token` |
+| 〔token〕 | 16 位随机串（`mail remote gentoken` 生成；64 bit） | mail.json 的 `remote.token` |
 | 〔N〕 | 展示行数 / 月数等阈值 | `digest.max_lines_per_section`、`digest.trend_months` |
 
 ## 8. 分步实施
@@ -260,13 +288,16 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 ## 10. 待补信息
 
 1. 专用邮箱地址与 IMAP 服务商（QQ / 163 / 自建？）——配 `remote.mailbox/host` 用
-2. ~~`remote.token` 的生成方式~~ → 已定：`mail remote token` 生成 16 位
+2. ~~`remote.token` 的生成方式~~ → 已定：`mail remote gentoken` 生成 16 位
 3. 日报的发送频率：仍按 `weekdays_only`（工作日每天一封）？
 4. `跟进` 成功后回信的摘要粒度：只回"已记录 + 快照 id"，还是回该项目的字段摘要？
 5. 报表归档要不要连周报 xlsx 附件一起落盘
 
 ## 11. 变更记录
 
+- 2026-12-09：v6.25.2 收信兼容性（SEARCH 三级退让、单封 FETCH 失败跳过、
+  `mail watch` 一轮失败不退出）+ 收信错误进流水账（`remote_err` / `remote_round`）；
+  新增 §4.6。
 - 2026-12-08：v6.24.0 口令固定 16 位（旧 8~15 位配置报错并提示重新生成）；
   `max_age_hours` 默认值 0 → 72；`mail config --check` 对明文授权码给迁移提示；
   新增 §4.5 威胁模型（含"明确不做"清单与 agent 集成的防线要求）。
