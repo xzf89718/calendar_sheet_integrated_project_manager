@@ -129,12 +129,21 @@ mail gui --path D:/别处/mail.json
 ```bash
 mail log                        # 今天的明细（新的在前）
 mail log --days 7               # 最近 7 天
-mail log --event send           # 只看发信：send / digest / preview / check /
-                                #   serve_start / skip / schedule / remote
+mail log --event send           # 只看某个事件：send / digest / preview / check /
+                                #   serve_start / skip / schedule /
+                                #   remote_ok / remote_err / remote_reject /
+                                #   remote_skip / remote_round / reply_failed
 mail log --level ERROR          # 只看失败的
 mail log --stats --days 7       # 按天汇总：总条数 / 正常 / 异常 / 各事件计数
 mail log --prune                # 顺手删掉 30 天前的流水账
 ```
+
+有异常时，明细前面会先给一句汇总：`最近 1 天：37 条，其中异常 2 条（只看异常：
+mail log --level ERROR）`——不至于被一堆 INFO 淹掉。
+
+**收信这条链路也记**：连不上服务器、服务器回 BAD、单封取信失败、整轮异常，
+都会落一条 `ERROR`（事件 `remote_err` / `remote_round`），常驻下一轮会自己重试。
+以前这些只往终端抛，`mail log` 里一条都没有（v6.25.2 修）。
 
 **只追加不覆盖**：按天分文件，永远往后写，不会回头改旧行；同一事件发生两次就是两行。
 
@@ -322,6 +331,21 @@ mail reports --since 7d --out D:/备份/邮件
 
 **太旧的邮件不执行**：`remote.max_age_hours`（**默认 72 小时**；写 0 = 不检查）只看 `Date` 头，
 是粗粒度防线（可伪造），主要防"翻出几天前的旧指令再发一遍"。
+
+### 收到 `UID command error: BAD [b'invalid command or parameters']`（v6.25.2）
+
+这是**收信服务器不认 SEARCH 的写法**，不是你的配置错。国内邮箱（QQ / 163 一类）常见：
+它们不接受 `(UNSEEN SUBJECT "pm_workbench")` 这种括号分组。
+
+程序现在按兼容性往下退，任何一步被拒就换下一种：
+
+1. `UNSEEN SUBJECT "pm_workbench"`（不带括号，最通用）
+2. `(UNSEEN SUBJECT "pm_workbench")`（RFC 写法）
+3. `UNSEEN`（只筛未读，再在本地按主题标记过滤——结果一样，只是多取几封）
+
+单封 `FETCH` 被服务器拒绝时也只跳过那一封，不连累整轮。常驻 `mail watch` 遇到整轮
+失败**不会退出**：终端打一行「这一轮没跑成：…（下一轮自动重试）」，流水账里记
+`ERROR`，下一轮照常再收。想复盘就 `mail log --level ERROR`。
 项目定位三级——8 位 id 前缀 → 标题全等 → 关键词模糊；**多命中不猜**，回信列出候选 id。
 写入时**先继承当前快照的全部字段**，再覆盖邮件里给的：只写一句话不会把客户名、金额
 这些列抹成空。回信只给三项：`快照：xxxxxxxx` / `状态：…` / `下次跟进：…`。

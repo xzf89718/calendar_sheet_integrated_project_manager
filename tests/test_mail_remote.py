@@ -10,6 +10,7 @@
 ⑤ 先落 Message-ID 再回信：同一封重放不会重复处理；
 ⑥ 常驻每轮报「本次 N / 还有 M」。
 """
+import imaplib
 import json
 
 import pytest
@@ -941,3 +942,114 @@ def test_legacy_reports_key_is_tolerated(tmp_path, monkeypatch):
     monkeypatch.setattr(mail_core, "keyring_password", lambda user: "码")
     conf = mail_core.load_config(str(p))
     assert "reports" not in conf["remote"]["commands"]
+
+
+# ---------- v6.25.2：服务器不认 SEARCH 写法时不许崩 ----------
+class _StrictIMAP(FakeIMAP):
+    """只认最朴素的 `UNSEEN`：带 SUBJECT / 括号的一律 BAD。
+
+    对标 QQ / 163 那类实现——它们对 `(UNSEEN SUBJECT "x")` 直接回
+    "invalid command or parameters"，imaplib 把它当异常抛出来。
+    """
+
+    def __init__(self, mails):
+        super().__init__(mails)
+        self.calls: list = []
+
+    def uid(self, cmd, *args):
+        if cmd == "SEARCH":
+            criteria = str(args[-1])
+            self.calls.append(criteria)
+            if "SUBJECT" in criteria.upper() or "(" in criteria:
+                raise imaplib.IMAP4.error(
+                    "BAD [b'invalid command or parameters']")
+            return ("OK", [b" ".join(m["uid"].encode() for m in self.mails)])
+        return super().uid(cmd, *args)
+
+
+def test_search_falls_back_when_server_rejects_subject(cfg, logs):
+    """第一步主题检索被 BAD 之后，退到 UNSEEN，再在本地按标记过滤。"""
+    mails = [{"uid": "7",
+              "raw": _raw("boss@example.com", "正文",
+                          f"{TAG} TEMPLATE {TOKEN}")},
+             {"uid": "8", "raw": _raw("vendor@x.com", "广告信", "厂家促销")}]
+    fake = _StrictIMAP(mails)
+    got = inbox_core.fetch_unread(_conf(), limit=10, conn=fake, subject=TAG)
+    assert [m["uid"] for m in got] == ["7"]      # 厂家来信在本地被筛掉
+    assert fake.calls[0].startswith("UNSEEN SUBJECT")
+    assert fake.calls[-1] == "UNSEEN"            # 最后退到最朴素的写法
+
+
+def test_fetch_error_skips_mail_without_killing_round(cfg, logs):
+    """单封 FETCH 被服务器拒绝：这封跳过，其它照常返回。"""
+    class _HalfBroken(_StrictIMAP):
+        def uid(self, cmd, *args):
+            if cmd == "FETCH":
+                uid = args[0].decode() if isinstance(args[0], bytes) else args[0]
+                if str(uid) == "7":
+                    raise imaplib.IMAP4.error("BAD fetch")
+            return super().uid(cmd, *args)
+
+    mails = [{"uid": "7", "raw": _raw("boss@example.com", "x",
+                                      f"{TAG} NEW {TOKEN}")},
+             {"uid": "9", "raw": _raw("boss@example.com", "y",
+                                      f"{TAG} TEMPLATE {TOKEN}")}]
+    got = inbox_core.fetch_unread(_conf(), limit=10, conn=_HalfBroken(mails),
+                                  subject=TAG)
+    assert [m["uid"] for m in got] == ["9"]
+
+
+def test_watch_survives_a_failed_round(cfg, logs, monkeypatch):
+    """常驻不能因为一轮失败就退出：报错交给 on_round，下一轮继续。"""
+    results = [
+        imaplib.IMAP4.error("BAD [b'invalid command or parameters']"),
+        {"skipped": False, "processed": 0, "remaining": 0, "actions": []},
+    ]
+
+    def fake_run_once(*_a, **_k):
+        item = results.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    monkeypatch.setattr(remote_core, "run_once", fake_run_once)
+    seen: list = []
+    remote_core.watch(_conf(), rounds=2, sleep=lambda _s: None,
+                      on_round=seen.append)
+    assert len(seen) == 2
+    assert seen[0]["reason"] == "error"
+    assert "BAD" in seen[0]["error"]        # imaplib 的异常文本就是服务器原话
+    assert seen[1]["processed"] == 0
+
+
+def test_transport_failure_is_written_to_mail_log(cfg, logs, monkeypatch):
+    """v6.25.2：连不上/服务器回错误时，`mail log` 里必须看得到这条 ERROR。
+
+    以前这类错误只往终端抛，流水账里一条都没有——排障时等于瞎。
+    """
+    from pm_workbench.tools.mail import mail_log
+
+    def boom(*_a, **_k):
+        raise UserError("连不上收信服务器", "检查 host 与授权码")
+
+    monkeypatch.setattr(inbox_core, "connect", boom)
+    with pytest.raises(UserError):
+        remote_core.run_once(_conf(), limit=1, dry_run=True, db=None)
+    rows = mail_log.read(1, event="remote_err")
+    assert rows and rows[0]["level"] == "ERROR"
+    assert rows[0]["stage"] == "connect"
+    assert "连不上" in rows[0]["reason"]
+
+
+def test_mail_log_cli_surfaces_error_count(logs, monkeypatch, capsys):
+    """`mail log` 明细前先给"共 N 条、其中异常 M 条"，并教怎么只看异常。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    from pm_workbench.tools.mail import mail_log
+
+    mail_log.record("remote_round", processed=1)
+    mail_log.record("remote_err", level="ERROR", stage="round",
+                    reason="IMAP4.error")
+    assert mail_cli.main(["log"]) == 0
+    out = capsys.readouterr().out
+    assert "其中异常 1 条" in out
+    assert "mail log --level ERROR" in out

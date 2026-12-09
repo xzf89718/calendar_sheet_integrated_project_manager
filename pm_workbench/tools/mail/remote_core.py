@@ -522,6 +522,16 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
             remaining = inbox_core.count_unseen(conn)
         finally:
             inbox_core.close(conn)
+    except UserError as e:
+        # 连不上 / 选不了夹 / 配置不全：**必须留痕**（v6.25.2）。以前这类错误
+        # 只往终端抛，`mail log` 里一条都没有——用户排障时等于瞎。
+        mail_log.record("remote_err", level="ERROR", stage="connect",
+                        reason=e.message)
+        raise
+    except Exception as e:
+        mail_log.record("remote_err", level="ERROR", stage="round",
+                        reason=type(e).__name__, error=str(e)[:200])
+        raise
     finally:
         if own_db and db is not None:
             db.close()
@@ -542,7 +552,18 @@ def watch(conf: dict, interval: int = 30, limit: int = 20,
     sleeper = sleep or _time.sleep
     count = 0
     while rounds is None or count < rounds:
-        result = run_once(conf, limit=limit, dry_run=dry_run, factory=factory)
+        # 一轮失败不许把常驻打死（v6.25.2）：网络抖动、服务器偶发 BAD、
+        # 邮箱被别的客户端占着，都可能抛一次；记一笔，下一轮照常再试。
+        # 失败原因交给 on_round 打印，用户能看到"这轮为什么没动"。
+        try:
+            result = run_once(conf, limit=limit, dry_run=dry_run,
+                              factory=factory)
+        except Exception as e:               # 捕获面故意放最大：常驻不能死
+            result = {"skipped": True, "reason": "error",
+                      "error": f"{type(e).__name__}: {e}",
+                      "processed": 0, "remaining": 0, "actions": []}
+            mail_log.record("remote_round", level="ERROR",
+                            reason=type(e).__name__)
         count += 1
         if on_round:
             on_round(result)

@@ -114,9 +114,26 @@ def _body_text(msg: Message) -> str:
         return payload.decode("utf-8", "replace")
 
 
+# UID SEARCH 的兼容层（v6.25.2）：不同服务器对"搜索条件怎么写"容忍度差很多。
+# QQ / 163 之类的实现会把 `(UNSEEN SUBJECT "x")` 这种**括号分组**直接判 BAD
+# （"invalid command or parameters"），而且 imaplib 对 BAD 是**抛异常**、
+# 对 NO 才是返回元组——不吞异常的话整轮收信会直接崩。
+# 统一返回 ("OK"|"BAD", data)，调用方按"不认就换一种写法"往下退。
+def _search(conn: Any, criteria: str) -> tuple:
+    try:
+        return conn.uid("SEARCH", None, criteria)
+    except _IMAP_ERRORS:
+        return ("BAD", [b""])
+
+
 # 取一封：只要 HEADER + TEXT（不带附件）；超限就跳过。返回 (Message|None, 原因)
 def _fetch_one(conn: Any, uid: Any, max_bytes: int) -> tuple:
-    typ, raw = conn.uid("FETCH", uid, "(BODY.PEEK[HEADER] BODY.PEEK[TEXT])")
+    try:
+        typ, raw = conn.uid("FETCH", uid,
+                            "(BODY.PEEK[HEADER] BODY.PEEK[TEXT])")
+    except _IMAP_ERRORS:
+        # 少数服务器不认这种分段取（或对 UID 语法挑刺）：跳过这封，不连累整轮
+        return (None, "fetch_error")
     chunk = b""
     if typ == "OK" and raw:
         parts = [item[1] for item in raw
@@ -146,13 +163,20 @@ def fetch_unread(conf: dict, limit: int = 20,
         conn.select(safe_imap_name(c.get("folder") or "INBOX", "remote.folder"),
                     readonly=False)
         # 主题过滤下推到服务器：共享邮箱里还有一堆厂家来信，
-        # 不筛的话每轮都要把它们的正文拉一遍，还会占满 limit
-        typ, data = ("NO", [b""])
+        # 不筛的话每轮都要把它们的正文拉一遍，还会占满 limit。
+        # 写法按兼容性从高到低试（v6.25.2）：不带括号的 SEARCH 键序列最通用，
+        # 括号分组会被部分国内服务商判 BAD；都不认就退回只筛 UNSEEN，
+        # 再在客户端按主题标记过滤（下面 matches_tag 那步）。
+        typ, data = ("BAD", [b""])
         if subject:
-            typ, data = conn.uid("SEARCH", None,
-                                 f'(UNSEEN SUBJECT "{_safe_criteria_value(subject)}")')
+            tag = _safe_criteria_value(subject)
+            for criteria in (f'UNSEEN SUBJECT "{tag}"',
+                             f'(UNSEEN SUBJECT "{tag}")'):
+                typ, data = _search(conn, criteria)
+                if typ == "OK":
+                    break
         if typ != "OK":
-            typ, data = conn.uid("SEARCH", None, "UNSEEN")
+            typ, data = _search(conn, "UNSEEN")
         if typ != "OK" or not data or not data[0]:
             return []
         uids = data[0].split()[:max(1, int(limit))]
@@ -194,9 +218,16 @@ def fetch_reports(conf: dict, subject_prefix: str, since_days: int = 30,
                     readonly=True)
         since = (date.today() - timedelta(days=max(1, int(since_days)))
                  ).strftime("%d-%b-%Y")
-        criteria = (f'(SINCE {since} SUBJECT '
-                    f'"{_safe_criteria_value(subject_prefix)}")')
-        typ, data = conn.uid("SEARCH", None, criteria)
+        # 同样按兼容性退：先不带括号，再退成只按日期筛（主题在客户端再比）
+        typ, data = ("BAD", [b""])
+        for criteria in (f'SINCE {since} SUBJECT '
+                         f'"{_safe_criteria_value(subject_prefix)}"',
+                         f'(SINCE {since} SUBJECT '
+                         f'"{_safe_criteria_value(subject_prefix)}")',
+                         f"SINCE {since}"):
+            typ, data = _search(conn, criteria)
+            if typ == "OK":
+                break
         if typ != "OK" or not data or not data[0]:
             return []
         for uid in data[0].split()[-max(1, int(limit)):]:
@@ -222,10 +253,7 @@ def fetch_reports(conf: dict, subject_prefix: str, since_days: int = 30,
 def count_unseen(conn: "Any | None") -> int:
     if conn is None:
         return 0
-    try:
-        typ, data = conn.uid("SEARCH", None, "UNSEEN")
-    except _IMAP_ERRORS:
-        return 0
+    typ, data = _search(conn, "UNSEEN")
     if typ != "OK" or not data or not data[0]:
         return 0
     return len(data[0].split())

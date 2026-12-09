@@ -2,6 +2,22 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.25.2**（2026-12-09，收信兼容性 + 错误留痕）
+  - **修 `UID command error: BAD [b'invalid command or parameters']`**：QQ/163 一类
+    服务器不认 `(UNSEEN SUBJECT "标记")` 这种括号分组，imaplib 还会把 `BAD` 当异常
+    抛出来，整轮收信直接崩。现在按兼容性退三种写法（无括号 → 有括号 → 只筛未读 +
+    本地按主题过滤），任何一步被拒就换下一种
+  - **单封取信失败只跳那一封**：`UID FETCH` 被拒以前会连带整轮失败，现在记
+    `remote_skip reason=fetch_error` 继续下一封
+  - **常驻不再一轮失败就退出**：`mail watch` 每轮用 try 包住，终端打
+    「这一轮没跑成：…（下一轮自动重试）」，流水账记 `ERROR`
+  - **收信链路的错误进流水账**（原来只往终端抛，`mail log` 里一条没有）：
+    `remote_err`（stage=connect / round）+ `remote_round` ERROR
+  - **`mail log` 明细前先给汇总**：`最近 1 天：37 条，其中异常 2 条（只看异常：
+    mail log --level ERROR）`；`--event` 的帮助补全收信的五个事件名
+  - 新增测试 5 条：SEARCH 退路、单封 FETCH 失败跳过、常驻扛住一轮失败、
+    传输错误落盘、`mail log` 汇总行
+
 - **v6.25.1**（2026-12-09，测试全面审查：提速、收编、补缺、立规矩）
   - **提速**：`test_main_cli` 的坏配置用例原本自己拷整棵源码树、漏了 `.git` /
     `.venv` 排除，单条 **17.8s**；改用共享的 `pkg` fixture 后 **0.2s**

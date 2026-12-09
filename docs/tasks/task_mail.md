@@ -183,6 +183,20 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 - **先落 `Message-ID` 日志、再回信**：回信失败也不能重复执行；
 - 每轮结束记一笔「本次 N 封 / 还有 M 封」。
 
+### 4.6 收信服务器的兼容性退让（v6.25.2）
+
+不同 IMAP 服务商对命令写法容忍度差很多，**不能假设 RFC 写了就都认**：
+
+| 现象 | 原因 | 现在的做法 |
+|---|---|---|
+| `UID command error: BAD [b'invalid command or parameters']` | QQ/163 一类不认 `(UNSEEN SUBJECT "x")` 的括号分组；imaplib 对 BAD 是**抛异常**，对 NO 才是返回元组 | SEARCH 依次退：`UNSEEN SUBJECT "x"` → `(UNSEEN SUBJECT "x")` → `UNSEEN`（本地再按标记过滤） |
+| 单封取不到 | 服务器不认 `BODY.PEEK[HEADER] BODY.PEEK[TEXT]` 的分段取 | 只跳这一封，记 `remote_skip reason=fetch_error` |
+| 整轮报错 | 网络抖动 / 邮箱被别的客户端占着 | `mail watch` **不退出**：终端打一行、流水账记 `ERROR`，下一轮重试 |
+
+两条硬规矩：① 所有 `conn.uid(...)` 都要能被 `imaplib` 的异常包住（`_search()` /
+`_fetch_one()` 就是这个包），否则一个 BAD 就把常驻打死；② 任何失败都要落
+`mail_log`（`remote_err` / `remote_round`），**只打终端等于没记**。
+
 ## 5. 报表邮件归档（可选，最后做）
 
 `mail reports [--since 30d]`：把主题带 `subject_prefix` 的**自己发出的**报表邮件取回，
@@ -267,6 +281,9 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 
 ## 11. 变更记录
 
+- 2026-12-09：v6.25.2 收信兼容性（SEARCH 三级退让、单封 FETCH 失败跳过、
+  `mail watch` 一轮失败不退出）+ 收信错误进流水账（`remote_err` / `remote_round`）；
+  新增 §4.6。
 - 2026-12-08：v6.24.0 口令固定 16 位（旧 8~15 位配置报错并提示重新生成）；
   `max_age_hours` 默认值 0 → 72；`mail config --check` 对明文授权码给迁移提示；
   新增 §4.5 威胁模型（含"明确不做"清单与 agent 集成的防线要求）。

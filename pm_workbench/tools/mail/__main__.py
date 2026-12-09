@@ -162,6 +162,12 @@ def _cmd_log(a: argparse.Namespace) -> int:
     if not items:
         print(f"最近 {a.days} 天没有记录（日志在 logs/mail-YYYYMMDD.log）。")
         return 0
+    errors = [x for x in items
+              if str(x.get("level") or "").upper() in ("ERROR", "WARN")]
+    if errors and not a.level:
+        # 异常容易被一堆 INFO 淹掉：先给一句汇总 + 怎么看（v6.25.2）
+        print(f"最近 {a.days} 天：{len(items)} 条，其中异常 {len(errors)} 条"
+              "（只看异常：mail log --level ERROR）")
     for it in items:
         extra = " ".join(f"{k}={v}" for k, v in it.items()
                          if k not in ("ts", "level", "event"))
@@ -232,6 +238,10 @@ def _cmd_watch(a: argparse.Namespace) -> int:
           + "，Ctrl+C 退出")
 
     def report(result: "dict") -> None:
+        if result.get("error"):
+            print(f"{time.strftime('%H:%M:%S')}  这一轮没跑成：{result['error']}"
+                  "（下一轮自动重试）", file=sys.stderr)
+            return
         print(f"{time.strftime('%H:%M:%S')}  本次处理 {result['processed']} 封"
               f" / 还有 {result.get('remaining', 0)} 封待处理")
 
@@ -418,7 +428,9 @@ def main(argv: "list | None" = None) -> int:
     lg.add_argument("--days", type=int, default=1, help="看最近几天（默认 1）")
     lg.add_argument("--event", default=None,
                     help="只看某个事件：send / digest / preview / check / "
-                         "serve_start / skip / schedule")
+                         "serve_start / skip / schedule / "
+                         "remote_ok / remote_err / remote_reject / remote_skip / "
+                         "remote_round / reply_failed")
     lg.add_argument("--level", default=None, help="只看某个级别：INFO / WARN / ERROR")
     lg.add_argument("--limit", type=int, default=None, help="最多几条")
     lg.add_argument("--stats", action="store_true", help="按天汇总，不看明细")
