@@ -25,7 +25,7 @@ _FORBIDDEN_IN_IMAP = ('"', "\\", "\r", "\n")
 # 只把这些头取回来：够做身份判定与回信，不碰正文之外的任何东西
 FETCH_HEADERS = ("Message-ID", "From", "To", "Cc", "Subject",
                  "Auto-Submitted", "Precedence", "List-Id", "Resent-From",
-                 "Authentication-Results", "Date")
+                 "Authentication-Results", "References", "Date")
 
 
 # 配置里的名字要拼进 IMAP 命令：挡住引号、反斜与控制字符（M2）

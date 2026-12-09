@@ -40,7 +40,7 @@ def test_enqueue_then_pending(logs):
     assert outbox.enqueue(_conf(), _msg(), "已新建项目", "项目：ab12cd34")
     assert outbox.count() == 1
     item = outbox.pending()[0]
-    assert item["subject"] == "pm_workbench 已新建项目"
+    assert item["subject"] == "Re: pm_workbench 已新建项目"
     assert item["body"] == "项目：ab12cd34"
     assert item["to"] == "boss@example.com"
     assert item["attempts"] == 0
@@ -63,7 +63,7 @@ def test_flush_sends_and_clears(logs, monkeypatch):
     outbox.enqueue(_conf(), _msg(), "已新建项目", "项目：ab12cd34")
     got, left = outbox.flush(_conf())
     assert (got, left) == (1, 0)
-    assert sent and sent[0][0] == "pm_workbench 已新建项目"
+    assert sent and sent[0][0] == "Re: pm_workbench 已新建项目"
     assert outbox.count() == 0
     assert any("reply_retry_ok" in ln for ln in _lines(logs))
 
