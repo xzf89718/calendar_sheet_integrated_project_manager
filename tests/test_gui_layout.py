@@ -667,3 +667,51 @@ def test_view_hotkeys_are_really_bound(app):
     app.event_generate("<F2>")
     app.update()
     assert app.view == "aggregate"
+
+
+# ---------- v6.27.1：切视图不许把搜索/筛选/排序冲掉 ----------
+def test_switch_view_keeps_search_filters_and_sort(app):
+    app.search_var.set("客户X")
+    app.col_filters["customer"] = {"客户X"}
+    app._sort("amount")                     # 点一次表头：按金额排
+    sort_before = (app.sort_col, app.sort_reverse)
+    app.reload()
+    app.update_idletasks()
+
+    app.switch_view("table")
+    app.update_idletasks()
+    assert app.search_var.get() == "客户X"
+    assert app.col_filters.get("customer") == {"客户X"}
+    assert (app.sort_col, app.sort_reverse) == sort_before
+
+    # 经停"仅日历"（那边没有搜索框/筛选行），切回来还要保住
+    app.switch_view("calendar")
+    app.update_idletasks()
+    app.switch_view("aggregate")
+    app.update_idletasks()
+    assert app.search_var.get() == "客户X"
+    assert app.col_filters.get("customer") == {"客户X"}
+    assert (app.sort_col, app.sort_reverse) == sort_before
+
+
+def test_switch_view_keeps_fts_checkbox(tmp_path, monkeypatch):
+    """用户手动勾上「索引搜正文」后切视图，不许被配置默认值重置。"""
+    import json
+
+    import conftest
+    from pm_workbench.core import config as _config
+    data = conftest.minimal_config_data(search={"fts": True})
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    conftest._patch_cfg(monkeypatch, _config.Config(path=str(p)))
+    from pm_workbench.ui import app as _gui
+    a = _gui.WorkbenchWindow(db_path=str(tmp_path / "fts2.db"))
+    try:
+        a.update_idletasks()
+        assert a.fts_var.get() is False
+        a.fts_var.set(True)
+        a.switch_view("table")
+        a.update_idletasks()
+        assert a.fts_var.get() is True
+    finally:
+        a.destroy()

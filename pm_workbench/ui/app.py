@@ -110,6 +110,8 @@ class WorkbenchWindow(tk.Tk):
         # 搜索弹窗 / 收藏夹面板的引用同样留着（视图切换时要清）
         self._search_popup: "SearchPopup | None" = None
         self._fav_dialog: Any = None
+        # 视图切换要保住的状态（搜索词 / 列筛选 / 排序 / FTS 勾选），见 _capture_view_state
+        self._view_state: dict = {}
         self._apply_view_title()
         self._build_view_body()
 
@@ -164,11 +166,46 @@ class WorkbenchWindow(tk.Tk):
             self._after_keep("date_watch", 60 * 1000, self._date_watch_loop)
 
     # 切换视图（v6.25.0，F2/F3/F4）：视图决定"建哪些部件"，所以做法是
-    # 拆掉根窗口的全部子部件、按新视图重建。数据库连接、收藏夹模式、
-    # 列筛选配置都留着；分页回到第一页（列宽/排序是渲染态，重建即复位）。
+    # 拆掉根窗口的全部子部件、按新视图重建。
+    # v6.27.1：**搜索词 / 列筛选 / 排序 / FTS 勾选要跨重建保留**——以前拆完重建
+    # 就全回到默认，用户刚筛好的东西一按 F4 就白筛了。状态先存到 self._view_state，
+    # 目标视图没有这些控件（仅日历）就先冻着，切回来再恢复。
+    def _capture_view_state(self) -> None:
+        st: dict = getattr(self, "_view_state", None) or {}
+        if hasattr(self, "search_var"):
+            st["search"] = self.search_var.get()
+        if hasattr(self, "col_filters"):
+            st["filters"] = dict(self.col_filters)
+        if hasattr(self, "sort_col"):
+            st["sort"] = (self.sort_col, self.sort_reverse)
+            st["mode"] = self.mode
+        if hasattr(self, "fts_var"):
+            st["fts"] = bool(self.fts_var.get())
+        self._view_state = st
+
+    def _restore_view_state(self) -> None:
+        st: dict = getattr(self, "_view_state", None) or {}
+        if not st or self.view == "calendar":
+            # 仅日历视图没有搜索框 / 筛选行 / 表格：此时 self.tree 已经是销毁掉的
+            # 旧部件，碰它就 TclError。状态留在 _view_state 里，切回来再恢复。
+            return
+        if "search" in st and hasattr(self, "search_var"):
+            self.search_var.set(st["search"])
+        if "filters" in st and hasattr(self, "col_filters"):
+            for col, value in (st["filters"] or {}).items():
+                if col in self.col_filters:
+                    self.col_filters[col] = value
+        if "sort" in st and hasattr(self, "sort_col") \
+                and st.get("mode") == self.mode:
+            self.sort_col, self.sort_reverse = st["sort"]
+            self._refresh_headings()
+        if "fts" in st and hasattr(self, "fts_var"):
+            self.fts_var.set(st["fts"])
+
     def switch_view(self, view: str) -> None:
         if view not in VIEWS or view == self.view:
             return
+        self._capture_view_state()
         # 速查窗 / 搜索框 / 收藏夹面板都是根窗口的子部件，重建时一起没；
         # 先把引用清掉，免得后续代码去碰已经销毁的窗
         for name in ("_search_popup", "_help_win", "_fav_dialog"):
@@ -186,11 +223,11 @@ class WorkbenchWindow(tk.Tk):
         self.view = view
         self._apply_view_title()
         self._build_view_body()
+        self._restore_view_state()
         if self.fav_coll is not None:
             self._fav_chrome()
         self.update_idletasks()
-        if self.cal is not None:      # 仅日历视图没有 _build_list 的首次加载
-            self.reload()
+        self.reload()                 # 恢复状态后按新筛选重查一次
 
     # ---------- 定时器（v6.6.1） ----------
     # 每分钟/每半小时的 after 原来没人 cancel，窗口销毁后照样触发，Tk 只好
