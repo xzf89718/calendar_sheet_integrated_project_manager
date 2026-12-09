@@ -202,8 +202,27 @@ mail config --check                           # 只校验 JSON 与规则，不�
 mail config --user me@qq.com --ask-password   # 交互输入：不回显、输两次比对，直接进凭据管理器
 mail config --migrate                         # 旧明文一键搬进凭据管理器并清空文件字段
 mail config --forget-password [--yes]         # 删掉凭据管理器里的授权码（会先问 y/N）
+mail config upgrade                           # 补齐新版本加的配置键（= --upgrade，先备份）
+mail config upgrade --dry-run                 # 只列出要补哪些键，不写盘
 mail check                                    # 连一次试试（--connect），会打印「授权码来源」
 ```
+
+### `mail config upgrade`：mail.json 不进 git，怎么跟上新版本（v6.27.0）
+
+`mail.json` 是**本机文件、不进仓库**，所以版本更新给它加的键（`remote.max_age_hours`、
+`digest.trend_months`、`remote.commands.*` …）不会自己出现在你的旧文件里。升级规则：
+
+- **只补缺的键，一个已有值都不动**；每个键用的都是代码里的真默认值，补完行为不变
+- **身份与地址类绝不替你填**（`host` / `port` / `user` / `password` / `smtp_host` /
+  `smtp_port` / `to` / `from`）——补一个 `me@qq.com` 的占位地址比缺着更糟
+- 先备份成 `mail.json.bak_时间戳`（已 gitignore），原子写，写完再跑一遍校验；
+  校验还有问题会列出来，并说明"不是升级造成的"
+- 第二次跑就是「已经是最新，没有要补的键」（幂等）
+- `mail config --check` 通过后会提示一句「有 N 个新版本加的键没配（不影响使用），
+  跑 `mail config upgrade` 可补齐」——不报错、不挡人
+
+> 期望：`mail config upgrade` 之后 `mail config --check` 不再出现那条提示；
+> 再跑一次 upgrade 输出「已经是最新」。
 
 `mail config` 的定位和 `quick_config` 对 `fields.json` 一样：**配置出问题时给人话，
 而不是让人去翻 JSON**。没填全也能看——排障时正是这个状态。

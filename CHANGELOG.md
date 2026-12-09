@@ -2,6 +2,17 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.27.0**（2026-12-09，`mail config upgrade`：本地配置跟上新版本）
+  - **新增 `mail config upgrade` / `--upgrade`**（带 `--dry-run`）：把新版本加的键补进
+    本机 `mail.json`。只说"补缺"，一个已有值都不动；身份与地址类
+    （host / user / password / smtp_* / to / from）**绝不代填占位值**
+  - 先备份 `mail.json.bak_时间戳`（已 gitignore），原子写，写完再校验；幂等
+  - **`mail config --check` 通过后提示**「有 N 个新版本加的键没配（不影响使用），
+    跑 `mail config upgrade` 可补齐」——只提示、不挡人
+  - 兼容写法：`mail config upgrade` 与 `mail config --upgrade` 等价（argv 映射）
+  - 新增测试 7 条：只补缺不动值、不填身份键、不动未知键、备份与幂等、dry-run、
+    坏 JSON 拒绝、check 提示、CLI 别名
+
 - **v6.26.1**（2026-12-09，收信默认与并发）
   - **默认听 `mail.json` 的 `remote.mode`**：`mail remote` / `get` / `watch` 不带参数时
     按配置来（以前恒为 dry-run，配置里写 `mode: apply` 也得每次加 `--apply`）。

@@ -438,6 +438,9 @@ def main(argv: "list | None" = None) -> int:
     #   mail remote run ...   → mail remote get ...
     if argv and argv[0] == "watch":
         argv = ["remote", "watch", *argv[1:]]
+    elif len(argv) > 1 and argv[0] == "config" and argv[1] == "upgrade":
+        # `mail config upgrade` 与 `mail config --upgrade` 等价（v6.27.0）
+        argv = ["config", "--upgrade", *argv[2:]]
     elif len(argv) > 1 and argv[0] == "remote" and argv[1] == "token":
         argv[1] = "gentoken"
     elif len(argv) > 1 and argv[0] == "remote" and argv[1] == "run":
@@ -502,6 +505,10 @@ def main(argv: "list | None" = None) -> int:
     cf.add_argument("--purge-backups", dest="purge_backups",
                     action="store_true",
                     help="删掉 mail.json.*.bak 历史备份（里面可能留着明文授权码）")
+    cf.add_argument("--upgrade", dest="upgrade", action="store_true",
+                    help="补齐新版本加的配置键（只补缺、不动已有值，先备份）")
+    cf.add_argument("--dry-run", dest="cfg_dry_run", action="store_true",
+                    help="配合 --upgrade：只列出要补哪些键，不写盘")
     cf.add_argument("--weekdays-only", dest="cfg_weekdays_only",
                     action="store_true", default=None, help="只在工作日发（默认）")
     cf.add_argument("--any-day", dest="cfg_weekdays_only",
@@ -592,6 +599,12 @@ def main(argv: "list | None" = None) -> int:
         updates = _updates(a)
         if a.explain:
             print(config_core.explain(a.explain))
+            return 0
+        if getattr(a, "upgrade", False):
+            lines, _n = config_core.upgrade_file(
+                core.config_path(), dry_run=bool(a.cfg_dry_run))
+            for line in lines:
+                print(line)
             return 0
         if a.check:
             ok, lines = config_core.check_file(core.config_path())

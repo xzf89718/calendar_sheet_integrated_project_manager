@@ -185,6 +185,9 @@ CLI 形状（v6.26.0）：`remote` 是一组动作——不写子命令 = `get`�
 
 - **写不写库**：`--dry-run` > `--apply` > `remote.mode`（v6.26.1 起默认听配置；
   以前恒 dry-run，`mode=apply` 等于白写）；
+- **配置升级**：`mail.json` 不进 git，版本加的键要靠 `mail config upgrade` 补
+  （只补缺、不动已有值；身份/地址类绝不代填；先备份、原子写）。给 mail.json 加新键时
+  必须同时确认它能被 upgrade 补上，并在 `check` 里给出可升级提示（v6.27.0）；
 - **并发**：同一时刻只跑一轮（`mail-remote.lock`）；**只允许一个 watch**
   （`mail-watch.pid` + 心跳，第二个直接拒绝启动），`get` 可以在 watch 睡着的间隙跑；
 - 按收信时间**正序**处理；每轮最多 `max_per_run` 封；
