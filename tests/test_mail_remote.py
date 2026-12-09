@@ -1053,3 +1053,91 @@ def test_mail_log_cli_surfaces_error_count(logs, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "其中异常 1 条" in out
     assert "mail log --level ERROR" in out
+
+
+# ---------- v6.26.0：remote 变成一组动作（run / watch / gentoken） ----------
+def test_remote_subcommands_dispatch(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    calls: list = []
+    monkeypatch.setattr(mail_cli, "_cmd_watch",
+                        lambda a: calls.append(("watch", a.interval)) or 0)
+    monkeypatch.setattr(mail_cli, "_cmd_remote",
+                        lambda a: calls.append(("run", a.apply)) or 0)
+    # `remote watch` → 常驻
+    assert mail_cli.main(["remote", "watch", "--interval", "7"]) == 0
+    # 旧写法 `mail watch` 自动映射到 `remote watch`
+    assert mail_cli.main(["watch", "--interval", "9"]) == 0
+    # `remote get --apply` → 取一轮且真写库（子命令参数不许被父级默认值覆盖）
+    assert mail_cli.main(["remote", "get", "--apply"]) == 0
+    # `remote --apply get` → 同样认
+    assert mail_cli.main(["remote", "--apply", "get"]) == 0
+    # 旧写法 `remote run` 也映射到 get
+    assert mail_cli.main(["remote", "run"]) == 0
+    # 裸 `remote` → 取一轮（兼容老写法），默认 dry-run
+    assert mail_cli.main(["remote"]) == 0
+    assert calls == [("watch", 7), ("watch", 9), ("run", True), ("run", True),
+                     ("run", False), ("run", False)]
+
+
+def test_remote_gentoken_and_old_token_alias(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    made: list = []
+    monkeypatch.setattr(mail_cli.core, "new_remote_token",
+                        lambda: made.append(1) or "0123456789abcdef")
+    assert mail_cli.main(["remote", "gentoken"]) == 0
+    assert mail_cli.main(["remote", "token"]) == 0      # 旧名还能用
+    assert len(made) == 2
+    assert "0123456789abcdef" in capsys.readouterr().out
+
+
+def test_remote_help_lists_actions_without_suppress_noise(capsys):
+    """帮助里要能看到 run / watch / gentoken，且不许出现 "==SUPPRESS=="。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    with pytest.raises(SystemExit):
+        mail_cli.main(["remote", "--help"])
+    out = capsys.readouterr().out
+    for word in ("get", "watch", "gentoken", "status"):
+        assert word in out
+    assert "SUPPRESS" not in out
+
+
+def test_remote_status_shows_offline_facts(tmp_path, capsys):
+    """status 不联网：开关 / 口令长度 / 白名单 / 上一轮，全从 mail.json 与流水账读。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    data = {"protocol": "imap", "host": "imap.x.com", "user": "me@x.com",
+            "password": "", "password_source": "keyring",
+            "smtp_host": "smtp.x.com", "to": ["me@x.com"],
+            "remote": {"enabled": True, "mode": "apply", "mailbox": "me@x.com",
+                       "allowed_senders": ["a@x.com", "b@x.com"],
+                       "subject_tag": "pm_workbench",
+                       "token": "0123456789abcdef"}}
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert mail_cli.main(["remote", "status", "--path", str(p)]) == 0
+    out = capsys.readouterr().out
+    assert "已开启" in out and "apply" in out
+    assert "白名单 2 人" in out
+    assert "01…ef，16 位" in out
+    assert "锁：空闲" in out
+
+
+def test_remote_status_flags_short_token(tmp_path, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    p = tmp_path / "mail.json"
+    p.write_text(json.dumps({"user": "me@x.com", "remote": {
+        "enabled": True, "token": "abc12345"}}, ensure_ascii=False),
+        encoding="utf-8")
+    assert mail_cli.main(["remote", "status", "--path", str(p)]) == 0
+    out = capsys.readouterr().out
+    assert "长度不对（8 位" in out and "gentoken" in out
+
+
+def test_remote_status_without_config(tmp_path, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    missing = tmp_path / "nope.json"
+    assert mail_cli.main(["remote", "status", "--path", str(missing)]) == 1
+    assert "先跑 mail init" in capsys.readouterr().out

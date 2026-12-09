@@ -94,7 +94,7 @@ def test_old_short_token_is_refused():
     data = _conf()
     data["remote"]["token"] = "abcdef01"
     problems = mail_core.validate(data)
-    assert any("16" in p and "mail remote token" in p for p in problems)
+    assert any("16" in p and "mail remote gentoken" in p for p in problems)
 
 
 def test_new_token_is_16_chars_and_valid():

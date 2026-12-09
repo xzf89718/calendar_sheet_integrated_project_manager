@@ -123,7 +123,7 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
   "mode": "dry-run",
   "mailbox": "you@your-mail.com",
   "allowed_senders": ["you@qq.com"],
-  "token": "<16 位，mail remote token 生成>",
+  "token": "<16 位，mail remote gentoken 生成>",
   "commands": {"template": true, "new": true,
                "follow": false, "list": false},
   "folder": "INBOX",
@@ -176,8 +176,12 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 
 ### 4.5 调度与积压
 
-电脑不常开：开着时 `mail watch --interval 30` 每 30 分钟一轮；也可以
-`mail remote [--limit N] [--since 7d] [--dry-run]` 手动补一轮。
+电脑不常开：开着时 `mail remote watch --interval 30` 每 30 分钟一轮；也可以
+`mail remote [get] [--limit N] [--dry-run]` 手动补一轮。
+CLI 形状（v6.26.0）：`remote` 是一组动作——不写子命令 = `get`（取一轮），另有
+`watch`（常驻）/ `gentoken`（换口令）/ `status`（不联网看开关、口令、锁、上一轮）。
+旧写法 `mail watch` → `remote watch`、`remote token` → `gentoken`、`remote run` → `get`，
+都在 `main()` 里做 argv 映射（不挂别名子命令，否则 help 里会漏出 SUPPRESS 噪音）。
 
 - 按收信时间**正序**处理；每轮最多 `max_per_run` 封；
 - **先落 `Message-ID` 日志、再回信**：回信失败也不能重复执行；
@@ -233,7 +237,7 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 |---|---|---|
 | 〔邮箱地址〕 | 专用收信邮箱 | 已注册；填 `remote.mailbox` |
 | 〔IMAP 主机〕 | 服务商收信服务器 | 待你提供（QQ/163/自建） |
-| 〔token〕 | 16 位随机串（`mail remote token` 生成；64 bit） | mail.json 的 `remote.token` |
+| 〔token〕 | 16 位随机串（`mail remote gentoken` 生成；64 bit） | mail.json 的 `remote.token` |
 | 〔N〕 | 展示行数 / 月数等阈值 | `digest.max_lines_per_section`、`digest.trend_months` |
 
 ## 8. 分步实施
@@ -274,7 +278,7 @@ mail 是**独立工具模块**（`pm_workbench/tools/mail`），一句话：
 ## 10. 待补信息
 
 1. 专用邮箱地址与 IMAP 服务商（QQ / 163 / 自建？）——配 `remote.mailbox/host` 用
-2. ~~`remote.token` 的生成方式~~ → 已定：`mail remote token` 生成 16 位
+2. ~~`remote.token` 的生成方式~~ → 已定：`mail remote gentoken` 生成 16 位
 3. 日报的发送频率：仍按 `weekdays_only`（工作日每天一封）？
 4. `跟进` 成功后回信的摘要粒度：只回"已记录 + 快照 id"，还是回该项目的字段摘要？
 5. 报表归档要不要连周报 xlsx 附件一起落盘

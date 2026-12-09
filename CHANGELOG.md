@@ -2,6 +2,24 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.26.0**（2026-12-09，mail CLI 重新设计：remote 是一组动作）
+  - **`remote` 原本只有一个 `token` 子命令，主命令自己兼职"跑一轮"**，读起来像
+    "remote 只能生成口令"。重新设计为明确的四个动作：
+    - `mail remote` / `mail remote get` —— 取一轮未读（默认 dry-run）
+    - `mail remote watch` —— 常驻：每 N 分钟取一轮
+    - `mail remote gentoken` —— 生成 16 位口令
+    - `mail remote status` —— **新**：不联网看现状（开关 / 模式 / 口令长度 /
+      授权码来源 / 白名单人数 / 并发锁 / 上一轮处理了多少），专门给
+      "watch 怎么没动静"排障
+  - **旧写法全部仍可用**（入口处 argv 映射，不挂别名子命令——否则 help 会打出
+    `==SUPPRESS==` 噪音）：`mail watch` → `remote watch`、
+    `mail remote token` → `gentoken`、`mail remote run` → `get`
+  - `--limit / --apply / --dry-run` 三种位置都认：`remote --apply`、
+    `remote get --apply`、`remote --apply get`
+  - 文档里所有 `mail remote token` 的说法批量改成 `gentoken`
+  - 新增测试 5 条：子命令分发与参数优先级、旧写法映射、gentoken、
+    status 三种情形（正常 / 口令长度不对 / 没有配置）、help 无 SUPPRESS 噪音
+
 - **v6.25.2**（2026-12-09，收信兼容性 + 错误留痕）
   - **修 `UID command error: BAD [b'invalid command or parameters']`**：QQ/163 一类
     服务器不认 `(UNSEEN SUBJECT "标记")` 这种括号分组，imaplib 还会把 `BAD` 当异常

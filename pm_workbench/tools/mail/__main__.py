@@ -16,9 +16,10 @@
 
 import argparse
 import json
+import os
 import sys
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from pm_workbench.core.db import Database
@@ -221,6 +222,70 @@ def _cmd_reports(a: argparse.Namespace) -> int:
     return 0
 
 
+# 现状（不联网，v6.26.0）：开关 / 口令 / 授权码来源 / 锁 / 上一轮
+# 给"watch 怎么没动静"排障用——所有信息都不需要连服务器
+def _cmd_status(a: argparse.Namespace) -> int:
+    from pm_workbench.tools.mail import mail_log, remote_core
+
+    path = getattr(a, "path", None) or core.config_path()
+    print(f"配置：{path}")
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        print("  还没有这个文件：先跑 mail init")
+        return 1
+    except ValueError as e:
+        print(f"  不是合法 JSON：{e}")
+        return 1
+    if not isinstance(data, dict):
+        print("  顶层必须是一个对象")
+        return 1
+    rm = data.get("remote") or {}
+    raw = str(rm.get("token") or "")
+    if not raw:
+        token = "未生成（mail remote gentoken）"
+    elif len(raw) == 16:
+        token = f"已设置（{raw[:2]}…{raw[-2:]}，16 位）"
+    else:
+        token = f"长度不对（{len(raw)} 位，已不再支持 → mail remote gentoken）"
+    src = {"keyring": "系统凭据管理器", "env": "环境变量 PW_MAIL_PASSWORD",
+           "file": "mail.json 明文（不推荐）"}.get(
+               str(data.get("password_source") or "").lower(),
+               "自动（keyring 优先）")
+    mode = str(rm.get("mode") or "dry-run")
+    print("收信：" + ("已开启" if rm.get("enabled")
+                      else "关闭（remote.enabled=false，watch 会直接退出）"))
+    print(f"模式：{mode}" + ("（只回信，不写库）" if mode == "dry-run"
+                            else "（会真写库）"))
+    print(f"邮箱：{data.get('user') or '（未填）'}"
+          f"　白名单 {len(rm.get('allowed_senders') or [])} 人"
+          f"　主题标记 {rm.get('subject_tag') or '（未设）'}")
+    print(f"口令：{token}")
+    print(f"授权码来源：{src}")
+    print(f"频率：每 {rm.get('poll_minutes') or 30} 分钟一轮，"
+          f"每轮最多 {rm.get('max_per_run') or 20} 封")
+    lp = remote_core._lock_path()
+    if lp and os.path.exists(lp):
+        try:
+            pid = open(lp, encoding="utf-8").read().strip()
+        except OSError:
+            pid = "?"
+        print(f"锁：正在跑（{remote_core.LOCK_NAME}，pid={pid}；"
+              f"超 {remote_core.LOCK_STALE_MINUTES} 分钟算残留）")
+    else:
+        print("锁：空闲")
+    rows = mail_log.read(7, event="remote_round", limit=1)
+    if not rows:
+        print("上一轮：最近 7 天没有记录")
+    else:
+        r = rows[0]
+        print(f"上一轮：{r.get('ts', '')}　处理 {r.get('processed', '?')} 封"
+              f" / 剩 {r.get('remaining', '?')}"
+              + ("（dry-run）" if str(r.get("dry_run")) == "True" else ""))
+    return 0
+
+
 # 常驻：每 N 分钟一轮，每轮结束报「本次 N / 还有 M」
 def _cmd_watch(a: argparse.Namespace) -> int:
     from pm_workbench.tools.mail import remote_core
@@ -323,6 +388,18 @@ def _serve(at: str) -> int:
 
 def main(argv: "list | None" = None) -> int:
     console_io.enable_utf8()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # 旧写法映射（v6.26.0 重新设计）：不在 argparse 里挂别名子命令——
+    # 那样 help 会打出 "==SUPPRESS==" 的噪音。
+    #   mail watch            → mail remote watch
+    #   mail remote token     → mail remote gentoken
+    #   mail remote run ...   → mail remote get ...
+    if argv and argv[0] == "watch":
+        argv = ["remote", "watch", *argv[1:]]
+    elif len(argv) > 1 and argv[0] == "remote" and argv[1] == "token":
+        argv[1] = "gentoken"
+    elif len(argv) > 1 and argv[0] == "remote" and argv[1] == "run":
+        argv[1] = "get"
     ap = argparse.ArgumentParser(
         prog="mail", description="待跟进摘要邮件（配置在 mail.json）")
     sub = ap.add_subparsers(dest="cmd")
@@ -393,16 +470,40 @@ def main(argv: "list | None" = None) -> int:
     cf.add_argument("--no-allow-plaintext", dest="cfg_allow_plaintext",
                     action="store_false", help="收回明文许可（默认就是关）")
 
+    # remote 是一组动作（v6.26.0 重新设计）：
+    #   mail remote             跑一轮（= get；不写子命令最省事，兼容老写法）
+    #   mail remote get         取一轮未读（默认 dry-run）
+    #   mail remote watch       常驻：每 N 分钟取一轮
+    #   mail remote gentoken    生成 16 位口令
+    #   mail remote status      看现状（不联网）：开没开、口令、锁、上一轮
+    # 旧写法 `mail remote token` → gentoken、顶级 `mail watch` → remote watch，
+    # 都在 main() 里用 argv 预处理映射，不再挂别名子命令（会打出 SUPPRESS 噪音）。
+    def add_round_flags(p: Any, suppress: bool = False) -> None:
+        p.add_argument("--limit", type=int,
+                       default=argparse.SUPPRESS if suppress else None,
+                       help="本轮最多处理几封（默认取 remote.max_per_run）")
+        p.add_argument("--apply", action="store_true",
+                       default=argparse.SUPPRESS if suppress else False,
+                       help="无视 remote.mode，本轮真写库（谨慎）")
+        p.add_argument("--dry-run", dest="force_dry", action="store_true",
+                       default=argparse.SUPPRESS if suppress else False,
+                       help="强制只回信不写库")
+
     rp = sub.add_parser(
-        "remote", help="处理一轮收信指令（模板 / 跟进）；默认 dry-run")
-    rp.add_argument("--limit", type=int, default=None,
-                    help="本轮最多处理几封（默认取 remote.max_per_run）")
-    rp.add_argument("--apply", action="store_true",
-                    help="无视 remote.mode，本轮真写库（谨慎）")
-    rp.add_argument("--dry-run", dest="force_dry", action="store_true",
-                    help="强制只回信不写库")
+        "remote", help="收信动作：get（取一轮）/ watch（常驻）/ gentoken / status")
+    add_round_flags(rp)
     rsub = rp.add_subparsers(dest="remote_cmd")
-    rsub.add_parser("token", help="生成新的远程口令并写进 mail.json")
+    # 子命令上再挂一份参数（带 SUPPRESS 默认）：`remote get --apply` 与
+    # `remote --apply get` 两种写法都认，且不会覆盖父级已解析的值
+    add_round_flags(rsub.add_parser("get", help="取一轮未读（默认 dry-run）"),
+                    suppress=True)
+    rw = rsub.add_parser("watch", help="常驻：每 N 分钟取一轮")
+    add_round_flags(rw, suppress=True)
+    rw.add_argument("--interval", type=int, default=None,
+                    help="多少分钟一轮（默认取 remote.poll_minutes）")
+    rsub.add_parser("gentoken", help="生成新的 16 位口令并写进 mail.json")
+    st = rsub.add_parser("status", help="看现状（不联网）：开关/口令/锁/上一轮")
+    st.add_argument("--path", default=None, help="mail.json 路径（默认程序目录）")
 
     gu = sub.add_parser("gui", help="打开图形界面：配置编辑器 + 流水账查看器")
     gu.add_argument("--path", default=None, help="mail.json 路径（默认程序目录）")
@@ -414,14 +515,6 @@ def main(argv: "list | None" = None) -> int:
     rpt.add_argument("--out", default=None,
                      help="输出目录（默认 exports/mail-reports）")
     rpt.add_argument("--limit", type=int, default=200, help="最多取多少封")
-
-    wc = sub.add_parser(
-        "watch", help="常驻：每 N 分钟处理一轮收信（电脑开着才跑）")
-    wc.add_argument("--interval", type=int, default=None,
-                    help="多少分钟一轮（默认取 remote.poll_minutes，缺省 30）")
-    wc.add_argument("--limit", type=int, default=None,
-                    help="每轮最多处理几封（默认取 remote.max_per_run）")
-    wc.add_argument("--apply", action="store_true", help="真写库（默认 dry-run）")
 
     lg = sub.add_parser(
         "log", help="查询流水账（只记动作与结果，不含邮件内容）")
@@ -548,15 +641,18 @@ def main(argv: "list | None" = None) -> int:
         return mail_gui.run_gui(a.path)
     if cmd == "reports":
         return _cmd_reports(a)
-    if cmd == "watch":
-        return _cmd_watch(a)
     if cmd == "remote":
-        if getattr(a, "remote_cmd", None) == "token":
+        rc = getattr(a, "remote_cmd", None)
+        if rc == "gentoken":
             token = core.new_remote_token()
             print(f"新口令（已写进 mail.json 的 remote.token）：{token}")
             print("把它存进手机备忘录；主题写成 `pm_workbench 动作 " + token + " [标识]`")
             return 0
-        return _cmd_remote(a)
+        if rc == "watch":
+            return _cmd_watch(a)
+        if rc == "status":
+            return _cmd_status(a)
+        return _cmd_remote(a)          # 没写子命令或 get：取一轮
     if cmd == "log":
         return _cmd_log(a)
     if cmd == "test":

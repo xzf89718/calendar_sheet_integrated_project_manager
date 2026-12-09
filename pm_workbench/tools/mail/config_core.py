@@ -32,7 +32,7 @@ KEY_HELP = {
     "remote.mode": "dry-run（只回信不写库，默认）/ apply（真写库）",
     "remote.mailbox": "本邮箱地址，用于校验收件人是不是我们",
     "remote.allowed_senders": "发件人白名单（精确地址）；不在名单直接丢弃、不回信",
-    "remote.token": "指令口令，**固定 16 位**（mail remote token 生成，64 bit）。"
+    "remote.token": "指令口令，**固定 16 位**（mail remote gentoken 生成，64 bit）。"
                     "写在**主题**里：`pm_workbench 动作 口令 [标识]`；正文不放口令。"
                     "旧配置里的 8~15 位口令已不再接受，重新生成一次即可",
     "remote.commands": "逐项开关（唯一来源是代码里的 COMMANDS 表）："

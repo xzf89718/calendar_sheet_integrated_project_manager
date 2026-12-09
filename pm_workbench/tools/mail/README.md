@@ -176,10 +176,10 @@ mail log --level ERROR）`——不至于被一堆 INFO 淹掉。
 
 - **口令在主题里，服务商永远看得见**，而且它会长久留在你账号的"已发送"里。
   keyring 保护的是本机这一份，**保护不了邮箱服务端那一份**。想少暴露就定期
-  `mail remote token` 换一个（换完旧口令立刻失效）。
+  `mail remote gentoken` 换一个（换完旧口令立刻失效）。
 - **邮箱账号被攻破 = 全丢**：攻击者能读到你过去所有指令（也就拿到了口令），还能
   直接发指令。这跟邮件这个通道绑死，本工具不解决。发现异常就三步：换口令
-  （`mail remote token`）、删本机凭据（`mail config --forget-password`）、
+  （`mail remote gentoken`）、删本机凭据（`mail config --forget-password`）、
   改邮箱密码并踢掉所有登录设备。
 - **重放**：同一封重投按 `Message-ID` 挡；改过 `Message-ID` 的旧信靠
   `remote.max_age_hours`（默认 72 小时）挡。它是粗粒度防线，不是防伪造。
@@ -234,7 +234,7 @@ mail check                                    # 连一次试试（--connect）�
   "mode": "dry-run",
   "mailbox": "pm-x7k2@your-mail.com",
   "allowed_senders": ["you@qq.com"],
-  "token": "<mail remote token 生成>",
+  "token": "<mail remote gentoken 生成>",
   "subject_tag": "pm_workbench",
   "commands": {"template": true, "new": true,
                "follow": false, "list": false, "reports": false},
@@ -252,7 +252,7 @@ mail check                                    # 连一次试试（--connect）�
 
 标记支持三种写法：`pm_workbench NEW …`、`[pm_workbench] NEW …`、`【pm_workbench】NEW …`。
 
-**主题格式：`pm_workbench <动作> <口令> [标识]`**——口令**固定 16 位**（`mail remote token`
+**主题格式：`pm_workbench <动作> <口令> [标识]`**——口令**固定 16 位**（`mail remote gentoken`
 生成）；标识是**不带空格**的一段文字（项目 8 位 id 或标题关键词），方便在邮箱列表里一眼
 认出是哪条。正文不再写口令。旧配置里 8~15 位的口令已不再接受，重新生成一次即可。
 
@@ -283,18 +283,24 @@ mail check                                    # 连一次试试（--connect）�
 但主题里的标记不能省。回信主题同样带 `pm_workbench`，在邮箱里是一串。
 
 ```bash
-mail remote token     # 生成 16 位口令并写进 mail.json
-mail remote           # 处理一轮未读（默认 dry-run：只回信不写库）
-mail remote --apply   # 这一轮真写库
-mail watch --interval 30   # 常驻：每 30 分钟一轮（Ctrl+C 退出）
+mail remote status                # 看现状（不联网）：开关 / 口令 / 锁 / 上一轮
+mail remote gentoken              # 生成 16 位口令并写进 mail.json（旧名 token 仍可用）
+mail remote                       # 取一轮未读（默认 dry-run：只回信不写库）
+mail remote get --apply           # 这一轮真写库（get 可省；--apply 也可写在 remote 后面）
+mail remote watch --interval 30   # 常驻：每 30 分钟一轮（旧写法 mail watch 仍可用）
 ```
 
-电脑不常开也不要紧：开着的时候 `mail watch` 每 30 分钟处理一轮，或者手动 `mail remote`
-补一轮。每轮结束会报「本次处理 N 封 / 还有 M 封待处理」——按收信时间**正序**处理，
-每轮最多 `remote.max_per_run` 封。
+`remote` 是一组动作：**不写子命令 = `get`（取一轮）**，另有 `watch`（常驻）、
+`gentoken`（换口令）、`status`（排障看现状）。`mail watch`、`mail remote token`、
+`mail remote run` 这些旧写法都会在入口自动映射到新名字，脚本与备忘录不用改。
 
-> 期望：`mail watch` 启动后打印「常驻中：每 30 分钟收一轮」，每轮一行
-> 「HH:MM:SS  本次处理 N 封 / 还有 M 封待处理」。
+电脑不常开也不要紧：开着的时候 `mail remote watch` 每 30 分钟处理一轮，或者手动
+`mail remote` 补一轮。每轮结束会报「本次处理 N 封 / 还有 M 封待处理」——按收信时间
+**正序**处理，每轮最多 `remote.max_per_run` 封。
+
+> 期望：`mail remote watch` 启动后打印「常驻中：每 30 分钟收一轮」，每轮一行
+> 「HH:MM:SS  本次处理 N 封 / 还有 M 封待处理」；某一轮失败会打
+> 「这一轮没跑成：…（下一轮自动重试）」并继续。
 
 ### 把报表收回本地（v6.22.4）
 
