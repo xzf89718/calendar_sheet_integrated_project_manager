@@ -13,7 +13,8 @@ from typing import Any
 
 from pm_workbench.core import diag
 from pm_workbench.core.errors import UserError
-from pm_workbench.tools.mail import command_core, inbox_core, mail_core, mail_log
+from pm_workbench.tools.mail import (command_core, inbox_core, mail_core,
+                                     mail_log, outbox)
 
 SEEN_FILE = "mail-remote-seen.txt"
 
@@ -295,12 +296,17 @@ def op_id(msg: dict) -> str:
 
 
 # 处理一封邮件：返回 (动作, 说明)，用于终端输出与日志
-# 回信失败不许中断整轮：记一笔，继续处理下一封
+# 回信失败不许中断整轮：记一笔、**把这条回执存进本地队列**（v6.27.1），
+# 下一轮先补发。没有队列的话 SMTP 失败一次 = 库改了、邮件已读、用户什么都没收到。
 def _safe_reply(conf: dict, msg: dict, subject: str, body: str) -> bool:
     try:
         reply(conf, msg, subject, body)
     except Exception as e:                 # SMTP/网络问题：只记日志
         mail_log.record("reply_failed", reason=type(e).__name__)
+        try:
+            outbox.enqueue(conf, msg, subject, body)
+        except Exception:
+            pass
         return False
     return True
 
@@ -573,6 +579,14 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
     seen = seen_ids()
     done: list = []
     remaining = 0
+    try:
+        # 上一轮没发出去的回执，先补发（补不上就留着，下一轮再来）
+        sent_backlog, left_backlog = outbox.flush(conf)
+        if sent_backlog or left_backlog:
+            mail_log.record("reply_flush", sent=sent_backlog,
+                            pending=left_backlog)
+    except Exception:                       # 队列坏了不能拖累收信
+        pass
     try:
         conn = inbox_core.connect(conf, factory)
         try:

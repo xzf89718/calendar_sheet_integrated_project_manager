@@ -274,6 +274,13 @@ def _cmd_status(a: argparse.Namespace) -> int:
           f"　主题标记 {rm.get('subject_tag') or '（未设）'}")
     print(f"口令：{token}")
     print(f"授权码来源：{src}")
+    try:
+        from pm_workbench.tools.mail import outbox
+        waiting = outbox.count()
+    except Exception:
+        waiting = 0
+    print(f"回执队列：{waiting} 条待发"
+          + ("（回信失败过，下一轮会自动补发）" if waiting else ""))
     print(f"频率：每 {rm.get('poll_minutes') or 30} 分钟一轮，"
           f"每轮最多 {rm.get('max_per_run') or 20} 封")
     lp = remote_core._lock_path()
@@ -572,7 +579,9 @@ def main(argv: "list | None" = None) -> int:
                     help="只看某个事件：send / digest / preview / check / "
                          "serve_start / skip / schedule / "
                          "remote_ok / remote_err / remote_reject / remote_skip / "
-                         "remote_round / reply_failed")
+                         "remote_round / reply_failed / reply_queued / "
+                         "reply_flush / reply_retry / reply_retry_ok / "
+                         "reply_drop")
     lg.add_argument("--level", default=None, help="只看某个级别：INFO / WARN / ERROR")
     lg.add_argument("--limit", type=int, default=None, help="最多几条")
     lg.add_argument("--stats", action="store_true", help="按天汇总，不看明细")

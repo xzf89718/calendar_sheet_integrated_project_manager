@@ -2,6 +2,17 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.27.1**（2026-12-09，回执本地队列：确认不发出去不算完）
+  - **回信失败不再等于"没人知道"**：写库成功后 SMTP 失败，回执存进
+    `logs/mail-outbox.jsonl`，**下一轮开头先补发**（以前库改了、邮件已读、用户什么都没收到）
+  - 发出去就删；失败累加 `attempts`，**试满 5 次或超 48 小时**丢弃并记
+    `reply_drop`（ERROR）；同一份回执按 收件人+主题+原信 Message-ID 去重
+  - 授权码都没取到时不算"试过失败"，不烧重试次数
+  - 新增流水账事件：`reply_queued` / `reply_flush` / `reply_retry` /
+    `reply_retry_ok` / `reply_drop`；`mail remote status` 显示「回执队列：N 条待发」
+  - 新增测试 8 条：入队与去重、补发成功清空、失败累加、到上限丢弃、超 48 小时丢弃、
+    没密码不烧次数、`_safe_reply` 失败入队
+
 - **v6.27.0**（2026-12-09，`mail config upgrade`：本地配置跟上新版本）
   - **新增 `mail config upgrade` / `--upgrade`**（带 `--dry-run`）：把新版本加的键补进
     本机 `mail.json`。只说"补缺"，一个已有值都不动；身份与地址类
