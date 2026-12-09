@@ -192,6 +192,34 @@ def test_template_uses_subject_and_lists_fields(cfg):
     assert "口令=" not in text           # 正文不再要口令
 
 
+def test_template_lines_all_have_equals(cfg):
+    """v6.28.1：每个字段一行都要有 `=`，否则用户得猜这行要不要填。"""
+    text = command_core.render_template()
+    keys = [ln for ln in text.splitlines()
+            if ln and not ln.startswith(("主题：", "（", "正文：", "——"))]
+    assert keys, "模板里应该有字段行"
+    assert all("=" in ln for ln in keys), keys
+
+
+def test_template_shows_fields_json_defaults(cfg):
+    """fields.json 写了 default 的字段，模板里就填那个默认值。"""
+    text = command_core.render_template()
+    assert "开始日期=2026-01-01" in text      # conftest 最小配置的 default
+    assert "状态=进行中" in text               # choice/status 的第一项
+
+
+def test_template_uses_configured_tag(cfg):
+    """回信里的示例主题要用你自己的 remote.subject_tag，不许写死。"""
+    text = command_core.render_template("【跟进】")
+    assert text.splitlines()[0].startswith("主题：【跟进】 NEW")
+    assert "pm_workbench NEW" not in text
+
+
+def test_template_marks_required_fields(cfg):
+    """必填字段（默认是日历 start 绑的那个）要在模板里点名。"""
+    assert "—— 必填：开始日期" in command_core.render_template()
+
+
 # ---------- 身份校验 ----------
 def test_sender_not_in_allowlist_is_ignored(cfg, logs):
     ok, reason = remote_core.admit(_msg(**{"from": "stranger@evil.com"}),

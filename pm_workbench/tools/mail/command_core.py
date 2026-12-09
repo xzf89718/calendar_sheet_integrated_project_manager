@@ -191,25 +191,39 @@ def parse(text: str, subject: str = "", tag: str = "") -> dict:
 
 
 # 跟进模板：字段清单全部来自 fields.json，不写死
-def render_template() -> str:
+def render_template(tag: str = "") -> str:
     from pm_workbench.core.config import CFG
-    lines = ["主题：pm_workbench NEW <你的口令> [标识]",
+
+    mark = str(tag or "").strip() or "pm_workbench"
+    lines = [f"主题：{mark} NEW <你的口令> [标识]",
              "（标识可选：不带空格的一段文字，方便在邮箱里认）",
              "正文：每行一个 键=值（键用中文列名就行）",
              "（FOLLOW 与 LIST 暂不开放；远程只做「新建项目」）",
              ""]
-    optional = []
+    # 每一行都写 `列名=`（v6.28.1）：没有等号的话，用户得自己猜这行要不要填。
+    # 有 default 的字段把默认值填在等号后面——模板与 fields.json 说的话保持一致。
+    keys: list = []
     for f in getattr(CFG, "fields", []):
         name = f.get("name")
-        label = f.get("label") or name
-        kind = f.get("type")
         if not name:
             continue
-        hint = {"date": "YYYY-MM-DD", "int": "整数", "float": "数字",
-                "choice": " / ".join(map(str, f.get("choices") or [])),
-                "status": " / ".join(map(str, f.get("choices") or []))}.get(kind, "")
-        optional.append(f"{label}={hint}".rstrip("="))
-    if optional:
+        label = f.get("label") or name
+        default = f.get("default")
+        if default is not None and default != "":
+            shown = str(default)
+        else:
+            shown = {"date": "YYYY-MM-DD", "int": "整数", "float": "数字",
+                     "choice": " / ".join(map(str, f.get("choices") or [])),
+                     "status": " / ".join(map(str, f.get("choices") or []))
+                     }.get(f.get("type"), "")
+        keys.append(f"{label}={shown}")
+    if keys:
         lines.append("—— 逐字段写时用这些键（中文列名就行）：")
-        lines.extend(optional[:12])
+        lines.extend(keys[:12])
+        if len(keys) > 12:
+            lines.append(f"（还有 {len(keys) - 12} 个字段没列出，见 fields.json）")
+    required = [str(CFG.labels.get(n) or n)
+                for n in (getattr(CFG, "required_fields", None) or [])]
+    if required:
+        lines.append("—— 必填：" + "、".join(required))
     return "\n".join(lines)

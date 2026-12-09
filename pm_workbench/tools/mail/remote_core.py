@@ -397,7 +397,8 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
     remember(dedupe_key(msg))
 
     if verb == "template":
-        body = command_core.render_template()
+        body = command_core.render_template(
+            str((conf.get("remote") or {}).get("subject_tag") or ""))
         _safe_reply(conf, msg, "跟进模板", body)
         mail_log.record("remote_ok", command="template")
         return ("replied", "template")
