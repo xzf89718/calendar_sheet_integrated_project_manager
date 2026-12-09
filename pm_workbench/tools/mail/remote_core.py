@@ -247,14 +247,17 @@ def check_token(msg: dict, parsed: dict, conf: dict) -> bool:
 
 
 # 回信：挂在原邮件下（Re: + In-Reply-To）
+# 回信挂在原邮件下面（v6.28.2）：In-Reply-To / References 都指向原信，
+# References 还要接着原信自己的引用链往下排，别把整条会话截断。
 def reply(conf: dict, msg: dict, subject: str, body: str) -> str:
     sender = str(msg.get("from") or "")
-    msg_id = str(msg.get("message_id") or "")
+    msg_id = str(msg.get("message_id") or "").strip()
     tag = str((conf.get("remote") or {}).get("subject_tag") or "").strip()
-    head = f"{tag} {subject}" if tag else subject
+    head = command_core.reply_subject(tag, subject, bool(msg_id))
     return mail_core.send(head, body, conf, to=[sender] if sender else None,
                           in_reply_to=msg_id or None,
-                          references=msg_id or None)
+                          references=command_core.references_chain(msg)
+                          or None)
 
 
 # FOLLOW 允许远程写的字段（B1）：默认「跟进记录 + 下一个跟进日期」

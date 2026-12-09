@@ -262,6 +262,11 @@ mail check                                    # 连一次试试（--connect）�
 }
 ```
 
+**回信挂在原邮件下面**（v6.28.2）：`In-Reply-To` = 原信 `Message-ID`，
+`References` = 原信自己的引用链 + 原信，主题加 `Re: ` 前缀（并保留标记）。
+所以在 Outlook / QQ / 163 里看到的是一来一回的会话，不是一封孤零零的新邮件。
+原信没有 `Message-ID` 时没法串会话，这时才退化成普通新信。
+
 **主题必须带标记**（`remote.subject_tag`，默认 `pm_workbench`）。这个专用邮箱里还会有
 大量**厂家来信**，所以：
 

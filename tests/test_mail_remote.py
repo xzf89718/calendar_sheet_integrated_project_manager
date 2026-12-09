@@ -275,7 +275,35 @@ def test_reply_subject_carries_tag(cfg, logs, monkeypatch):
                         lambda subject, body, c=None, **k: sent.setdefault(
                             "subject", subject) or "ok")
     remote_core.reply(_conf(), _msg(), "跟进模板", "正文")
-    assert sent["subject"].startswith(TAG + " ")
+    assert sent["subject"] == f"Re: {TAG} 跟进模板"      # 挂在原会话里，不是新信
+
+
+def test_reply_sets_in_reply_to_and_references(cfg, logs, monkeypatch):
+    """回信要指向原信：In-Reply-To = 原 Message-ID，References = 原链 + 原信。"""
+    seen = {}
+    monkeypatch.setattr(remote_core.mail_core, "send",
+                        lambda subject, body, c=None, **k: seen.update(k) or "ok")
+    msg = _msg(message_id="<abc@x>")
+    msg["references"] = "<root@x>"
+    remote_core.reply(_conf(), msg, "已新建项目", "正文")
+    assert seen["in_reply_to"] == "<abc@x>"
+    assert seen["references"] == "<root@x> <abc@x>"
+
+
+def test_reply_without_message_id_is_not_threaded(cfg, logs, monkeypatch):
+    """原信没有 Message-ID 时没法串会话：不加 Re:，也不伪造 In-Reply-To。"""
+    seen: dict = {}
+
+    def fake(subject, body, c=None, **kw):
+        seen["subject"] = subject
+        seen.update(kw)
+        return "ok"
+
+    monkeypatch.setattr(remote_core.mail_core, "send", fake)
+    msg = {"from": "boss@example.com", "message_id": "", "subject": "x"}
+    remote_core.reply(_conf(), msg, "跟进模板", "正文")
+    assert seen["subject"] == f"{TAG} 跟进模板"
+    assert seen.get("in_reply_to") is None
 
 
 # ---------- 端到端（假 IMAP） ----------

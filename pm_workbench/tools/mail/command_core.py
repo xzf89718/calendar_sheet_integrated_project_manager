@@ -191,6 +191,24 @@ def parse(text: str, subject: str = "", tag: str = "") -> dict:
 
 
 # 跟进模板：字段清单全部来自 fields.json，不写死
+# 回信主题（v6.28.2）：在原来的会话里回，不要造一封看起来是新的信。
+# 能串起来（原信有 Message-ID）就加 `Re: `——Outlook / QQ / 163 的网页端除了看
+# In-Reply-To，也会靠主题的 Re: 归并；同时保留标记，方便你在邮箱里筛。
+# 注意：**不把原主题抄回来**——原主题里带着口令。
+def reply_subject(tag: str, subject: str, threaded: bool) -> str:
+    head = f"{tag} {subject}" if tag else subject
+    return f"Re: {head}" if threaded else head
+
+
+# 原信的引用链：它自己的 References（从根到上一封）+ 它自己
+def references_chain(msg: dict) -> str:
+    chain = str(msg.get("references") or "").strip()
+    mid = str(msg.get("message_id") or "").strip()
+    if not mid:
+        return chain
+    return f"{chain} {mid}".strip()
+
+
 def render_template(tag: str = "") -> str:
     from pm_workbench.core.config import CFG
 

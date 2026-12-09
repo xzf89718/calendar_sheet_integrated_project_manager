@@ -74,17 +74,22 @@ def _id(entry: dict) -> str:
 def enqueue(conf: dict, msg: dict, subject: str, body: str) -> bool:
     from pm_workbench.tools.mail import mail_core
 
+    from pm_workbench.tools.mail import command_core
+
     sender = str(msg.get("from") or "")
     if not sender:
         return False
     tag = str((conf.get("remote") or {}).get("subject_tag") or "").strip()
-    head = f"{tag} {subject}" if tag else subject
+    mid = str(msg.get("message_id") or "").strip()
+    # 与 reply() 用同一套标题/引用链：补发出去也要挂在原会话下面
+    head = command_core.reply_subject(tag, subject, bool(mid))
     entry = {
         "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "to": sender,
         "subject": head,
         "body": body,
-        "in_reply_to": str(msg.get("message_id") or ""),
+        "in_reply_to": mid,
+        "references": command_core.references_chain(msg),
         "attempts": 0,
         "last_error": "",
     }
@@ -142,7 +147,8 @@ def flush(conf: dict, limit: int = 20) -> tuple:
                            str(item.get("body") or ""), conf,
                            to=[str(item.get("to") or "")],
                            in_reply_to=item.get("in_reply_to") or None,
-                           references=item.get("in_reply_to") or None)
+                           references=(item.get("references")
+                                       or item.get("in_reply_to") or None))
         except Exception as e:
             item["attempts"] = int(item.get("attempts") or 0) + 1
             item["last_error"] = type(e).__name__
