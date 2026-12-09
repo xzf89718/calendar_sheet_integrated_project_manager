@@ -222,6 +222,17 @@ def _cmd_reports(a: argparse.Namespace) -> int:
     return 0
 
 
+# 这一轮到底写不写库（v6.26.1）：默认听 mail.json 的 remote.mode，
+# --dry-run 强制不写、--apply 强制写（只对这一轮生效）。
+# 以前默认恒为 dry-run，配置里写 mode=apply 也得每次加 --apply，等于配置白写。
+def _round_is_dry(a: argparse.Namespace, conf: dict) -> bool:
+    if getattr(a, "force_dry", False):
+        return True
+    if getattr(a, "apply", False):
+        return False
+    return str((conf.get("remote") or {}).get("mode") or "dry-run") != "apply"
+
+
 # 现状（不联网，v6.26.0）：开关 / 口令 / 授权码来源 / 锁 / 上一轮
 # 给"watch 怎么没动静"排障用——所有信息都不需要连服务器
 def _cmd_status(a: argparse.Namespace) -> int:
@@ -275,6 +286,19 @@ def _cmd_status(a: argparse.Namespace) -> int:
               f"超 {remote_core.LOCK_STALE_MINUTES} 分钟算残留）")
     else:
         print("锁：空闲")
+    wp = remote_core._watch_path()
+    if wp and os.path.exists(wp):
+        try:
+            wpid = open(wp, encoding="utf-8").read().strip()
+        except OSError:
+            wpid = "?"
+        try:
+            age = (time.time() - os.path.getmtime(wp)) / 60
+        except OSError:
+            age = 0
+        print(f"常驻：正在跑（pid={wpid}，{age:.0f} 分钟前有心跳）")
+    else:
+        print("常驻：没在跑")
     rows = mail_log.read(7, event="remote_round", limit=1)
     if not rows:
         print("上一轮：最近 7 天没有记录")
@@ -297,7 +321,17 @@ def _cmd_watch(a: argparse.Namespace) -> int:
         return 1
     interval = a.interval or int(rc.get("poll_minutes") or 30)
     limit = a.limit or int(rc.get("max_per_run") or 20)
-    dry = not a.apply
+    dry = _round_is_dry(a, conf)
+    # 只允许一个 watch（v6.26.1）：两个同时跑会互相抢锁，每轮一半被"busy"挡掉，
+    # 两边都不报错、都像没动静。这里直接拒绝第二个。
+    slot_minutes = max(2 * interval, 30)
+    ok, other = remote_core.acquire_watch_slot(stale_minutes=slot_minutes)
+    if not ok:
+        print(f"已经有一个 watch 在跑（pid={other}）。\n"
+              "要换到这个终端，先到那个窗口按 Ctrl+C 停掉；"
+              f"如果是上次异常退出留下的残骸，超过 {slot_minutes} 分钟"
+              "没心跳会自动接手。", file=sys.stderr)
+        return 1
     print(f"常驻中：每 {interval} 分钟收一轮"
           + ("（dry-run：只回信不写库）" if dry else "（apply：真写库）")
           + "，Ctrl+C 退出")
@@ -312,13 +346,16 @@ def _cmd_watch(a: argparse.Namespace) -> int:
 
     try:
         remote_core.watch(conf, interval=interval, limit=limit,
-                          dry_run=dry, on_round=report)
+                          dry_run=dry, on_round=report,
+                          heartbeat=remote_core.touch_watch_slot)
     except KeyboardInterrupt:
         print("\n已退出。")
         return 0
     except errors.UserError as e:
         print(errors.render(e), file=sys.stderr)
         return 1
+    finally:
+        remote_core.release_watch_slot()
     return 0
 
 
@@ -330,9 +367,9 @@ def _cmd_remote(a: argparse.Namespace) -> int:
         print("收信是关着的：mail.json 的 remote.enabled 改成 true 再试。",
               file=sys.stderr)
         return 1
-    dry = True if a.force_dry else not a.apply
-    if a.apply and conf["remote"].get("mode") != "apply":
-        print("提醒：配置里 mode 还是 dry-run；本轮按 --apply 真写库。")
+    dry = _round_is_dry(a, conf)
+    if a.apply and not dry and             str(conf["remote"].get("mode") or "") != "apply":
+        print("提醒：配置里 mode 不是 apply；本轮按 --apply 真写库。")
     limit = a.limit or int(conf["remote"].get("max_per_run") or 20)
     try:
         result = remote_core.run_once(conf, limit=limit, dry_run=dry)
@@ -340,6 +377,11 @@ def _cmd_remote(a: argparse.Namespace) -> int:
         print(errors.render(e), file=sys.stderr)
         return 1
     if result.get("skipped"):
+        if result.get("reason") == "busy":
+            # 另一个终端（或正在跑的 watch）占着锁：说清楚，别报成"收信关着"
+            print("另一轮正在跑（或刚结束没清锁），这次没执行。"
+                  "稍等再试；想看是谁占着：mail remote status", file=sys.stderr)
+            return 1
         print("收信是关着的（remote.enabled=false）。")
         return 0
     print(f"本轮处理 {result['processed']} 封"

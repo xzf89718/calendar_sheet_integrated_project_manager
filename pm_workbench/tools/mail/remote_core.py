@@ -64,6 +64,75 @@ def release_lock(path: "str | None") -> None:
         pass
 
 
+# ---------- 常驻槽位（A7）：同一个邮箱只允许一个 watch ----------
+# 两个 watch 同时跑不会出错，但会互相抢锁：每轮一半被对方"busy"挡掉，
+# 两边都不报错、看起来都没动静——比报错更难查。所以第二个直接拒绝启动。
+WATCH_NAME = "mail-watch.pid"
+
+
+def _watch_path() -> "str | None":
+    folder = diag.log_dir()
+    return os.path.join(folder, WATCH_NAME) if folder else None
+
+
+# 抢常驻槽位：返回 (是否抢到, 占位者的 pid 文本)。超过 stale_minutes 没心跳
+# 视为上次异常退出留下的残骸，直接接管。
+def acquire_watch_slot(stale_minutes: int = 90) -> tuple:
+    path = _watch_path()
+    if not path:
+        return (True, "")
+    for _attempt in (0, 1):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            pid = ""
+            try:
+                with open(path, encoding="utf-8") as f:
+                    pid = f.read().strip()
+            except OSError:
+                pass
+            try:
+                age = (datetime.now().timestamp()
+                       - os.path.getmtime(path)) / 60
+            except OSError:
+                age = 0
+            if age < stale_minutes:
+                return (False, pid or "?")
+            try:
+                os.remove(path)                 # 残骸：清掉再抢一次
+            except OSError:
+                return (False, pid or "?")
+            continue
+        try:
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+        except OSError:
+            pass
+        return (True, "")
+    return (False, "?")
+
+
+# 每轮心跳一次：让"另一个 watch 是不是还活着"能靠 mtime 判断
+def touch_watch_slot() -> None:
+    path = _watch_path()
+    if not path:
+        return
+    try:
+        os.utime(path, None)
+    except OSError:
+        pass
+
+
+def release_watch_slot() -> None:
+    path = _watch_path()
+    if not path:
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 # 去重键（A6）：没有 Message-ID 时用「主题+正文+日期」的哈希兜底
 def dedupe_key(msg: dict) -> str:
     mid = str(msg.get("message_id") or "").strip()
@@ -328,7 +397,7 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
         return ("replied", "template")
 
     if verb == "new":
-        if dry_run or str((conf.get("remote") or {}).get("mode")) != "apply":
+        if dry_run:
             _safe_reply(conf, msg, "新建（演练）", "dry-run：这次不会写库。")
             mail_log.record("remote_ok", command="new", mode="dry-run")
             return ("replied", "new_dry_run")
@@ -354,7 +423,7 @@ def handle(db: Any, conf: dict, msg: dict, dry_run: bool) -> tuple:
         return ("written", "new")
 
     if verb == "follow":
-        if dry_run or str((conf.get("remote") or {}).get("mode")) != "apply":
+        if dry_run:
             _safe_reply(conf, msg, "跟进（演练）",
                         "dry-run：这次不会写库。 "
                         f"选择器：{parsed['key'] or '(空)'} / "
@@ -546,12 +615,14 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
 def watch(conf: dict, interval: int = 30, limit: int = 20,
           dry_run: bool = True, rounds: "int | None" = None,
           sleep: Any = None, factory: "Any | None" = None,
-          on_round: Any = None) -> None:
+          on_round: Any = None, heartbeat: Any = None) -> None:
     import time as _time
     wait = max(1, int(interval)) * 60
     sleeper = sleep or _time.sleep
     count = 0
     while rounds is None or count < rounds:
+        if heartbeat:
+            heartbeat()          # 常驻槽位心跳：另一个 watch 靠它判断还活着
         # 一轮失败不许把常驻打死（v6.25.2）：网络抖动、服务器偶发 BAD、
         # 邮箱被别的客户端占着，都可能抛一次；记一笔，下一轮照常再试。
         # 失败原因交给 on_round 打印，用户能看到"这轮为什么没动"。

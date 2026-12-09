@@ -2,6 +2,21 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.26.1**（2026-12-09，收信默认与并发）
+  - **默认听 `mail.json` 的 `remote.mode`**：`mail remote` / `get` / `watch` 不带参数时
+    按配置来（以前恒为 dry-run，配置里写 `mode: apply` 也得每次加 `--apply`）。
+    优先级：`--dry-run` > `--apply` > 配置
+  - **修：`--apply` 其实没生效**——`handle()` 里还有一道 `mode != "apply"` 判断把
+    `--apply` 吞了，终端提示"本轮按 --apply 真写库"是假的。现在 caller 定，handle 只认
+    `dry_run` 参数
+  - **并发说人话**：撞上另一轮时以前报「收信是关着的」，现在报
+    「另一轮正在跑（或刚结束没清锁）…（status 看是谁）」，退出码 1
+  - **只允许一个 `watch`**：新增 `mail-watch.pid` 心跳槽位，第二个 watch 直接拒绝启动
+    并给出占位 pid；超过 `max(2×轮询间隔, 30)` 分钟没心跳的残骸自动接管
+  - `mail remote status` 多一行「常驻：正在跑（pid=…，N 分钟前有心跳）/ 没在跑」
+  - 新增测试 6 条：默认听配置、`--apply` 真写库、busy 文案、watch 槽位拒绝/接管、
+    第二个 watch 的 CLI 提示
+
 - **v6.26.0**（2026-12-09，mail CLI 重新设计：remote 是一组动作）
   - **`remote` 原本只有一个 `token` 子命令，主命令自己兼职"跑一轮"**，读起来像
     "remote 只能生成口令"。重新设计为明确的四个动作：

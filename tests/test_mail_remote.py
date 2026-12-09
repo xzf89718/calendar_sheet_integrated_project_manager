@@ -1141,3 +1141,97 @@ def test_remote_status_without_config(tmp_path, capsys):
     missing = tmp_path / "nope.json"
     assert mail_cli.main(["remote", "status", "--path", str(missing)]) == 1
     assert "先跑 mail init" in capsys.readouterr().out
+
+
+# ---------- v6.26.1：默认听配置、并发说人话、只允许一个 watch ----------
+def test_round_dry_follows_config_mode(cfg, monkeypatch):
+    """不给参数时听 mail.json 的 mode；--dry-run / --apply 只覆盖这一轮。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+
+    class A:
+        force_dry = False
+        apply = False
+
+    conf = {"remote": {"mode": "apply"}}
+    assert mail_cli._round_is_dry(A(), conf) is False
+    conf_dry = {"remote": {"mode": "dry-run"}}
+    assert mail_cli._round_is_dry(A(), conf_dry) is True
+    A.apply = True
+    assert mail_cli._round_is_dry(A(), conf_dry) is False   # --apply 硬覆盖
+    A.force_dry = True
+    assert mail_cli._round_is_dry(A(), conf) is True        # --dry-run 优先
+    assert mail_cli._round_is_dry(A(), {}) is True          # 没配 = dry-run
+
+
+def test_apply_flag_really_writes_when_config_says_dry(tmp_path, cfg, logs,
+                                                       monkeypatch):
+    """`--apply` 以前被 handle() 里的 mode 判断吞掉（提示说"真写库"其实没写）。"""
+    db = _db(tmp_path, cfg, "forced.db")
+    try:
+        monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+        conf = _conf(mode="dry-run")       # 配置说 dry-run，本轮 --apply
+        action, reason = remote_core.handle(
+            db, conf,
+            _msg(subject=f"{TAG} NEW {TOKEN}",
+                 body="客户=甲方\n开始日期=2026-03-01"), dry_run=False)
+        assert (action, reason) == ("written", "new")
+        n = db.conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+        assert n == 1
+    finally:
+        db.close()
+
+
+def test_busy_round_is_not_reported_as_disabled(monkeypatch, capsys):
+    """另一个终端占着锁时，要报"另一轮正在跑"，不能报成"收信是关着的"。"""
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    from pm_workbench.tools.mail import remote_core
+
+    monkeypatch.setattr(mail_cli.core, "load_config",
+                        lambda *a, **k: {"remote": {"enabled": True,
+                                                    "mode": "dry-run"}})
+    monkeypatch.setattr(remote_core, "run_once",
+                        lambda *a, **k: {"skipped": True, "reason": "busy"})
+    assert mail_cli.main(["remote", "get"]) == 1
+    err = capsys.readouterr().err
+    assert "另一轮正在跑" in err and "收信是关着的" not in err
+
+
+def test_watch_slot_refuses_second_watch(cfg, logs):
+    ok, _pid = remote_core.acquire_watch_slot()
+    assert ok
+    try:
+        ok2, other = remote_core.acquire_watch_slot()
+        assert ok2 is False and other
+    finally:
+        remote_core.release_watch_slot()
+    assert remote_core.acquire_watch_slot()[0] is True   # 释放后能再抢
+    remote_core.release_watch_slot()
+
+
+def test_watch_slot_takes_over_stale_file(cfg, logs):
+    import os as _os
+    import time as _time
+
+    ok, _ = remote_core.acquire_watch_slot()
+    assert ok
+    path = remote_core._watch_path()
+    assert path
+    old = _time.time() - 6 * 3600                     # 6 小时没心跳
+    _os.utime(path, (old, old))
+    ok2, _pid = remote_core.acquire_watch_slot(stale_minutes=90)
+    assert ok2 is True                                # 残骸被接管
+    remote_core.release_watch_slot()
+
+
+def test_second_watch_cli_exits_with_hint(monkeypatch, capsys):
+    from pm_workbench.tools.mail import __main__ as mail_cli
+    from pm_workbench.tools.mail import remote_core
+
+    monkeypatch.setattr(mail_cli.core, "load_config",
+                        lambda *a, **k: {"remote": {"enabled": True,
+                                                    "mode": "dry-run"}})
+    monkeypatch.setattr(remote_core, "acquire_watch_slot",
+                        lambda stale_minutes=90: (False, "4242"))
+    assert mail_cli.main(["remote", "watch"]) == 1
+    err = capsys.readouterr().err
+    assert "已经有一个 watch 在跑" in err and "4242" in err

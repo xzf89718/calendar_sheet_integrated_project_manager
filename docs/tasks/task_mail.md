@@ -183,6 +183,10 @@ CLI 形状（v6.26.0）：`remote` 是一组动作——不写子命令 = `get`�
 旧写法 `mail watch` → `remote watch`、`remote token` → `gentoken`、`remote run` → `get`，
 都在 `main()` 里做 argv 映射（不挂别名子命令，否则 help 里会漏出 SUPPRESS 噪音）。
 
+- **写不写库**：`--dry-run` > `--apply` > `remote.mode`（v6.26.1 起默认听配置；
+  以前恒 dry-run，`mode=apply` 等于白写）；
+- **并发**：同一时刻只跑一轮（`mail-remote.lock`）；**只允许一个 watch**
+  （`mail-watch.pid` + 心跳，第二个直接拒绝启动），`get` 可以在 watch 睡着的间隙跑；
 - 按收信时间**正序**处理；每轮最多 `max_per_run` 封；
 - **先落 `Message-ID` 日志、再回信**：回信失败也不能重复执行；
 - 每轮结束记一笔「本次 N 封 / 还有 M 封」。

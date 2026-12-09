@@ -283,15 +283,25 @@ mail check                                    # 连一次试试（--connect）�
 但主题里的标记不能省。回信主题同样带 `pm_workbench`，在邮箱里是一串。
 
 ```bash
-mail remote status                # 看现状（不联网）：开关 / 口令 / 锁 / 上一轮
+mail remote status                # 看现状（不联网）：开关 / 口令 / 锁 / 常驻 / 上一轮
 mail remote gentoken              # 生成 16 位口令并写进 mail.json（旧名 token 仍可用）
-mail remote                       # 取一轮未读（默认 dry-run：只回信不写库）
-mail remote get --apply           # 这一轮真写库（get 可省；--apply 也可写在 remote 后面）
+mail remote                       # 取一轮未读：**按 mail.json 的 remote.mode 来**
+mail remote get --dry-run         # 这一轮只看不写（覆盖配置）
+mail remote get --apply           # 这一轮真写库（覆盖配置）
 mail remote watch --interval 30   # 常驻：每 30 分钟一轮（旧写法 mail watch 仍可用）
 ```
 
+**写不写库的顺序**：`--dry-run` > `--apply` > `mail.json 的 remote.mode`。
+以前默认恒为 dry-run，配置里写 `mode: apply` 也得每次加 `--apply`——等于配置白写
+（v6.26.1 修）。
+
 `remote` 是一组动作：**不写子命令 = `get`（取一轮）**，另有 `watch`（常驻）、
-`gentoken`（换口令）、`status`（排障看现状）。`mail watch`、`mail remote token`、
+`gentoken`（换口令）、`status`（排障看现状）。
+
+**同一时间只能有一个 `watch`**：第二个会直接拒绝启动并告诉你占位进程的 pid
+（两个一起跑会互相抢锁，每轮一半被"busy"挡掉，两边都像没动静）。而 `mail remote` /
+`get` 在 watch 睡着的间隙随时能跑，它只跟"正在处理的那一轮"互斥——撞上了会明说
+「另一轮正在跑」，不会假装跑完了。`mail watch`、`mail remote token`、
 `mail remote run` 这些旧写法都会在入口自动映射到新名字，脚本与备忘录不用改。
 
 电脑不常开也不要紧：开着的时候 `mail remote watch` 每 30 分钟处理一轮，或者手动
