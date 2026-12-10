@@ -579,7 +579,7 @@ def main(argv: "list | None" = None) -> int:
                     help="只看某个事件：send / digest / preview / check / "
                          "serve_start / skip / schedule / "
                          "remote_ok / remote_err / remote_reject / remote_skip / "
-                         "remote_round / reply_failed / reply_queued / "
+                         "remote_round / reply_ok / reply_failed / reply_queued / "
                          "reply_flush / reply_retry / reply_retry_ok / "
                          "reply_drop")
     lg.add_argument("--level", default=None, help="只看某个级别：INFO / WARN / ERROR")
