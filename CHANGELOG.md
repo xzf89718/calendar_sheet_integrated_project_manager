@@ -23,6 +23,12 @@
     导入每 200 条打一行进度，GUI 同一错误 5 分钟内只弹一次（日志照写）
   - 新增测试 24 条（回收站确认、备份、`.part`、strict 开关、原子写、进度、错误码、
     命令行脱敏、诊断包、静默异常扫描、弹窗节流）
+  - **测试沙箱与"本机数据目录"解耦**：`copy_pkg()` 把沙箱里的 `fields.json` 换成
+    冻结的 `tests/fixtures/test_fields.json`，并排除 `mail.json`；`test_main_cli`
+    的子进程统一 `PYTHONIOENCODING=utf-8` 且改在沙箱里跑 `--check-config`。
+    这样开发者把仓库当数据目录用（自有 fields.json / sales_pm.db）时测试照跑
+    ——以前会成片失败：字段名对不上、前置断言"源码目录不该有库"直接红、CMD/PowerShell
+    下输出 GBK 而测试按 UTF-8 解码
 
 - **v6.28.9**（2026-12-10，TEMPLATE 改成"只有列名"的填空卷）
   - 字段区**一律 `列名=`**，只有 `fields.json` 里有 `default` 的才填默认值；

@@ -53,3 +53,12 @@ uv run python tests/fixtures/make_db_fixtures.py
 
 为什么不对 id 做断言：v0 走 uuid 化会重编项目 id（`new_id()`），快照 id 由
 "新项目 id + 时间 + 内容"重算，这是设计，不是丢失。
+
+## test_fields.json（v6.29.1）
+
+冻结的测试用 `fields.json`：`copy_pkg()` 把它写进每个子进程沙箱，替换掉仓库根目录
+那份。原因是开发者本机经常把仓库当数据目录用（自己的 fields.json / sales_pm.db），
+而按字段名造数据的 CLI 用例不该被本机配置左右。
+
+**改产品默认字段时同步这里**；仓库配置本身是否合法由 `test_config` /
+`test_quick_config_parse` 直接读根目录文件保证。

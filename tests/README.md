@@ -54,6 +54,10 @@ xvfb-run -a uv run python -m pytest tests/ -q
   `COLS/HEADS`）——**新增同类冻结量必须同步补进去**。
 - CLI 子进程用例用 `conftest` 的 `pkg` fixture（源码树副本）与 `copy_pkg()`，
   **不要自己 `shutil.copytree`**：漏排 `.git` / `.venv` 会把单条用例拖到十几秒。
+- 沙箱里的 `fields.json` 由 `copy_pkg()` 统一换成 `tests/fixtures/test_fields.json`
+  （v6.29.1）——这样开发者本机把仓库当数据目录用（自有 fields.json / sales_pm.db /
+  mail.json）时，测试照跑。产品配置本身的合法性由 `test_config` 与
+  `test_quick_config_parse` 直接读仓库文件保证。**改产品默认字段时，记得同步这个冻结副本**。
 - GUI 用例：禁 `sleep`，断言只用 `winfo`/`pack_slaves` 几何；
   `messagebox` 必须打桩，否则无窗口管理器时永久阻塞；Windows 需 `update()`。
 - 双平台雷区：窗口映射、文件编码（ini/源码保持 ASCII 或显式 `encoding`）、
