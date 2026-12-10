@@ -21,6 +21,7 @@
 | [task_release.md](task_release.md) | 版本规则、CHANGELOG 写法、打包与部署 |
 | [task_mail.md](task_mail.md) | 邮件模块：发信 / 收信 / 远程两命令 / 日报零项目信息 / 流水账 |
 | [task_pitfalls.md](task_pitfalls.md) | 历史 BUG、踩过的坑、排查顺序 |
+| [error-codes.md](error-codes.md) | 错误码表：`UserError(code=...)`、`[CODE]` 显示约定、现有码与待补码 |
 
 ## 骨架（每个文件统一）
 

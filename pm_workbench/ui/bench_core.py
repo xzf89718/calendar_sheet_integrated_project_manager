@@ -286,9 +286,12 @@ def cmd_import(db: "_db.Database", path: str,
     if not os.path.exists(path):
         raise BenchError(f"文件不存在：{path}")
     fmt = "csv" if csv else "excel"
+    def progress(done: int, line: int) -> None:
+        print(f"  已导入 {done} 条（读到第 {line} 行）…")
+
     try:
         created, skipped, unmapped, bad_rows = _importer.import_file(
-            db, path, template=tpl, fmt=fmt)
+            db, path, template=tpl, fmt=fmt, progress=progress)
     except Exception as e:
         raise BenchError(f"导入失败：{e}")
     return created, skipped, unmapped, bad_rows

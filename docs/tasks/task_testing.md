@@ -114,9 +114,12 @@ Linux 无显示环境：`xvfb-run -a uv run python -m pytest tests/ -q`。
 4. **找 `sleep` / 真网络 / 真弹窗**：`grep -n "sleep(\|smtplib\|imaplib" tests/*.py`，
    网络必须打桩（mail 用例都用假的 IMAP/SMTP）。
 5. **找重复设施**：同一个 helper 出现在 ≥3 个文件 → 收进 `conftest`（`copy_pkg` 就是这样来的）。
-6. **查覆盖缺口**：列出 `pm_workbench/**` 里在 tests 中一次都没出现的模块，
+6. **查静默吞异常**：`pytest tests/test_silent_exceptions.py -q` ——
+   新增 `except ...: pass` 必须在 `pass`/`except` 行写清理由；历史欠账在
+   `tests/silent_exceptions_allow.json`（只许缩小）。
+7. **查覆盖缺口**：列出 `pm_workbench/**` 里在 tests 中一次都没出现的模块，
    逐个判定"子进程端到端已覆盖"还是"真缺"。已知结论见 §7。
-7. **跑完看 `git status`**：必须干净。已知例外只有 `scripts/show_icon.*` 被测试
+8. **跑完看 `git status`**：必须干净。已知例外只有 `scripts/show_icon.*` 被测试
    重写成 CRLF（`git checkout HEAD -- scripts/show_icon.ps1 scripts/show_icon.sh` 还原）。
 
 ### 6.1 允许"没有 assert"的用例（白名单，新增要说明理由）

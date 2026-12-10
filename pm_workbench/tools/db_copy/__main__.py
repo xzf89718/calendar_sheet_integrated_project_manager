@@ -13,6 +13,7 @@ import argparse
 import sys
 
 import pm_workbench.core.db_migrate as db_migrate
+import pm_workbench.core.db as _db
 from pm_workbench.core.db import Database
 import pm_workbench.tools.db_copy.copy_core as core
 import pm_workbench.core.console_io as console_io
@@ -53,6 +54,10 @@ def main(argv: list[str] | None = None) -> int:
         else:
             # v6.3.3：项目 id 允许只写前几位（uuid 前 8 位就够定位）
             pids = [db_a.resolve_project_id(p) for p in args.pids]
+        # 动目标库之前先备份（v6.29.0）
+        bak = _db.backup_file(args.dst)
+        if bak:
+            print(f"已备份目标库：{bak}")
         n_p, n_s = core.copy_projects(db_a, db_b, pids)
     except Exception as e:
         print(f"复制失败（已整体回滚）：{e}", file=sys.stderr)

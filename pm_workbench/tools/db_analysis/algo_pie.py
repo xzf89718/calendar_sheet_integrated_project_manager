@@ -42,12 +42,17 @@ def dump_csv(results: list, path: str) -> None:
         raise AnalysisError("--dump 只支持 .csv 路径："
                             f"{path}")
     multi = len(results) > 1
-    with open(path, "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.writer(f, lineterminator="\n")
-        w.writerow((["字段"] if multi else []) + ["段", "计数"])
-        for label, segs in results:
-            for k, n in segs:
-                w.writerow(([label] if multi else []) + [k, n])
+    import io
+    from pm_workbench.core import atomic_io
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow((["字段"] if multi else []) + ["段", "计数"])
+    for label, segs in results:
+        for k, n in segs:
+            w.writerow(([label] if multi else []) + [k, n])
+    # 原子写（v6.29.0）：中途失败不留半截 CSV
+    atomic_io.write_text(path, buf.getvalue(), encoding="utf-8-sig",
+                         newline="")
 
 
 def render_png(segments: list, path: str, title: str = "") -> None:
@@ -74,8 +79,9 @@ def render_png(segments: list, path: str, title: str = "") -> None:
            textprops={"fontsize": 10})
     ax.set_title(f"{title} 分布" if title else "分布")
     fig.tight_layout()
+    from pm_workbench.core import atomic_io
     try:
-        fig.savefig(path)
+        atomic_io.save_figure(fig, path)     # 原子写：不留半截 PNG
     except OSError as e:
         raise AnalysisError(f"PNG 写出失败：{e}")
     finally:

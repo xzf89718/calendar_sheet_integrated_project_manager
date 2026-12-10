@@ -500,7 +500,7 @@ def _validate_or_raise(fields: dict) -> dict:
         detail = "；".join(f"{i}) {e}" for i, e in enumerate(errors, 1))
         raise UserError(
             f"这封邮件有 {len(errors)} 处要改（没有写进库）",
-            detail + "。改好后重新发一封即可")
+            detail + "。改好后重新发一封即可", code="MAIL-FIELD")
     return cleaned
 
 
@@ -527,7 +527,7 @@ def _apply_new(db: Any, parsed: dict) -> tuple:
         raise UserError(
             f"这封邮件缺必填字段：{names}",
             f"远程新建至少要写：{names}；每行一个「键=值」，键用中文列名。"
-            "发一封 TEMPLATE 可取回完整模板")
+            "发一封 TEMPLATE 可取回完整模板", code="MAIL-REQUIRED")
     fields = _validate_or_raise(fields)
     pid = db.create_project(changed_by="邮件远程", **fields)
     row = dict(db.get_current(pid) or {})

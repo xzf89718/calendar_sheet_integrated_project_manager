@@ -123,3 +123,34 @@ def test_fts_status_reports_missing_rows(monkeypatch, tmp_path):
     conn.close()
     out = diag.fts_status("d.db")
     assert "缺 1 行" in out and "db_migrate reindex" in out
+
+
+def test_sanitize_argv_masks_secrets(monkeypatch):
+    """v6.29.0：错误日志里的命令行要脱敏，`--password xxx` 不能原样落盘。"""
+    from pm_workbench.core import errors
+    masked = errors.sanitize_argv(
+        ["config", "--password", "s3cret", "--token=abc123", "--user", "me@x.com"])
+    assert "s3cret" not in masked and "abc123" not in masked
+    assert "me@x.com" in masked
+    assert masked.count("***") == 2
+
+
+def test_doctor_bundle_has_last_failure(tmp_path, monkeypatch):
+    """诊断包里带最近一次失败（含脱敏命令行与怎么办）。"""
+    from pm_workbench.core import diag
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "error-20261210_101010-1-unexpected.log").write_text(
+        "类型：未预期\n命令行：main.py --password ***\n怎么办：看这里\n",
+        encoding="utf-8")
+    monkeypatch.setattr(diag, "log_dir", lambda: str(logs))
+    out = logs / "doctor.zip"
+    path = diag.write_doctor_bundle(out=str(out))
+    assert path
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        assert "last-failure.txt" in names
+        text = z.read("last-failure.txt").decode("utf-8")
+        assert "--password ***" in text

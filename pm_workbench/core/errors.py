@@ -15,19 +15,22 @@ import pm_workbench.core.diag as diag
 
 
 class UserError(Exception):
-    """给人看的错误。detail 只进日志，不打印。"""
+    """给人看的错误。detail 只进日志，不打印；code 是稳定错误码（可检索）。"""
 
     def __init__(self, message: str, hint: str = "",
-                 detail: str = "") -> None:
+                 detail: str = "", code: str = "") -> None:
         super().__init__(message)
         self.message = message
         self.hint = hint
         self.detail = detail
+        self.code = code
 
 
 # 统一的"问题 / 怎么办"两行；hint 为空就只印一行
 def render(err: UserError) -> str:
-    lines = ["问题：" + err.message]
+    # 带错误码时放在问题那一行末尾：客户报障只要说"MAIL-REQUIRED"就能定位
+    tail = f"  [{err.code}]" if getattr(err, "code", "") else ""
+    lines = ["问题：" + err.message + tail]
     if err.hint:
         lines.append("怎么办：" + err.hint)
     return "\n".join(lines)
@@ -41,10 +44,12 @@ def translate(exc: BaseException) -> "UserError | None":
         return exc
     if isinstance(exc, db_migrate.NeedMigration):
         return UserError("这个库需要先升级（数据没有动）",
-                         db_migrate.hint(exc), detail=str(exc))
+                         db_migrate.hint(exc), detail=str(exc),
+                         code="DB-MIGRATE")
     if isinstance(exc, db_migrate.NeedSetup):
         return UserError("这个库缺列，需要先补齐结构",
-                         db_migrate.hint(exc), detail=str(exc))
+                         db_migrate.hint(exc), detail=str(exc),
+                         code="DB-SETUP")
     if isinstance(exc, FileNotFoundError):
         name = exc.filename or str(exc)
         return UserError(f"找不到文件：{name}",
@@ -65,6 +70,32 @@ def translate(exc: BaseException) -> "UserError | None":
     return None
 
 
+# 命令行参数脱敏：`--password xxx` / `--token=xxx` 这类值不能进日志与诊断包
+_SECRET_FLAGS = ("password", "token", "secret", "key", "授权码", "口令")
+
+
+def sanitize_argv(argv: "list[str] | None" = None) -> str:
+    items = list(sys.argv[1:] if argv is None else argv)
+    out: list = []
+    hide_next = False
+    for item in items:
+        if hide_next:
+            out.append("***")
+            hide_next = False
+            continue
+        low = item.lower()
+        if any(flag in low for flag in _SECRET_FLAGS):
+            if "=" in item:
+                name, _, _value = item.partition("=")
+                out.append(name + "=***")
+            else:
+                out.append(item)
+                hide_next = True
+            continue
+        out.append(item)
+    return " ".join(out)
+
+
 # 命令行统一出口：把 main(argv) 包起来，返回退出码（0 成功 / 1 业务错误）
 def run_main(fn: Callable[..., Any], argv: "list | None" = None) -> int:
     try:
@@ -83,13 +114,16 @@ def run_main(fn: Callable[..., Any], argv: "list | None" = None) -> int:
             diag.write_exception_log(
                 type(exc), exc, exc.__traceback__,
                 context={"说明": "可预期错误（用户可自行处理）",
+                         "错误码": getattr(known, "code", ""),
+                         "命令行": sanitize_argv(),
                          "怎么办": known.hint,
                          "详情": known.detail}, kind="expected")
             print(render(known), file=sys.stderr)
             return 1
-        path = diag.write_exception_log(type(exc), exc, exc.__traceback__,
-                                        context={"说明": "未预期的异常"},
-                                        kind="unexpected")
+        path = diag.write_exception_log(
+            type(exc), exc, exc.__traceback__,
+            context={"说明": "未预期的异常", "命令行": sanitize_argv()},
+            kind="unexpected")
         where = (f"细节已写入：{os.path.relpath(path)}" if path
                  else "日志目录写不出去，请把这段报错整段发给作者")
         print("问题：程序内部出错了，数据没有改动\n"

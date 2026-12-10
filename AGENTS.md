@@ -43,7 +43,7 @@
 
 | 动作 | 会出什么事 | 停下前先核对 |
 |------|------------|--------------|
-| `db_recycled --purge` / `--empty` | 物理销毁项目与全部历史，无二次确认、不可恢复 | 目标库路径 + 是否已有当日 `.db` 备份 |
+| `db_recycled --purge` / `--empty` | 物理销毁项目与全部历史，不可恢复 | 交互会问 y/N；**非交互必须 `--yes`**（v6.29.0）。执行前核对目标库路径 |
 | 给 `db_assign` 加 `--yes` | 全库某列被统一改写 | 先跑不带 `--yes` 的预览，逐条看命中行 |
 | 改 `db_copy` / `db_append` 的"只新增不覆盖"、`db_split` 的"目标存在即拒绝" | 静默毁掉目标库既有数据 | 备份目标 `.db`，并在 diff 里说明为什么放宽 |
 | 把 `.db`、真实客户名 / 人名、token、`.env` 提交进仓库 | 业务数据泄露 | `git status` 逐条看；示例一律改用虚构数据 |
@@ -177,6 +177,7 @@
 | 写注释 / 改版本号 | [docs/tasks/task_docs.md](docs/tasks/task_docs.md) | 注释三层、版本两处 |
 | 发版本 / 打包 exe | [docs/tasks/task_release.md](docs/tasks/task_release.md) | 版本规则与 `dist/` 内容 |
 | 排查诡异行为 | [docs/tasks/task_pitfalls.md](docs/tasks/task_pitfalls.md) | 踩过的坑与历史 BUG |
+| 加/查错误码 | [docs/tasks/error-codes.md](docs/tasks/error-codes.md) | `UserError(code=)` 的命名与登记表 |
 | 某个子包的用法与参数 | 该包目录下 `README.md` | 面向用户的用法说明 |
 | 看整体进度 / 下一个该做什么 | [docs/roadmap.md](docs/roadmap.md) | 阶段划分与进度快照 |
 | 当前排期与批次 | [docs/plan-next.md](docs/plan-next.md) | 按难度排好的执行队列，一次只做一块 |

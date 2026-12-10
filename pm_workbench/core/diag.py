@@ -342,6 +342,15 @@ def write_doctor_bundle(out: "str | None" = None) -> "str | None":
                           reverse=True)[:3]
             for n in logs:
                 z.write(os.path.join(folder, n), f"logs/{n}")
+            # 最近一次失败的"复现线索"（v6.29.0）：错误日志头部 + 脱敏后的命令行。
+            # 客户贴别的都没用，这两样最容易让我复现。
+            if logs:
+                try:
+                    with open(os.path.join(folder, logs[0]), encoding="utf-8") as f:
+                        head = "".join(f.readlines()[:60])
+                    z.writestr("last-failure.txt", head)
+                except OSError:          # 没有历史错误日志也不影响诊断包
+                    pass
     except (OSError, zipfile.BadZipFile):
         return None
     return path

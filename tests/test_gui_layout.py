@@ -281,8 +281,9 @@ def _cell_buttons(cell):
 def _seed_same_day(db, n, day="2026-06-15"):
     """n 个项目同一天开始，造同日多条目。"""
     for i in range(n):
-        pid = db.create_project(manufacturer=f"厂{i}", status="进行中")
-        db.add_snapshot(pid, start_date=day)
+        pid = db.create_project(manufacturer=f"厂{i}", status="进行中",
+                                _strict=False)
+        db.add_snapshot(pid, start_date=day, _strict=False)
 
 
 def test_calendar_limit_aggregate_stays_one(app):

@@ -15,9 +15,29 @@ def _wrap(parent: Any, text: str, width: int = 520) -> "tk.Label":
                     wraplength=width)
 
 
+# 同一个错误 5 分钟内只弹一次（v6.29.0）：滚动/重绘类 bug 会在一个循环里
+# 反复抛，弹窗刷屏反而让人没法操作。日志照写，弹窗节流。
+THROTTLE_SECONDS = 300
+_LAST_SHOWN: dict = {}
+
+
+def should_show(title: str, message: str,
+                now: "float | None" = None) -> bool:
+    import time
+    stamp = time.time() if now is None else now
+    key = (title, message)
+    last = _LAST_SHOWN.get(key, 0.0)
+    if stamp - last < THROTTLE_SECONDS:
+        return False
+    _LAST_SHOWN[key] = stamp
+    return True
+
+
 # 弹"问题 + 怎么办"的窗口；detail（traceback 之类）可一键复制
 def error(parent: Any, title: str, message: str, hint: str = "",
           detail: str = "") -> None:
+    if not should_show(title, message):
+        return                       # 同一个错误短时间内不重复弹（日志已经有了）
     win = tk.Toplevel(parent)
     win.title(title)
     win.transient(parent)

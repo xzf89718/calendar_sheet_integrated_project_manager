@@ -14,6 +14,7 @@ import os
 import sys
 
 import pm_workbench.core.db_migrate as db_migrate
+import pm_workbench.core.db as _db
 from pm_workbench.core.db import Database
 import pm_workbench.tools.db_append.append_core as core
 import pm_workbench.core.console_io as console_io
@@ -52,6 +53,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"配置不一致：{p}\n{msg}", file=sys.stderr)
                 return 1
             dbs.append(d)
+        # 动目标库之前先备份（v6.29.0）
+        bak = _db.backup_file(args.target)
+        if bak:
+            print(f"已备份目标库：{bak}")
         n_p, n_s, details = core.append_sources(t, dbs)
     except Exception as e:
         print(f"追加失败：{e}", file=sys.stderr)

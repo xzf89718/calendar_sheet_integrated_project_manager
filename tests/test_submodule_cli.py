@@ -40,7 +40,7 @@ def lib(tmp_path):
     db = Database(path)
     for city, cust in [("北京", "甲"), ("上海", "乙"), ("北京", "丙")]:
         db.create_project(city=city, customer=cust, product="P1",
-                          status="open", start_date="2026-01-01")
+                          status="跟进中", start_date="2026-01-01")
     db.conn.commit()
     db.close()
     return path
