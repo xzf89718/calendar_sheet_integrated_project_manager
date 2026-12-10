@@ -20,36 +20,44 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 from conftest import sub_env
 
 
-def run_main(*args, env=None):
+def run_main(*args, cwd=None, env=None):
     return subprocess.run(
         [sys.executable, "main.py", *args],
-        cwd=PROJECT_ROOT, capture_output=True, encoding="utf-8", errors="replace",
-        env=env, timeout=120)
+        cwd=str(cwd or PROJECT_ROOT), capture_output=True, encoding="utf-8",
+        errors="replace", env=env or headless_env(), timeout=120)
 
 
 def headless_env():
-    """剥掉 DISPLAY 的环境：--check-config 必须在此可跑。"""
-    env = dict(os.environ)
+    """子进程环境：统一 UTF-8 + 剥掉 DISPLAY。
+
+    以前只剥 DISPLAY、沿用父进程编码——在 CMD / PowerShell（cp936）下子进程
+    输出 GBK，而测试按 UTF-8 解码，断言全成乱码（v6.29.1 修）。
+    """
+    env = sub_env()                   # PYTHONIOENCODING=utf-8
     env.pop("DISPLAY", None)
     return env
 
 
 # ---------- --check-config：真实配置（合法） ----------
 
-def test_check_config_ok_exit_0():
-    r = run_main("--check-config", env=headless_env())
+def test_check_config_ok_exit_0(pkg):
+    r = run_main("--check-config", cwd=pkg)
     assert r.returncode == 0
     assert "配置校验通过" in r.stdout
     assert "生效配置摘要" in r.stdout
     assert "缺省视图" in r.stdout
 
 
-def test_check_config_no_db_created():
-    """只校验不建库：跑完源码目录不得长出 sales_pm.db。"""
-    db = os.path.join(PROJECT_ROOT, "sales_pm.db")
-    assert not os.path.exists(db), "测试前置：源码目录不应有 sales_pm.db"
-    run_main("--check-config", env=headless_env())
-    assert not os.path.exists(db), "--check-config 建了库！"
+def test_check_config_no_db_created(pkg):
+    """只校验不建库：在沙箱里跑，源码目录有没有库都不影响结论（v6.29.1）。
+
+    以前直接检查源码目录"不应有 sales_pm.db"——开发者把仓库当数据目录用
+    （本地跑着真实库）时，这条前置条件必然失败，跟被测行为无关。
+    """
+    assert not (pkg / "sales_pm.db").exists()
+    r = run_main("--check-config", cwd=pkg)
+    assert r.returncode == 0
+    assert not (pkg / "sales_pm.db").exists(), "--check-config 建了库！"
 
 
 # ---------- --check-config：坏配置（生产事故路径） ----------
@@ -61,19 +69,13 @@ def test_check_config_broken_exit_1(pkg):
     data["fields"] = []          # 触发校验错误
     cfg_path.write_text(json.dumps(data, ensure_ascii=False),
                         encoding="utf-8")
-    r = subprocess.run(
-        [sys.executable, "main.py", "--check-config"],
-        cwd=str(pkg), capture_output=True, encoding="utf-8", errors="replace",
-        env=headless_env(), timeout=120)
+    r = run_main("--check-config", cwd=pkg)
     assert r.returncode == 1
     assert "配置校验未通过" in r.stdout
     assert "fields 段缺失或为空" in r.stdout
     assert "Traceback" not in r.stderr
     # GUI 路径同样干净退出（错误清单走 stderr，退出码 1，不弹窗不建库）
-    g = subprocess.run(
-        [sys.executable, "main.py"],
-        cwd=str(pkg), capture_output=True, encoding="utf-8", errors="replace",
-        env=headless_env(), timeout=120)
+    g = run_main(cwd=pkg)
     assert g.returncode == 1
     assert "fields.json 配置错误" in g.stderr
     assert "Traceback" not in g.stderr

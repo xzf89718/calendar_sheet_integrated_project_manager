@@ -285,6 +285,7 @@ COPY_SKIP = frozenset({
     ".fslckout", "_FOSSIL_", "__pycache__", ".pytest_cache", ".git",
     ".venv", ".docs-venv", ".tmp",
     "backups", "bin", "exports", "build", "dist", "logs", "shortcuts",
+    "mail.json",                     # 本机凭据，绝不进测试沙箱
 })
 
 
@@ -301,6 +302,13 @@ def copy_pkg(dst):
                                 "__pycache__", "pie", "timeline", "chi2"))
         else:
             shutil.copy2(src, target)
+    # 沙箱里的 fields.json 一律用冻结的测试配置（v6.29.1）：
+    # 开发者本机的 fields.json 可能是他自己业务的形态（字段名都不一样），
+    # 拷进去会让"按字段名造数据"的 CLI 用例成片失败。产品配置的合法性由
+    # test_config / test_quick_config_parse 直接读仓库文件保证，不靠这里。
+    shutil.copy2(os.path.join(str(PROJECT_ROOT), "tests", "fixtures",
+                              "test_fields.json"),
+                 os.path.join(str(dst), "fields.json"))
 
 
 @pytest.fixture()

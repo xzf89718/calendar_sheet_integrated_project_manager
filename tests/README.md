@@ -3,13 +3,13 @@
 > 规矩与审查流程在 [../docs/tasks/task_testing.md](../docs/tasks/task_testing.md)，
 > 这里只放"有哪些文件、怎么跑"。
 
-## 现状（2026-12-09，v6.25.1）
+## 现状（2026-12-11，v6.29.0）
 
-47 个测试文件、820+ 用例。Windows 本机全量：
+50 个测试文件、900+ 用例。Windows 本机全量：
 
 ```bash
 uv run python -m pytest tests/ -q
-# → 829 passed, 5 skipped ≈ 3 分钟（未装 --extra plot）
+# → 911 passed, 5 skipped ≈ 4 分钟（未装 --extra plot）
 ```
 
 5 个 skip：3 个 `matplotlib` 未安装（`uv sync --extra plot` 后消失）、
@@ -49,11 +49,19 @@ xvfb-run -a uv run python -m pytest tests/ -q
 - 所有用例用 `conftest.py` 的**最小 `fields.json`** + 临时库，
   **绝不**读写源码目录的 `fields.json` 或真实 `.db`；确实要读仓库配置时
   用 `PROJECT_ROOT` 拼绝对路径，且只读。
+- **测试开始前就存在的 `.db` / `.json` 一个字节都不许变**（含 `tests/fixtures/`
+  的 golden 库）：要写/迁移/升级，先 `shutil.copy2()` 到 `tmp_path` 或 `pkg` 沙箱，
+  只动副本。完整规则与审查命令见
+  [../docs/tasks/task_testing.md](../docs/tasks/task_testing.md) 的 §4.3。
 - `conftest._patch_cfg` 负责替换各模块里 `from config import CFG` 的冻结引用
   （含 `db._SCHEMA`、`importer` 的 `DATE/INT/FLOAT/ALIASES`、`exporter` 的
   `COLS/HEADS`）——**新增同类冻结量必须同步补进去**。
 - CLI 子进程用例用 `conftest` 的 `pkg` fixture（源码树副本）与 `copy_pkg()`，
   **不要自己 `shutil.copytree`**：漏排 `.git` / `.venv` 会把单条用例拖到十几秒。
+- 沙箱里的 `fields.json` 由 `copy_pkg()` 统一换成 `tests/fixtures/test_fields.json`
+  （v6.29.1）——这样开发者本机把仓库当数据目录用（自有 fields.json / sales_pm.db /
+  mail.json）时，测试照跑。产品配置本身的合法性由 `test_config` 与
+  `test_quick_config_parse` 直接读仓库文件保证。**改产品默认字段时，记得同步这个冻结副本**。
 - GUI 用例：禁 `sleep`，断言只用 `winfo`/`pack_slaves` 几何；
   `messagebox` 必须打桩，否则无窗口管理器时永久阻塞；Windows 需 `update()`。
 - 双平台雷区：窗口映射、文件编码（ini/源码保持 ASCII 或显式 `encoding`）、
