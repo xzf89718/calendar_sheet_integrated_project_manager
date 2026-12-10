@@ -510,7 +510,10 @@ def _apply_new(db: Any, parsed: dict) -> tuple:
     fields = dict(parsed.get("fields") or {})
     note_field = getattr(CFG, "note_field", "")
     text = str(parsed.get("body") or "").strip()
-    if text and note_field:
+    # 只有"用户没写 跟进记录= 这一行"时才拿正文兜底（v6.28.9）。
+    # 以前无条件覆盖：显式写 `跟进记录=`（空）也会被正文填上——而正文里
+    # 往往带着邮件签名，于是"跟进记录"变成了一串签名。
+    if text and note_field and note_field not in fields:
         fields[note_field] = text
     if not fields:
         raise UserError("这封邮件没内容",
@@ -579,7 +582,7 @@ def _apply_followup(db: Any, parsed: dict,
     changed = dict(parsed.get("fields") or {})
     note_field = getattr(CFG, "note_field", "")
     text = str(parsed.get("body") or "").strip()
-    if text:
+    if text and note_field not in changed:
         if not note_field:
             raise UserError("认不出「跟进记录」是哪一列",
                             "在 fields.json 里把跟进正文那列命名为约定名，"

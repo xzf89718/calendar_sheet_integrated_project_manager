@@ -33,6 +33,9 @@ _SIG_LINES = frozenset({
     "-----原始邮件", "-----Original Message-----",
 })
 _SIG_REPLY_RE = re.compile(r"^(在\s*\d{4}年.*写道[:：]?$|On\s.+wrote:?$)")
+# 整行只有分隔符（2 个以上的 - _ — = *）：各客户端签名分割线写法太多，
+# 认字符类别而不是逐条列举（v6.28.9）
+_SIG_SEP_RE = re.compile(r"^[-—_=*]{2,}$")
 
 
 # 切掉邮件签名与引用：只从第一个签名/引用标记起截断，绝不动正文
@@ -44,7 +47,8 @@ def strip_signature(text: str) -> str:
         if not bare:
             continue
         if bare in _SIG_LINES or bare.startswith("发自我的") \
-                or bare.lower().startswith("sent from my"):
+                or bare.lower().startswith("sent from my") \
+                or _SIG_SEP_RE.match(bare):
             cut = i
             break
         if _SIG_REPLY_RE.match(bare):
@@ -178,6 +182,12 @@ def parse(text: str, subject: str = "", tag: str = "") -> dict:
             key = raw_key.strip().lower()
             target = fmap.get(key)
             if target is None:
+                if sep != "=":
+                    # 冒号更像正文/签名里的写法（`手机：138…`、`地址: …`）：
+                    # 认不出就当成正文，别整封拒收（v6.28.9）。
+                    # `=` 是有意的字段赋值，认不出仍然报错（防字段名写错）。
+                    body_lines.append(line.strip())
+                    continue
                 result["errors"].append(
                     f"不认识的字段「{raw_key.strip()}」：用 fields.json 里的"
                     f" name 或中文列名"
