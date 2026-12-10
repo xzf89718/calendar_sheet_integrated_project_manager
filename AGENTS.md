@@ -2,7 +2,7 @@
 
 > 给 AI 编码代理（以及新接手的人）的最小约束集。**只放六类内容**，
 > 其余一切在 `docs/tasks/`——先看 ④ 的索引再动手。
-> 最后核对：2026-12-07（v6.19.5）
+> 最后核对：2026-12-10（v6.29.0）
 
 ## ① 每次对话都要遵守的准则
 
@@ -20,6 +20,7 @@
 | 10 | 不要写复述代码的注释；注释只记设计约束、历史 BUG、版本决策。**不写 `# noqa`**（v5.6.0 起，项目没有 flake8 / ruff，写了没人读）；`# type: ignore` 正常写，`warn_unused_ignores` 会核对 | 人工：code review 时逐条判定；自动：`uv run python -m pytest tests/test_code_style.py -q` |
 | 11 | **只读写仓库目录内的文件**：不碰仓库外的路径（`C:\Users\…`、桌面、下载、系统临时目录）。临时文件 / 日志 / 草稿一律放仓库根 `.tmp/`（已 gitignore，完工即删）。**即便用户口头授权（如"用真实库测"），也必须先列出确切路径并等用户确认；性能/压力测试一律用仓库内生成的合成库，禁止读取用户真实数据**。**`~/.kimi-code` 下的配置文件（`config.toml` / `tui.toml` / `oauth/` 等）一律不读**——它们装的是 API key 与凭据；需要配置信息就问用户，或让用户自己贴片段、自己改（2026-12-05 违反过一次、2026-12-07 又违反一次，见 ②.1） | 人工：命令里出现的读写路径全部在仓库根之下；`git status` 无 `.tmp/` 内容 |
 | 12 | **汇报/检查仓库状态前，先 `git fetch origin` 并 `git merge --ff-only origin/main`**，所有结论基于最新 main；推完最后一个提交时明确说出"可合的 SHA" | 人工：解释里的 SHA 与 `git rev-parse --short origin/main` 或 PR 头一致 |
+| 13 | **配置校验与错误处理都只有一个真相来源**：配置合法性只由 `core/config_rules.py` 判定（启动校验与 `quick_config check` 共用；别处不许再写一套）；面向用户的失败一律 `UserError(message, hint, detail, code=...)`——**新错误必须带 `code` 并登记 `docs/tasks/error-codes.md`**；新增配置键要同步四处：① `core/config.py` 读取 ② `config_rules.py` 校验 ③ `quick_config` 升级路径（`upgrade_core` 的 `DERIVED` / `FILL_ONLY` / `TOGGLE_DEFAULTS`）④ `FIELDS-CONFIG.md`；静默 `except ...: pass` 必须在 `pass` 或 `except` 行写清"为什么可以吞"，否则进白名单说明 | 自动：`uv run python -m pytest tests/test_error_codes.py tests/test_silent_exceptions.py tests/test_config.py tests/test_quick_config_upgrade.py -q` |
 
 ### ①.1 交付节奏与 PR 习惯（用户定，2026-12-03）
 
