@@ -283,6 +283,10 @@ def mark_done(conf: dict, uid: str, conn: "Any | None" = None) -> str:
                 conn.create(target)
             except _IMAP_ERRORS:
                 pass                        # 已存在就忽略
+            # 先标已读再复制（v6.28.8）：COPY 会连旗标一起复制，不先标的话
+            # 挪进 processed_folder 的那份仍是**未读**——用户看到的是"处理完了
+            # 还挂着未读"。顺序不能反：COPY 之后再标只影响 INBOX 的原件。
+            conn.uid("STORE", uid, "+FLAGS", "(\\Seen)")
             conn.uid("COPY", uid, target)
             conn.uid("STORE", uid, "+FLAGS", "(\\Deleted)")
             conn.expunge()

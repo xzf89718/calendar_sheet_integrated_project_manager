@@ -193,19 +193,25 @@ def test_template_uses_subject_and_lists_fields(cfg):
 
 
 def test_template_lines_all_have_equals(cfg):
-    """v6.28.1：每个字段一行都要有 `=`，否则用户得猜这行要不要填。"""
+    """每个字段一行都要有 `=`；解释/可选值全在开头，不混进字段行。"""
     text = command_core.render_template()
-    keys = [ln for ln in text.splitlines()
-            if ln and not ln.startswith(("主题：", "（", "正文：", "——"))]
+    head, _, field_block = text.partition("—— 下面每行填在等号后面")
+    assert field_block, "应该有字段清单"
+    keys = [ln for ln in field_block.splitlines()[1:] if ln.strip()]
     assert keys, "模板里应该有字段行"
     assert all("=" in ln for ln in keys), keys
 
 
 def test_template_shows_fields_json_defaults(cfg):
-    """fields.json 写了 default 的字段，模板里就填那个默认值。"""
+    """有 default 才填在等号后面；没有就是空的（类型提示挪到开头）。"""
     text = command_core.render_template()
     assert "开始日期=2026-01-01" in text      # conftest 最小配置的 default
-    assert "状态=进行中" in text               # choice/status 的第一项
+    fields = [ln for ln in text.split("—— 下面每行")[1].splitlines()
+              if ln.strip()]
+    status_line = next(ln for ln in fields if ln.startswith("状态="))
+    assert status_line == "状态="             # 没有 default → 留空
+    assert "YYYY-MM-DD" not in text.split("—— 下面")[1]   # 字段行里不带占位
+    assert "状态：进行中 / 赢单 / 输单" in text            # 选项写在开头
 
 
 def test_template_uses_configured_tag(cfg):
@@ -216,8 +222,10 @@ def test_template_uses_configured_tag(cfg):
 
 
 def test_template_marks_required_fields(cfg):
-    """必填字段（默认是日历 start 绑的那个）要在模板里点名。"""
-    assert "—— 必填：开始日期" in command_core.render_template()
+    """必填字段写在开头（不压在字段清单底部）。"""
+    text = command_core.render_template()
+    assert "必填：开始日期" in text
+    assert text.index("必填：") < text.index("—— 下面每行")
 
 
 # ---------- 身份校验 ----------
@@ -323,6 +331,8 @@ class FakeIMAP:
         self.mails = mails
         self.copied = []
         self.removed = set()
+        self.seen: set = set()
+        self.events: list = []
 
     def login(self, user, password):
         return ("OK", [b""])
@@ -351,10 +361,16 @@ class FakeIMAP:
             return ("OK", [])
         if cmd == "COPY":
             self.copied.append(args[1])
+            uid = args[0].decode() if isinstance(args[0], bytes) else str(args[0])
+            self.events.append(("COPY", uid))
             return ("OK", [b""])
         if cmd == "STORE":
             uid = args[0].decode() if isinstance(args[0], bytes) else str(args[0])
-            if any("Deleted" in str(x) for x in args[2:]):
+            flags = " ".join(str(x) for x in args[2:])
+            if "\\Seen" in flags and "Deleted" not in flags:
+                self.seen.add(uid)
+                self.events.append(("SEEN", uid))
+            if "Deleted" in flags:
                 self.removed.add(uid)
             return ("OK", [b""])
         return ("OK", [b""])
@@ -1531,3 +1547,103 @@ def test_duplicate_delivery_is_skipped(tmp_path, cfg, logs, monkeypatch):
     assert result["processed"] == 1
     assert len(replies) == 1          # 只回了一封信
     assert fake.copied.count("pm_workbench") == 2   # 两封都被归档（第二封是补归档）
+
+
+def test_archived_mail_is_marked_read_first(tmp_path, cfg, logs, monkeypatch):
+    """v6.28.8：归档副本要是"已读"——先 STORE Seen 再 COPY，顺序不能反。"""
+    raw = _raw("boss@example.com", "", f"{TAG} TEMPLATE {TOKEN}", msg_id="<s@x>")
+    fake = FakeIMAP([{"uid": "5", "raw": raw}])
+    monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
+    monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+    db = _db(tmp_path, cfg, "seen.db")
+    try:
+        remote_core.run_once(_conf(), limit=5, dry_run=True, db=db)
+    finally:
+        db.close()
+    assert "5" in fake.seen                  # 原件标了已读
+    kinds = [k for k, uid in fake.events if uid == "5"]
+    assert kinds[:2] == ["SEEN", "COPY"]     # 先标已读，再复制（副本才带 Seen 旗标）
+    assert fake.copied == ["pm_workbench"]
+
+
+# ---------- v6.28.9：正文里的签名不许污染「跟进记录」 ----------
+def test_explicit_empty_note_is_not_filled_from_body(tmp_path, cfg, logs,
+                                                     monkeypatch):
+    """显式写 `跟进记录=`（空）时，正文（含签名）不许顶进去——这就是报上来的那个 bug。"""
+    db = _db(tmp_path, cfg, "note.db")
+    try:
+        monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+        body = ("客户=甲方\n开始日期=2026-03-01\n跟进记录=\n"
+                "下次跟进=\n关闭日期=\n备注=\n\n"
+                "张伟\n某某科技有限公司\n手机：13800000000")
+        action, reason = remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}", body=body), dry_run=False)
+        assert (action, reason) == ("written", "new")
+        row = db.conn.execute(
+            "SELECT followup_note FROM snapshots ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+        assert row["followup_note"] in ("", None)
+    finally:
+        db.close()
+
+
+def test_explicit_note_text_wins_over_body(tmp_path, cfg, logs, monkeypatch):
+    """写了 `跟进记录=内容` 就用内容，正文不再覆盖。"""
+    db = _db(tmp_path, cfg, "note2.db")
+    try:
+        monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+        remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}",
+                 body="客户=甲方\n开始日期=2026-03-01\n跟进记录=已电话沟通\n\n张伟"),
+            dry_run=False)
+        row = db.conn.execute(
+            "SELECT followup_note FROM snapshots ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+        assert row["followup_note"] == "已电话沟通"
+    finally:
+        db.close()
+
+
+def test_body_only_mail_still_fills_note(tmp_path, cfg, logs, monkeypatch):
+    """没写 跟进记录= 这一行时，正文照旧兜底（但签名要切掉）。"""
+    db = _db(tmp_path, cfg, "note3.db")
+    try:
+        monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+        remote_core.handle(
+            db, _apply_conf(),
+            _msg(subject=f"{TAG} NEW {TOKEN}",
+                 body="客户=甲方\n开始日期=2026-03-01\n本周已联系客户\n---\n张伟"),
+            dry_run=False)
+        row = db.conn.execute(
+            "SELECT followup_note FROM snapshots ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+        assert "本周已联系客户" in row["followup_note"]
+        assert "张伟" not in row["followup_note"]
+    finally:
+        db.close()
+
+
+def test_signature_separator_variants_are_cut():
+    """===\u3001***\u3001___ 这类分隔线也要当签名起点（以前只认 -- 和 ——）。"""
+    for sep in ("===", "***", "___", "————"):
+        text = command_core.strip_signature(f"正文一句话\n{sep}\n签名")
+        assert text == "正文一句话", (sep, text)
+
+
+def test_unknown_colon_lines_go_to_body_not_error(cfg):
+    """签名里的 `手机：138…` 这种行不该把整封拒收（只有 `=` 的未知键才报错）。"""
+    parsed = command_core.parse("客户=甲方\n手机：13800000000\n地址: 上海市",
+                                subject=f"{TAG} NEW {TOKEN}", tag=TAG)
+    assert parsed["errors"] == []
+    assert "手机" not in parsed["fields"] and "地址" not in parsed["fields"]
+    assert "手机：13800000000" in parsed["body"]
+    assert "地址: 上海市" in parsed["body"]
+
+
+def test_unknown_equals_still_errors(cfg):
+    """`字段=值` 是有意赋值：名字写错仍然要报，别悄悄当正文。"""
+    parsed = command_core.parse("客户=甲方\n不存在的列=1",
+                                subject=f"{TAG} NEW {TOKEN}", tag=TAG)
+    assert any("不认识的字段" in e for e in parsed["errors"])

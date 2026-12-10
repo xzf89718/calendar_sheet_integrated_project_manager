@@ -33,6 +33,9 @@ _SIG_LINES = frozenset({
     "-----原始邮件", "-----Original Message-----",
 })
 _SIG_REPLY_RE = re.compile(r"^(在\s*\d{4}年.*写道[:：]?$|On\s.+wrote:?$)")
+# 整行只有分隔符（2 个以上的 - _ — = *）：各客户端签名分割线写法太多，
+# 认字符类别而不是逐条列举（v6.28.9）
+_SIG_SEP_RE = re.compile(r"^[-—_=*]{2,}$")
 
 
 # 切掉邮件签名与引用：只从第一个签名/引用标记起截断，绝不动正文
@@ -44,7 +47,8 @@ def strip_signature(text: str) -> str:
         if not bare:
             continue
         if bare in _SIG_LINES or bare.startswith("发自我的") \
-                or bare.lower().startswith("sent from my"):
+                or bare.lower().startswith("sent from my") \
+                or _SIG_SEP_RE.match(bare):
             cut = i
             break
         if _SIG_REPLY_RE.match(bare):
@@ -178,6 +182,12 @@ def parse(text: str, subject: str = "", tag: str = "") -> dict:
             key = raw_key.strip().lower()
             target = fmap.get(key)
             if target is None:
+                if sep != "=":
+                    # 冒号更像正文/签名里的写法（`手机：138…`、`地址: …`）：
+                    # 认不出就当成正文，别整封拒收（v6.28.9）。
+                    # `=` 是有意的字段赋值，认不出仍然报错（防字段名写错）。
+                    body_lines.append(line.strip())
+                    continue
                 result["errors"].append(
                     f"不认识的字段「{raw_key.strip()}」：用 fields.json 里的"
                     f" name 或中文列名"
@@ -213,13 +223,27 @@ def render_template(tag: str = "") -> str:
     from pm_workbench.core.config import CFG
 
     mark = str(tag or "").strip() or "pm_workbench"
-    lines = [f"主题：{mark} NEW <你的口令> [标识]",
-             "（标识可选：不带空格的一段文字，方便在邮箱里认）",
-             "正文：每行一个 键=值（键用中文列名就行）",
-             "（FOLLOW 与 LIST 暂不开放；远程只做「新建项目」）",
-             ""]
-    # 每一行都写 `列名=`（v6.28.1）：没有等号的话，用户得自己猜这行要不要填。
-    # 有 default 的字段把默认值填在等号后面——模板与 fields.json 说的话保持一致。
+    header = [f"主题：{mark} NEW <你的口令> [标识]",
+              "（标识可选：不带空格的一段文字，方便在邮箱里认）",
+              "",
+              "正文：每行一个 键=值（键用中文列名就行）；等号后面可以留空。",
+              "日期写成 2026-10-25（也认 2026/10/25）；整数、数字照常写。"]
+    required = [str(CFG.labels.get(n) or n)
+                for n in (getattr(CFG, "required_fields", None) or [])]
+    if required:
+        header.append("必填：" + "、".join(required))
+    # 解释与注释全放开头（v6.28.9）：字段那几行只留"列名="，照着填就行
+    choices = []
+    for f in getattr(CFG, "fields", []):
+        if f.get("type") in ("choice", "status") and f.get("choices"):
+            choices.append(f"  {f.get('label') or f.get('name')}："
+                           + " / ".join(map(str, f["choices"])))
+    if choices:
+        header.append("可选值：")
+        header.extend(choices)
+    header.append("（FOLLOW 与 LIST 暂不开放；远程只做「新建项目」）")
+    header.append("")
+    header.append("—— 下面每行填在等号后面；有默认值的已经填好：")
     keys: list = []
     for f in getattr(CFG, "fields", []):
         name = f.get("name")
@@ -227,20 +251,6 @@ def render_template(tag: str = "") -> str:
             continue
         label = f.get("label") or name
         default = f.get("default")
-        if default is not None and default != "":
-            shown = str(default)
-        else:
-            shown = {"date": "YYYY-MM-DD", "int": "整数", "float": "数字",
-                     "choice": " / ".join(map(str, f.get("choices") or [])),
-                     "status": " / ".join(map(str, f.get("choices") or []))
-                     }.get(f.get("type"), "")
+        shown = str(default) if default is not None and default != "" else ""
         keys.append(f"{label}={shown}")
-    if keys:
-        # 全部列出来（v6.28.4）：回信就是给人照着填的，别再让用户去翻 fields.json
-        lines.append("—— 逐字段写时用这些键（中文列名就行）：")
-        lines.extend(keys)
-    required = [str(CFG.labels.get(n) or n)
-                for n in (getattr(CFG, "required_fields", None) or [])]
-    if required:
-        lines.append("—— 必填：" + "、".join(required))
-    return "\n".join(lines)
+    return "\n".join(header + keys)
