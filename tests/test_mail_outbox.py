@@ -57,13 +57,13 @@ def test_enqueue_dedupes_same_receipt(logs):
 def test_flush_sends_and_clears(logs, monkeypatch):
     sent: list = []
     from pm_workbench.tools.mail import mail_core
-    monkeypatch.setattr(mail_core, "send",
-                        lambda subj, body, conf=None, **kw: sent.append(
-                            (subj, body, kw.get("to"))))
+    monkeypatch.setattr(mail_core, "deliver",
+                        lambda m, conf=None: sent.append(
+                            (m["Subject"], m.get_content(), m["To"])))
     outbox.enqueue(_conf(), _msg(), "已新建项目", "项目：ab12cd34")
     got, left = outbox.flush(_conf())
     assert (got, left) == (1, 0)
-    assert sent and sent[0][0] == "Re: pm_workbench 已新建项目"
+    assert sent and sent[0][0] == "[T] Re: pm_workbench 已新建项目"
     assert outbox.count() == 0
     assert any("reply_retry_ok" in ln for ln in _lines(logs))
 
@@ -74,7 +74,7 @@ def test_flush_failure_keeps_and_counts_attempts(logs, monkeypatch):
     def boom(*_a, **_k):
         raise OSError("smtp down")
 
-    monkeypatch.setattr(mail_core, "send", boom)
+    monkeypatch.setattr(mail_core, "deliver", boom)
     outbox.enqueue(_conf(), _msg(), "已新建项目", "x")
     got, left = outbox.flush(_conf())
     assert (got, left) == (0, 1)
@@ -84,7 +84,7 @@ def test_flush_failure_keeps_and_counts_attempts(logs, monkeypatch):
 
 def test_flush_drops_after_max_attempts(logs, monkeypatch):
     from pm_workbench.tools.mail import mail_core
-    monkeypatch.setattr(mail_core, "send",
+    monkeypatch.setattr(mail_core, "deliver",
                         lambda *a, **k: (_ for _ in ()).throw(OSError("no")))
     outbox.enqueue(_conf(), _msg(), "已新建项目", "x")
     for _ in range(outbox.MAX_ATTEMPTS):
@@ -95,7 +95,7 @@ def test_flush_drops_after_max_attempts(logs, monkeypatch):
 
 def test_flush_drops_expired_receipt(logs, monkeypatch):
     from pm_workbench.tools.mail import mail_core
-    monkeypatch.setattr(mail_core, "send", lambda *a, **k: None)
+    monkeypatch.setattr(mail_core, "deliver", lambda *a, **k: None)
     outbox.enqueue(_conf(), _msg(), "已新建项目", "x")
     items = outbox.pending()
     items[0]["ts"] = "2020-01-01 00:00:00"

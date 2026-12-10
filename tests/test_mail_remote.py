@@ -262,7 +262,7 @@ def test_recipient_must_be_our_mailbox(cfg, logs):
 def test_token_mismatch_replies(cfg, logs, monkeypatch):
     sent = []
     monkeypatch.setattr(remote_core, "reply",
-                        lambda conf, msg, subj, body: sent.append(subj))
+                        lambda conf, msg, subj, body, conn=None: sent.append(subj))
     action, reason = remote_core.handle(
         None, _conf(), _msg(subject=f"{TAG} TEMPLATE wrongtoken"), dry_run=True)
     assert (action, reason) == ("rejected", "bad_token")
@@ -271,39 +271,40 @@ def test_token_mismatch_replies(cfg, logs, monkeypatch):
 
 def test_reply_subject_carries_tag(cfg, logs, monkeypatch):
     sent = {}
-    monkeypatch.setattr(remote_core.mail_core, "send",
-                        lambda subject, body, c=None, **k: sent.setdefault(
-                            "subject", subject) or "ok")
+    monkeypatch.setattr(remote_core.mail_core, "deliver",
+                        lambda m, c=None: sent.setdefault("msg", m) or "ok")
+    monkeypatch.setattr(inbox_core, "append_copy",
+                        lambda conf, folder, raw: "skipped")
     remote_core.reply(_conf(), _msg(), "跟进模板", "正文")
-    assert sent["subject"] == f"Re: {TAG} 跟进模板"      # 挂在原会话里，不是新信
+    # 挂在原会话里，不是新信
+    assert sent["msg"]["Subject"] == f"[T] Re: {TAG} 跟进模板"
 
 
 def test_reply_sets_in_reply_to_and_references(cfg, logs, monkeypatch):
     """回信要指向原信：In-Reply-To = 原 Message-ID，References = 原链 + 原信。"""
     seen = {}
-    monkeypatch.setattr(remote_core.mail_core, "send",
-                        lambda subject, body, c=None, **k: seen.update(k) or "ok")
+    monkeypatch.setattr(remote_core.mail_core, "deliver",
+                        lambda m, c=None: seen.setdefault("msg", m) or "ok")
+    monkeypatch.setattr(inbox_core, "append_copy",
+                        lambda conf, folder, raw: "skipped")
     msg = _msg(message_id="<abc@x>")
     msg["references"] = "<root@x>"
     remote_core.reply(_conf(), msg, "已新建项目", "正文")
-    assert seen["in_reply_to"] == "<abc@x>"
-    assert seen["references"] == "<root@x> <abc@x>"
+    assert seen["msg"]["In-Reply-To"] == "<abc@x>"
+    assert seen["msg"]["References"] == "<root@x> <abc@x>"
 
 
 def test_reply_without_message_id_is_not_threaded(cfg, logs, monkeypatch):
     """原信没有 Message-ID 时没法串会话：不加 Re:，也不伪造 In-Reply-To。"""
     seen: dict = {}
-
-    def fake(subject, body, c=None, **kw):
-        seen["subject"] = subject
-        seen.update(kw)
-        return "ok"
-
-    monkeypatch.setattr(remote_core.mail_core, "send", fake)
+    monkeypatch.setattr(remote_core.mail_core, "deliver",
+                        lambda m, c=None: seen.setdefault("msg", m) or "ok")
+    monkeypatch.setattr(inbox_core, "append_copy",
+                        lambda conf, folder, raw: "skipped")
     msg = {"from": "boss@example.com", "message_id": "", "subject": "x"}
     remote_core.reply(_conf(), msg, "跟进模板", "正文")
-    assert seen["subject"] == f"{TAG} 跟进模板"
-    assert seen.get("in_reply_to") is None
+    assert seen["msg"]["Subject"] == f"[T] {TAG} 跟进模板"
+    assert seen["msg"]["In-Reply-To"] is None
 
 
 # ---------- 端到端（假 IMAP） ----------
@@ -390,7 +391,7 @@ def test_run_once_replies_to_template_and_never_writes(tmp_path, cfg, logs,
     monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
     replies = []
     monkeypatch.setattr(remote_core, "reply",
-                        lambda conf, msg, subj, body: replies.append((subj, body)))
+                        lambda conf, msg, subj, body, conn=None: replies.append((subj, body)))
     db = _db(tmp_path, cfg)
     try:
         result = remote_core.run_once(_conf(), limit=5, dry_run=True, db=db)
@@ -408,7 +409,7 @@ def test_run_once_skips_seen_message(tmp_path, cfg, logs, monkeypatch):
     monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
     replies = []
     monkeypatch.setattr(remote_core, "reply",
-                        lambda conf, msg, subj, body: replies.append(subj))
+                        lambda conf, msg, subj, body, conn=None: replies.append(subj))
     db = _db(tmp_path, cfg, "t2.db")
     try:
         remote_core.run_once(_conf(), limit=5, dry_run=True, db=db)
@@ -456,7 +457,7 @@ def test_follow_is_not_openable(tmp_path, cfg, logs, monkeypatch):
     """FOLLOW 的代码还在，但**不开放**：发到只回"未开放"，不执行。"""
     replies = []
     monkeypatch.setattr(remote_core, "reply",
-                        lambda conf, msg, subj, body: replies.append(subj))
+                        lambda conf, msg, subj, body, conn=None: replies.append(subj))
     action, reason = remote_core.handle(
         None, _conf(), _msg(subject=f"{TAG} FOLLOW {TOKEN}", body="aaaa1111"),
         dry_run=True)
@@ -469,7 +470,7 @@ def test_new_writes_project(tmp_path, cfg, logs, monkeypatch):
     try:
         replies = []
         monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append((subj, body)))
+                            lambda conf, msg, subj, body, conn=None: replies.append((subj, body)))
         action, reason = remote_core.handle(
             db, _apply_conf(),
             _msg(subject=f"{TAG} NEW {TOKEN}",
@@ -507,7 +508,7 @@ def test_new_without_content_is_refused(tmp_path, cfg, logs, monkeypatch):
     try:
         replies = []
         monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append((subj, body)))
+                            lambda conf, msg, subj, body, conn=None: replies.append((subj, body)))
         action, _ = remote_core.handle(
             db, _apply_conf(), _msg(subject=f"{TAG} NEW {TOKEN}", body=""),
             dry_run=False)
@@ -542,7 +543,7 @@ def test_new_missing_required_start_is_refused(tmp_path, cfg, logs,
         replies = []
         monkeypatch.setattr(
             remote_core, "reply",
-            lambda conf, msg, subj, body: replies.append((subj, body)))
+            lambda conf, msg, subj, body, conn=None: replies.append((subj, body)))
         action, reason = remote_core.handle(
             db, _apply_conf(),
             _msg(subject=f"{TAG} NEW {TOKEN}", body="客户=甲方"), dry_run=False)
@@ -563,7 +564,7 @@ def test_new_required_flag_overrides_start_fallback(tmp_path, logs,
         replies = []
         monkeypatch.setattr(
             remote_core, "reply",
-            lambda conf, msg, subj, body: replies.append((subj, body)))
+            lambda conf, msg, subj, body, conn=None: replies.append((subj, body)))
         action, reason = remote_core.handle(
             db, _apply_conf(),
             _msg(subject=f"{TAG} NEW {TOKEN}", body="开始日期=2026-03-01"),
@@ -742,7 +743,7 @@ def test_bad_token_reply_is_throttled(logs, cfg, monkeypatch):
     """L2：同一发件人每小时只回一次"口令不对"。"""
     replies = []
     monkeypatch.setattr(remote_core, "_safe_reply",
-                        lambda conf, msg, subj, body: replies.append(subj) or True)
+                        lambda conf, msg, subj, body, conn=None: replies.append(subj) or True)
     for i in range(3):
         remote_core.handle(None, _conf(),
                            _msg(message_id=f"<bad{i}@x>",
@@ -797,7 +798,7 @@ def test_unimplemented_command_replies_not_executed(cfg, logs, monkeypatch):
     """A3：配置拦不住时（比如手改文件后没校验），也绝不静默忽略。"""
     replies = []
     monkeypatch.setattr(remote_core, "reply",
-                        lambda conf, msg, subj, body: replies.append((subj, body)))
+                        lambda conf, msg, subj, body, conn=None: replies.append((subj, body)))
     msg = _msg(subject=f"{TAG} LIST {TOKEN}", body="")
     action, reason = remote_core.handle(None, _conf(), msg, dry_run=True)
     assert (action, reason) == ("rejected", "not_implemented")
@@ -937,7 +938,7 @@ def test_receipt_carries_operation_id(tmp_path, cfg, logs, monkeypatch):
     try:
         replies = []
         monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append(body))
+                            lambda conf, msg, subj, body, conn=None: replies.append(body))
         remote_core.handle(
             db, _apply_conf(),
             _msg(subject=f"{TAG} NEW {TOKEN}", body="客户=甲方\n开始日期=2026-03-01",
@@ -1315,7 +1316,7 @@ def test_new_rejects_bad_number(tmp_path, cfg, logs, monkeypatch):
     try:
         replies = []
         monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append((subj, body)))
+                            lambda conf, msg, subj, body, conn=None: replies.append((subj, body)))
         action, reason = remote_core.handle(
             db, _apply_conf(),
             _msg(subject=f"{TAG} NEW {TOKEN}",
@@ -1334,7 +1335,7 @@ def test_new_rejects_invalid_choice(tmp_path, cfg, logs, monkeypatch):
     try:
         replies = []
         monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append((subj, body)))
+                            lambda conf, msg, subj, body, conn=None: replies.append((subj, body)))
         action, _ = remote_core.handle(
             db, _apply_conf(),
             _msg(subject=f"{TAG} NEW {TOKEN}",
@@ -1353,7 +1354,7 @@ def test_new_rejects_impossible_date(tmp_path, cfg, logs, monkeypatch):
     try:
         replies = []
         monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append((subj, body)))
+                            lambda conf, msg, subj, body, conn=None: replies.append((subj, body)))
         action, _ = remote_core.handle(
             db, _apply_conf(),
             _msg(subject=f"{TAG} NEW {TOKEN}",
@@ -1370,7 +1371,7 @@ def test_new_lists_all_problems_at_once(tmp_path, cfg, logs, monkeypatch):
     try:
         replies = []
         monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append((subj, body)))
+                            lambda conf, msg, subj, body, conn=None: replies.append((subj, body)))
         remote_core.handle(
             db, _apply_conf(),
             _msg(subject=f"{TAG} NEW {TOKEN}",
@@ -1417,7 +1418,7 @@ def test_new_rejects_date_out_of_range(tmp_path, monkeypatch, logs):
     try:
         replies = []
         monkeypatch.setattr(remote_core, "reply",
-                            lambda conf, msg, subj, body: replies.append((subj, body)))
+                            lambda conf, msg, subj, body, conn=None: replies.append((subj, body)))
         action, _ = remote_core.handle(
             db, _apply_conf(),
             _msg(subject=f"{TAG} NEW {TOKEN}",
@@ -1476,3 +1477,57 @@ def test_remaining_without_subject_falls_back_to_unseen(cfg, logs):
 
     fake = _NoSubject([{"uid": "1", "raw": _raw("a@x.com", "", "无标记")}])
     assert inbox_core.count_unseen(fake, "pm_workbench") == 1
+
+
+# ---------- v6.28.7：归档两边都补齐 ----------
+def test_reply_is_appended_to_processed_folder(cfg, logs, monkeypatch):
+    """发出去的回信也要放进 pm_workbench 夹里（IMAP APPEND 一份）。"""
+    monkeypatch.setattr(remote_core.mail_core, "deliver", lambda m, c=None: "ok")
+    calls: list = []
+    monkeypatch.setattr(inbox_core, "append_copy",
+                        lambda conf, folder, raw: calls.append((folder, raw))
+                        or "appended")
+    remote_core.reply(_conf(), _msg(message_id="<abc@x>"), "跟进模板", "正文")
+    assert calls and calls[0][0] == "pm_workbench"
+    raw = calls[0][1]
+    assert raw.startswith(b"Subject: [T] Re: pm_workbench")
+    assert b"In-Reply-To: <abc@x>" in raw
+
+
+def test_seen_mail_is_archived_on_dedupe_hit(tmp_path, cfg, logs, monkeypatch):
+    """处理过但上次归档失败的信：去重命中时要补一次归档，别永远挂在未读里。"""
+    raw = _raw("boss@example.com", "", f"{TAG} TEMPLATE {TOKEN}", msg_id="<dup@x>")
+    fake = FakeIMAP([{"uid": "5", "raw": raw}])
+    monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
+    monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+    # 先记成"已处理过"（模拟上一轮归档失败留在 INBOX 的那封）
+    remote_core.remember(remote_core.dedupe_key(
+        {"message_id": "<dup@x>", "subject": f"{TAG} TEMPLATE {TOKEN}",
+         "body": "", "date": "", "from": "boss@example.com"}))
+    db = _db(tmp_path, cfg, "dedupe.db")
+    try:
+        result = remote_core.run_once(_conf(), limit=5, dry_run=False, db=db)
+    finally:
+        db.close()
+    assert result["processed"] == 0           # 不再执行
+    assert fake.copied == ["pm_workbench"]    # 但补了归档
+    assert "5" in fake.removed
+
+
+def test_duplicate_delivery_is_skipped(tmp_path, cfg, logs, monkeypatch):
+    """v6.28.7：同一封 Message-ID 被投递两次，第二次不再执行（以前去重是坏的）。"""
+    raw = _raw("boss@example.com", "", f"{TAG} TEMPLATE {TOKEN}", msg_id="<dup2@x>")
+    fake = FakeIMAP([{"uid": "1", "raw": raw},
+                     {"uid": "2", "raw": raw}])     # 同一封，两个 UID
+    monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
+    replies: list = []
+    monkeypatch.setattr(remote_core, "reply",
+                        lambda *a, **k: replies.append(1))
+    db = _db(tmp_path, cfg, "dup2.db")
+    try:
+        result = remote_core.run_once(_conf(), limit=5, dry_run=True, db=db)
+    finally:
+        db.close()
+    assert result["processed"] == 1
+    assert len(replies) == 1          # 只回了一封信
+    assert fake.copied.count("pm_workbench") == 2   # 两封都被归档（第二封是补归档）

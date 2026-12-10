@@ -812,10 +812,29 @@ def build_test_message(conf: "dict | None" = None) -> tuple:
 # 真正发信：SMTP + TLS；失败一律翻成 UserError（附怎么排查）
 # 每封记一笔结构化日志：动作/结果/收件人数/耗时——正文与主题不入日志。
 # to / in_reply_to / references 是给远程回信用的：挂在原邮件下、只回给发件人
-def send(subject: str, body: str, conf: "dict | None" = None,
-         to: "list | None" = None, in_reply_to: "str | None" = None,
-         references: "str | None" = None) -> str:
+def compose(subject: str, body: str, conf: "dict | None" = None,
+            to: "list | None" = None, in_reply_to: "str | None" = None,
+            references: "str | None" = None) -> EmailMessage:
+    c = conf or load_config()
+    msg = EmailMessage()
+    prefix = str(c.get("prefix") or "")
+    msg["Subject"] = f"{prefix} {subject}" if prefix else subject
+    msg["From"] = (c.get("sender") or c.get("from") or c.get("user") or "")
+    msg["To"] = ", ".join(to or c.get("to") or [])
+    if in_reply_to:
+        msg["In-Reply-To"] = in_reply_to
+    if references or in_reply_to:
+        msg["References"] = references or in_reply_to or ""
+    msg["Date"] = formatdate(localtime=True)
+    msg.set_content(body)
+    return msg
+
+
+# 只负责"把这封信发出去"（不再组装）：拆分出来是为了让回信能先拿到
+# EmailMessage 本体，发完顺手 IMAP APPEND 一份到 processed_folder（v6.28.7）
+def deliver(msg: EmailMessage, conf: "dict | None" = None) -> str:
     import time as _time
+
     started = _time.perf_counter()
     c = conf or load_config()
     _ensure_transport_safe(c)
@@ -825,16 +844,6 @@ def send(subject: str, body: str, conf: "dict | None" = None,
             "邮件配置里的 password 是空的",
             f"编辑 {CONFIG_NAME} 填邮箱的第三方授权码（QQ/163 在网页端生成），"
             "不是登录密码")
-    msg = EmailMessage()
-    msg["Subject"] = f"{c['prefix']} {subject}" if c["prefix"] else subject
-    msg["From"] = c["sender"]
-    msg["To"] = ", ".join(to or c["to"])
-    if in_reply_to:
-        msg["In-Reply-To"] = in_reply_to
-    if references or in_reply_to:
-        msg["References"] = references or in_reply_to or ""
-    msg["Date"] = formatdate(localtime=True)
-    msg.set_content(body)
     server: Any
     try:
         if c["tls"] == "ssl":
@@ -854,7 +863,7 @@ def send(subject: str, body: str, conf: "dict | None" = None,
                         elapsed_ms=int((_time.perf_counter() - started) * 1000))
         raise UserError(
             "邮箱认证没通过",
-            f"多半是授权码不对或已过期：重新生成后更新环境变量 "
+            "多半是授权码不对或已过期：重新生成后更新环境变量 "
             "重新生成授权码后更新 mail.json 的 password", detail=str(e)) from e
     except (smtplib.SMTPException, OSError) as e:
         mail_log.record("send", level="ERROR", reason=type(e).__name__,
@@ -864,10 +873,18 @@ def send(subject: str, body: str, conf: "dict | None" = None,
             f"发信失败：{type(e).__name__}",
             f"检查 {c['smtp_host']}:{c['smtp_port']} 是否可达、tls 设置是否为 "
             f"ssl/starttls/none 之一、网络是否需要代理", detail=str(e)) from e
+    n_to = len([x for x in str(msg["To"]).split(",") if x.strip()])
     mail_log.record("send", host=c["smtp_host"], port=c["smtp_port"],
-                    tls=c["tls"], to_count=len(to or c["to"]),
+                    tls=c["tls"], to_count=n_to,
                     elapsed_ms=int((_time.perf_counter() - started) * 1000))
-    return f"{c['smtp_host']}:{c['smtp_port']} → {len(c['to'])} 人"
+    return f"{c['smtp_host']}:{c['smtp_port']} → {n_to} 人"
+
+
+def send(subject: str, body: str, conf: "dict | None" = None,
+         to: "list | None" = None, in_reply_to: "str | None" = None,
+         references: "str | None" = None) -> str:
+    c = conf or load_config()
+    return deliver(compose(subject, body, c, to, in_reply_to, references), c)
 
 
 # 一步到位：组装 + 发送；返回 (subject, 发送摘要)

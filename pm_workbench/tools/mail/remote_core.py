@@ -186,13 +186,18 @@ def prune_seen(keep: int = 5000) -> int:
     return len(lines) - len(keep_lines)
 
 
+# 记住"这封处理过了"。调用方传进来的已经是 dedupe_key()（哈希后的值），
+# 这里**不能再哈希一次**（v6.28.7 修）：以前写成 hash(hash(id))，而查的时候比的是
+# hash(id)，去重其实一直没生效——只因为处理完就归档、下一轮 SEARCH 看不到它。
+# 重投同一封（或归档失败留在 INBOX）时就会重复执行。
 def remember(msg_id: str) -> None:
     path = seen_path()
-    if not path or not msg_id:
+    key = str(msg_id or "").strip()
+    if not path or not key:
         return
     try:
         with open(path, "a", encoding="utf-8", newline="\n") as f:
-            f.write(mail_log.hash_id(msg_id) + "\n")
+            f.write(key + "\n")
     except OSError:
         pass
 
@@ -254,10 +259,20 @@ def reply(conf: dict, msg: dict, subject: str, body: str) -> str:
     msg_id = str(msg.get("message_id") or "").strip()
     tag = str((conf.get("remote") or {}).get("subject_tag") or "").strip()
     head = command_core.reply_subject(tag, subject, bool(msg_id))
-    return mail_core.send(head, body, conf, to=[sender] if sender else None,
-                          in_reply_to=msg_id or None,
-                          references=command_core.references_chain(msg)
-                          or None)
+    out = mail_core.compose(head, body, conf,
+                            to=[sender] if sender else None,
+                            in_reply_to=msg_id or None,
+                            references=command_core.references_chain(msg)
+                            or None)
+    info = mail_core.deliver(out, conf)
+    # 发出去的信也归档一份（v6.28.7）：processed_folder 里"问"和"答"要成对
+    folder = str((conf.get("remote") or {}).get("processed_folder") or "")
+    state = inbox_core.append_copy(conf, folder, out.as_bytes())
+    if state == "failed":
+        mail_log.record("archive_reply", level="WARN", reason="imap")
+    elif state == "appended":
+        mail_log.record("archive_reply", folder=folder)
+    return info
 
 
 # FOLLOW 允许远程写的字段（B1）：默认「跟进记录 + 下一个跟进日期」
@@ -607,16 +622,17 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
     done: list = []
     remaining = 0
     try:
-        # 上一轮没发出去的回执，先补发（补不上就留着，下一轮再来）
-        sent_backlog, left_backlog = outbox.flush(conf)
-        if sent_backlog or left_backlog:
-            mail_log.record("reply_flush", sent=sent_backlog,
-                            pending=left_backlog)
-    except Exception:                       # 队列坏了不能拖累收信
-        pass
-    try:
         conn = inbox_core.connect(conf, factory)
         try:
+            # 上一轮没发出去的回执，先补发（补不上就留着，下一轮再来）。
+            # 放在连上之后：补发成功也要 APPEND 一份进 processed_folder（v6.28.7）
+            try:
+                sent_backlog, left_backlog = outbox.flush(conf)
+                if sent_backlog or left_backlog:
+                    mail_log.record("reply_flush", sent=sent_backlog,
+                                    pending=left_backlog)
+            except Exception:               # 队列坏了不能拖累收信
+                pass
             # 一个连接走完：取未读（按 UID 升序 = 收信时间正序）→ 逐封处理 → 数剩余
             tag = str((conf.get("remote") or {}).get("subject_tag") or "").strip()
             mails = inbox_core.fetch_unread(conf, limit, factory, conn=conn,
@@ -624,8 +640,15 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
             for msg in mails:
                 hid = dedupe_key(msg)
                 if hid and hid in seen:
+                    # 处理过但上次归档没成功（COPY/STORE 抛错）时这封会一直留在
+                    # 未读里，靠去重跳过就永远清不掉。这里补一次归档。
+                    inbox_core.mark_done(conf, str(msg.get("uid")), conn)
                     continue
                 action, reason = handle(db, conf, msg, dry_run)
+                if hid:
+                    # 同一轮里再来一封同 Message-ID（重投/多副本）时要当场认出，
+                    # 不能等下一轮——seen 是本轮开始时读的快照（v6.28.7）
+                    seen.add(hid)
                 if action != "ignored":
                     inbox_core.mark_done(conf, str(msg.get("uid")), conn)
                 done.append((action, reason))
