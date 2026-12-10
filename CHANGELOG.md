@@ -15,9 +15,10 @@
     保留；`_strict=False` 只给内部迁移类调用用）
   - **P1-5 动库前自动备份**：`db_assign` / `db_copy` / `db_append` 写目标库前生成
     `xxx.db.backup_时间戳.db`；`db_split` 先写 `.part` 成功后再原子改名
-  - **P2-6 错误码**：`UserError(code=...)`，`render()` 在问题行尾标 `[CODE]`，
-    日志 context 带"错误码"；首批 `DB-MIGRATE` / `DB-SETUP` / `MAIL-REQUIRED` /
-    `MAIL-FIELD`，表在 `docs/tasks/error-codes.md`
+  - **P2-6 错误码（已补全）**：**37 处 `UserError` 全部带 `code=`**，共 18 个码
+    （`DB-*` / `IO-*` / `MAIL-*`），`render()` 在问题行尾标 `[CODE]`，日志 context
+    带"错误码"；新增 `tests/test_error_codes.py` 三向对账（源码 / 格式 / 文档表），
+    表在 `docs/tasks/error-codes.md`
   - **P2-7 体验**：`core/atomic_io.py`（文本/字节/图表原子写，报告不再留半截文件），
     导入每 200 条打一行进度，GUI 同一错误 5 分钟内只弹一次（日志照写）
   - 新增测试 24 条（回收站确认、备份、`.part`、strict 开关、原子写、进度、错误码、

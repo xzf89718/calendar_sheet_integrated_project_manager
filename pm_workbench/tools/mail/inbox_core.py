@@ -32,7 +32,7 @@ FETCH_HEADERS = ("Message-ID", "From", "To", "Cc", "Subject",
 def safe_imap_name(value: str, what: str) -> str:
     text = str(value or "")
     if len(text) > 100 or any(ch in text for ch in _FORBIDDEN_IN_IMAP):
-        raise UserError(f"{what} 不能有引号/反斜/换行，也不能超过 100 字：{text!r}")
+        raise UserError(f"{what} 不能有引号/反斜/换行，也不能超过 100 字：{text!r}", code="MAIL-CONFIG")
     return text
 
 
@@ -50,13 +50,13 @@ def connect(conf: dict, factory: "Any | None" = None) -> Any:
     user = str(conf.get("user") or "")
     password = str(conf.get("password") or "")
     if not host or not user or not password:
-        raise UserError("收信配置不全", "mail.json 里要有 host / user / 授权码（keyring）")
+        raise UserError("收信配置不全", "mail.json 里要有 host / user / 授权码（keyring）", code="MAIL-CONFIG")
     tls = str(conf.get("tls") or "ssl").lower()
     if tls == "none":
         raise UserError(
             "IMAP 不允许明文连接",
             "收信一律 TLS：把 tls 改回 ssl（993）或 starttls（143）。"
-            "明文登录等于把授权码交出去")
+            "明文登录等于把授权码交出去", code="MAIL-PLAINTEXT")
     try:
         if tls == "starttls":
             conn = (factory or imaplib.IMAP4)(host, port)
@@ -69,12 +69,12 @@ def connect(conf: dict, factory: "Any | None" = None) -> Any:
         raise UserError(
             f"连不上收信服务器：{type(e).__name__}",
             f"检查 {host}:{port} 是否可达、tls 设置是否为 ssl/starttls、"
-            "授权码是否已过期（重新生成后 mail config --ask-password）") from e
+            "授权码是否已过期（重新生成后 mail config --ask-password）", code="MAIL-CONN") from e
     folder = safe_imap_name(c.get("folder") or "INBOX", "remote.folder")
     try:
         conn.select(folder, readonly=False)
     except _IMAP_ERRORS as e:
-        raise UserError(f"选不了邮件夹 {folder}", "确认 remote.folder 写对了") from e
+        raise UserError(f"选不了邮件夹 {folder}", "确认 remote.folder 写对了", code="MAIL-FOLDER") from e
     return conn
 
 

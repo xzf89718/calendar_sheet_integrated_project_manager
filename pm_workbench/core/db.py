@@ -211,7 +211,8 @@ def strict_fields(fields: dict) -> dict:
     if errors:
         from pm_workbench.core.errors import UserError
         detail = "；".join(f"{i}) {e}" for i, e in enumerate(errors, 1))
-        raise UserError(f"这组字段有 {len(errors)} 处不对（没有写库）", detail)
+        raise UserError(f"这组字段有 {len(errors)} 处不对（没有写库）",
+                        detail, code="DB-FIELD")
     return cleaned
 
 
@@ -1086,7 +1087,7 @@ class Database:
                 from pm_workbench.core.errors import UserError
                 detail = "；".join(f"{i}) {e}" for i, e in enumerate(errors, 1))
                 raise UserError(f"这组字段有 {len(errors)} 处不对（没有写库）",
-                                detail)
+                                detail, code="DB-FIELD")
             # 只保留给过的、且合法的键：不在 fields.json 里的键本来也不会落库
             fields = {k: v for k, v in cleaned.items() if k in fields}
         old = self.get_current(project_id)

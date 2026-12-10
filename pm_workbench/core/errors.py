@@ -54,19 +54,19 @@ def translate(exc: BaseException) -> "UserError | None":
         name = exc.filename or str(exc)
         return UserError(f"找不到文件：{name}",
                          "检查路径拼写；或先用 --help 看缺哪个参数",
-                         detail=str(exc))
+                         detail=str(exc), code="IO-NOTFOUND")
     if isinstance(exc, PermissionError):
         name = exc.filename or str(exc)
         return UserError(f"没有权限读写：{name}",
                          "关掉占用它的程序（或换个目录）再试",
-                         detail=str(exc))
+                         detail=str(exc), code="IO-DENIED")
     if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
         return UserError("磁盘满了，写不进去",
                          "清理磁盘或换到空间更大的目录后重试",
-                         detail=str(exc))
+                         detail=str(exc), code="IO-DISK")
     if isinstance(exc, IsADirectoryError):
         return UserError(f"这是个目录，不是文件：{exc.filename}",
-                         "选具体文件而不是文件夹", detail=str(exc))
+                         "选具体文件而不是文件夹", detail=str(exc), code="IO-ISDIR")
     return None
 
 
