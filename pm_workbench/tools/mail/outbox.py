@@ -122,7 +122,7 @@ def _expired(item: dict, now: datetime) -> bool:
 
 # 补发：返回 (这次发出去几条, 还剩下几条)
 def flush(conf: dict, limit: int = 20) -> tuple:
-    from pm_workbench.tools.mail import mail_core
+    from pm_workbench.tools.mail import inbox_core, mail_core
 
     items = _read()
     if not items:
@@ -143,12 +143,16 @@ def flush(conf: dict, limit: int = 20) -> tuple:
                             reason=str(item.get("last_error") or "expired")[:40])
             continue
         try:
-            mail_core.send(str(item.get("subject") or ""),
-                           str(item.get("body") or ""), conf,
-                           to=[str(item.get("to") or "")],
-                           in_reply_to=item.get("in_reply_to") or None,
-                           references=(item.get("references")
-                                       or item.get("in_reply_to") or None))
+            out = mail_core.compose(
+                str(item.get("subject") or ""),
+                str(item.get("body") or ""), conf,
+                to=[str(item.get("to") or "")],
+                in_reply_to=item.get("in_reply_to") or None,
+                references=(item.get("references")
+                            or item.get("in_reply_to") or None))
+            mail_core.deliver(out, conf)
+            folder = str((conf.get("remote") or {}).get("processed_folder") or "")
+            inbox_core.append_copy(conf, folder, out.as_bytes())
         except Exception as e:
             item["attempts"] = int(item.get("attempts") or 0) + 1
             item["last_error"] = type(e).__name__

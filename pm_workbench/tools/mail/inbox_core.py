@@ -293,6 +293,28 @@ def mark_done(conf: dict, uid: str, conn: "Any | None" = None) -> str:
         return "failed"
 
 
+# 把**发出去的**回信也放一份进 processed_folder（v6.28.7）：SMTP 发完的信不落在
+# 任何邮箱里，不 APPEND 的话 pm_workbench 夹里只有"问"没有"答"，翻历史时对不上。
+# 失败只记 WARN——回信已经发出去了，归档失败不能反过来算发送失败。
+def append_copy(conf: dict, folder: str, raw: bytes) -> str:
+    if not folder:
+        return "skipped"
+    try:
+        name = safe_imap_name(folder, "remote.processed_folder")
+        conn = connect(conf)
+        try:
+            try:
+                conn.create(name)
+            except _IMAP_ERRORS:
+                pass                        # 已存在就忽略
+            conn.append(name, "\\Seen", None, raw)
+            return "appended"
+        finally:
+            close(conn)
+    except (imaplib.IMAP4.error, OSError, UserError):
+        return "failed"
+
+
 # 安静地关连接（批量处理完调用）
 def close(conn: "Any | None") -> None:
     if conn is None:

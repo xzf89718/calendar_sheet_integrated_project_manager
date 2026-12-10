@@ -107,13 +107,21 @@ def test_new_token_is_16_chars_and_valid():
 
 
 def test_stale_mail_window_defaults_to_72h():
-    """v6.24.0：max_age_hours 默认 72，不是"不检查"。"""
+    """v6.24.0：max_age_hours 默认 72，不是"不检查"。
+
+    日期按"相对现在"构造：以前写死 2026-12-07，过几天这封"新信"自己就过期了
+    （v6.28.7 修成相对时间，别再挂时间炸弹）。
+    """
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+
     assert mail_core.TEMPLATE["remote"]["max_age_hours"] == 72
     conf = {"remote": {"token": command_core.TOKEN_LEN * "x",
                        "max_age_hours": 72}}
-    fresh = {"date": "Mon, 07 Dec 2026 10:00:00 +0800"}
+    now = datetime.now(timezone.utc)
+    fresh = {"date": format_datetime(now - timedelta(hours=1))}
     assert remote_core.too_old(fresh, conf) is False
-    old = {"date": "Mon, 01 Dec 2026 10:00:00 +0800"}
+    old = {"date": format_datetime(now - timedelta(days=5))}
     assert remote_core.too_old(old, conf) is True
 
 
