@@ -236,10 +236,9 @@ def render_template(tag: str = "") -> str:
                      }.get(f.get("type"), "")
         keys.append(f"{label}={shown}")
     if keys:
+        # 全部列出来（v6.28.4）：回信就是给人照着填的，别再让用户去翻 fields.json
         lines.append("—— 逐字段写时用这些键（中文列名就行）：")
-        lines.extend(keys[:12])
-        if len(keys) > 12:
-            lines.append(f"（还有 {len(keys) - 12} 个字段没列出，见 fields.json）")
+        lines.extend(keys)
     required = [str(CFG.labels.get(n) or n)
                 for n in (getattr(CFG, "required_fields", None) or [])]
     if required:

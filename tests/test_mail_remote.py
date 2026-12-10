@@ -307,6 +307,16 @@ def test_reply_without_message_id_is_not_threaded(cfg, logs, monkeypatch):
 
 
 # ---------- 端到端（假 IMAP） ----------
+def _subject_of(mail: dict) -> str:
+    raw = mail.get("raw") or b""
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", "replace")
+    for line in str(raw).splitlines():
+        if line.lower().startswith("subject:"):
+            return line.split(":", 1)[1].strip()
+    return ""
+
+
 class FakeIMAP:
     def __init__(self, mails):
         self.mails = mails
@@ -322,10 +332,15 @@ class FakeIMAP:
     def uid(self, cmd, *args):
         if cmd == "SEARCH":
             criteria = str(args[-1])
-            left = [m for m in self.mails
-                    if m["uid"] not in self.removed
-                    and (not criteria or TAG in criteria
-                         or m.get("match", True))]
+            # 服务端 SEARCH 的语义：带 SUBJECT 条件时只回主题含标记的（大小写不敏感）
+            want_tag = "SUBJECT" in criteria.upper()
+            left = []
+            for m in self.mails:
+                if m["uid"] in self.removed:
+                    continue
+                if want_tag and TAG.lower() not in _subject_of(m).lower():
+                    continue
+                left.append(m)
             return ("OK", [b" ".join(m["uid"].encode() for m in left)])
         if cmd == "FETCH":
             uid = args[0].decode() if isinstance(args[0], bytes) else str(args[0])
@@ -1414,3 +1429,50 @@ def test_new_rejects_date_out_of_range(tmp_path, monkeypatch, logs):
                                ).fetchone()[0] == 0
     finally:
         db.close()
+
+
+def test_template_lists_every_field(tmp_path, monkeypatch):
+    """v6.28.4：字段多也不截断——回信就是给人照着填的，别让人去翻 fields.json。"""
+    data = conftest.minimal_config_data()
+    for i in range(15):
+        data["fields"].append({"name": f"extra{i}", "label": f"额外{i}",
+                               "type": "text"})
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    conftest._patch_cfg(monkeypatch, config.Config(path=str(p)))
+    text = command_core.render_template()
+    for i in range(15):
+        assert f"额外{i}=" in text
+    assert "还有" not in text            # 不再有"还有 N 个没列出"
+
+
+def test_remaining_counts_only_tagged_mail(tmp_path, cfg, logs, monkeypatch):
+    """v6.28.5：厂家来信（无标记）不算"待处理"——它永远不会被执行。"""
+    raws = [{"uid": "1",
+             "raw": _raw("boss@example.com", "",
+                         f"{TAG} TEMPLATE {TOKEN}", msg_id="<a@x>")},
+            {"uid": "2",
+             "raw": _raw("vendor@example.com", "促销",
+                         "本周特价", msg_id="<b@x>")}]
+    fake = FakeIMAP(raws)
+    monkeypatch.setattr(inbox_core, "connect", lambda c, f=None: fake)
+    monkeypatch.setattr(remote_core, "reply", lambda *a, **k: None)
+    db = _db(tmp_path, cfg, "rem.db")
+    try:
+        result = remote_core.run_once(_conf(), limit=5, dry_run=True, db=db)
+    finally:
+        db.close()
+    assert result["processed"] == 1          # 只处理带标记那封
+    assert result["remaining"] == 0          # 厂家那封不该算进"待处理"
+
+
+def test_remaining_without_subject_falls_back_to_unseen(cfg, logs):
+    """服务器不认 SUBJECT 检索时退回数全部未读（宁可多报，不能谎报 0）。"""
+    class _NoSubject(FakeIMAP):
+        def uid(self, cmd, *args):
+            if cmd == "SEARCH" and "SUBJECT" in str(args[-1]).upper():
+                raise imaplib.IMAP4.error("BAD subject")
+            return super().uid(cmd, *args)
+
+    fake = _NoSubject([{"uid": "1", "raw": _raw("a@x.com", "", "无标记")}])
+    assert inbox_core.count_unseen(fake, "pm_workbench") == 1
