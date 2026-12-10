@@ -1414,3 +1414,18 @@ def test_new_rejects_date_out_of_range(tmp_path, monkeypatch, logs):
                                ).fetchone()[0] == 0
     finally:
         db.close()
+
+
+def test_template_lists_every_field(tmp_path, monkeypatch):
+    """v6.28.4：字段多也不截断——回信就是给人照着填的，别让人去翻 fields.json。"""
+    data = conftest.minimal_config_data()
+    for i in range(15):
+        data["fields"].append({"name": f"extra{i}", "label": f"额外{i}",
+                               "type": "text"})
+    p = tmp_path / "fields.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    conftest._patch_cfg(monkeypatch, config.Config(path=str(p)))
+    text = command_core.render_template()
+    for i in range(15):
+        assert f"额外{i}=" in text
+    assert "还有" not in text            # 不再有"还有 N 个没列出"
