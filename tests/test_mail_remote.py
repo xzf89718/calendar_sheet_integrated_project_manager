@@ -193,19 +193,25 @@ def test_template_uses_subject_and_lists_fields(cfg):
 
 
 def test_template_lines_all_have_equals(cfg):
-    """v6.28.1：每个字段一行都要有 `=`，否则用户得猜这行要不要填。"""
+    """每个字段一行都要有 `=`；解释/可选值全在开头，不混进字段行。"""
     text = command_core.render_template()
-    keys = [ln for ln in text.splitlines()
-            if ln and not ln.startswith(("主题：", "（", "正文：", "——"))]
+    head, _, field_block = text.partition("—— 下面每行填在等号后面")
+    assert field_block, "应该有字段清单"
+    keys = [ln for ln in field_block.splitlines()[1:] if ln.strip()]
     assert keys, "模板里应该有字段行"
     assert all("=" in ln for ln in keys), keys
 
 
 def test_template_shows_fields_json_defaults(cfg):
-    """fields.json 写了 default 的字段，模板里就填那个默认值。"""
+    """有 default 才填在等号后面；没有就是空的（类型提示挪到开头）。"""
     text = command_core.render_template()
     assert "开始日期=2026-01-01" in text      # conftest 最小配置的 default
-    assert "状态=进行中" in text               # choice/status 的第一项
+    fields = [ln for ln in text.split("—— 下面每行")[1].splitlines()
+              if ln.strip()]
+    status_line = next(ln for ln in fields if ln.startswith("状态="))
+    assert status_line == "状态="             # 没有 default → 留空
+    assert "YYYY-MM-DD" not in text.split("—— 下面")[1]   # 字段行里不带占位
+    assert "状态：进行中 / 赢单 / 输单" in text            # 选项写在开头
 
 
 def test_template_uses_configured_tag(cfg):
@@ -216,8 +222,10 @@ def test_template_uses_configured_tag(cfg):
 
 
 def test_template_marks_required_fields(cfg):
-    """必填字段（默认是日历 start 绑的那个）要在模板里点名。"""
-    assert "—— 必填：开始日期" in command_core.render_template()
+    """必填字段写在开头（不压在字段清单底部）。"""
+    text = command_core.render_template()
+    assert "必填：开始日期" in text
+    assert text.index("必填：") < text.index("—— 下面每行")
 
 
 # ---------- 身份校验 ----------

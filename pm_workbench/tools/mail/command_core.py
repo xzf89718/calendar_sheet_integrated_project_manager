@@ -223,13 +223,27 @@ def render_template(tag: str = "") -> str:
     from pm_workbench.core.config import CFG
 
     mark = str(tag or "").strip() or "pm_workbench"
-    lines = [f"主题：{mark} NEW <你的口令> [标识]",
-             "（标识可选：不带空格的一段文字，方便在邮箱里认）",
-             "正文：每行一个 键=值（键用中文列名就行）",
-             "（FOLLOW 与 LIST 暂不开放；远程只做「新建项目」）",
-             ""]
-    # 每一行都写 `列名=`（v6.28.1）：没有等号的话，用户得自己猜这行要不要填。
-    # 有 default 的字段把默认值填在等号后面——模板与 fields.json 说的话保持一致。
+    header = [f"主题：{mark} NEW <你的口令> [标识]",
+              "（标识可选：不带空格的一段文字，方便在邮箱里认）",
+              "",
+              "正文：每行一个 键=值（键用中文列名就行）；等号后面可以留空。",
+              "日期写成 2026-10-25（也认 2026/10/25）；整数、数字照常写。"]
+    required = [str(CFG.labels.get(n) or n)
+                for n in (getattr(CFG, "required_fields", None) or [])]
+    if required:
+        header.append("必填：" + "、".join(required))
+    # 解释与注释全放开头（v6.28.9）：字段那几行只留"列名="，照着填就行
+    choices = []
+    for f in getattr(CFG, "fields", []):
+        if f.get("type") in ("choice", "status") and f.get("choices"):
+            choices.append(f"  {f.get('label') or f.get('name')}："
+                           + " / ".join(map(str, f["choices"])))
+    if choices:
+        header.append("可选值：")
+        header.extend(choices)
+    header.append("（FOLLOW 与 LIST 暂不开放；远程只做「新建项目」）")
+    header.append("")
+    header.append("—— 下面每行填在等号后面；有默认值的已经填好：")
     keys: list = []
     for f in getattr(CFG, "fields", []):
         name = f.get("name")
@@ -237,20 +251,6 @@ def render_template(tag: str = "") -> str:
             continue
         label = f.get("label") or name
         default = f.get("default")
-        if default is not None and default != "":
-            shown = str(default)
-        else:
-            shown = {"date": "YYYY-MM-DD", "int": "整数", "float": "数字",
-                     "choice": " / ".join(map(str, f.get("choices") or [])),
-                     "status": " / ".join(map(str, f.get("choices") or []))
-                     }.get(f.get("type"), "")
+        shown = str(default) if default is not None and default != "" else ""
         keys.append(f"{label}={shown}")
-    if keys:
-        # 全部列出来（v6.28.4）：回信就是给人照着填的，别再让用户去翻 fields.json
-        lines.append("—— 逐字段写时用这些键（中文列名就行）：")
-        lines.extend(keys)
-    required = [str(CFG.labels.get(n) or n)
-                for n in (getattr(CFG, "required_fields", None) or [])]
-    if required:
-        lines.append("—— 必填：" + "、".join(required))
-    return "\n".join(lines)
+    return "\n".join(header + keys)
