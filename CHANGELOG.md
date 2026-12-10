@@ -26,6 +26,10 @@
   - **测试沙箱与"本机数据目录"解耦**：`copy_pkg()` 把沙箱里的 `fields.json` 换成
     冻结的 `tests/fixtures/test_fields.json`，并排除 `mail.json`；`test_main_cli`
     的子进程统一 `PYTHONIOENCODING=utf-8` 且改在沙箱里跑 `--check-config`。
+  - **测试数据红线写成规则**：`docs/tasks/task_testing.md` 新增 §4.3——测试开始前
+    已存在的 `.db` / `.json`（含 `tests/fixtures/` golden 库与仓库根配置）结束后必须
+    一个字节未变；要写就拷到 `tmp_path` / `pkg` 副本再动。审查清单与 `git status`
+    验收同步写进去。
     这样开发者把仓库当数据目录用（自有 fields.json / sales_pm.db）时测试照跑
     ——以前会成片失败：字段名对不上、前置断言"源码目录不该有库"直接红、CMD/PowerShell
     下输出 GBK 而测试按 UTF-8 解码
