@@ -249,11 +249,22 @@ def fetch_reports(conf: dict, subject_prefix: str, since_days: int = 30,
     return out
 
 
-# 还剩多少封未读（用于回信里的"还有 M 封待处理"）
-def count_unseen(conn: "Any | None") -> int:
+# 还剩多少封**真正会被处理的**未读（用于"还有 M 封待处理"）：
+# 给了 subject 就只数主题带标记的——厂家来信也算"未读"，但它们永远不会被执行，
+# 数进去只会让人以为"有活没干"（v6.28.5）。服务器不认 SUBJECT 检索时才退回全部未读。
+def count_unseen(conn: "Any | None", subject: str = "") -> int:
     if conn is None:
         return 0
-    typ, data = _search(conn, "UNSEEN")
+    typ, data = ("BAD", [b""])
+    if subject:
+        tag = _safe_criteria_value(subject)
+        for criteria in (f'UNSEEN SUBJECT "{tag}"',
+                         f'(UNSEEN SUBJECT "{tag}")'):
+            typ, data = _search(conn, criteria)
+            if typ == "OK":
+                break
+    if typ != "OK":
+        typ, data = _search(conn, "UNSEEN")
     if typ != "OK" or not data or not data[0]:
         return 0
     return len(data[0].split())

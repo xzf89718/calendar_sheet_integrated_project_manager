@@ -624,7 +624,7 @@ def run_once(conf: dict, limit: int = 20, dry_run: bool = True,
                 if action != "ignored":
                     inbox_core.mark_done(conf, str(msg.get("uid")), conn)
                 done.append((action, reason))
-            remaining = inbox_core.count_unseen(conn)
+            remaining = inbox_core.count_unseen(conn, tag)
         finally:
             inbox_core.close(conn)
     except UserError as e:

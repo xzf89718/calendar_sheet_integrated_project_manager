@@ -349,7 +349,7 @@ def _cmd_watch(a: argparse.Namespace) -> int:
                   "（下一轮自动重试）", file=sys.stderr)
             return
         print(f"{time.strftime('%H:%M:%S')}  本次处理 {result['processed']} 封"
-              f" / 还有 {result.get('remaining', 0)} 封待处理")
+              f" / 还有 {result.get('remaining', 0)} 封指令待处理")
 
     try:
         remote_core.watch(conf, interval=interval, limit=limit,
@@ -392,7 +392,7 @@ def _cmd_remote(a: argparse.Namespace) -> int:
         print("收信是关着的（remote.enabled=false）。")
         return 0
     print(f"本轮处理 {result['processed']} 封"
-          f" / 还有 {result.get('remaining', 0)} 封待处理"
+          f" / 还有 {result.get('remaining', 0)} 封指令待处理"
           + ("（dry-run：没有写库）" if dry else ""))
     for action, reason in result["actions"]:
         print(f"  · {action}：{reason}")
