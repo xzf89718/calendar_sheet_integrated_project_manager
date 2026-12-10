@@ -131,3 +131,30 @@ def _lines(folder):
         with open(path, encoding="utf-8") as f:
             out.extend(x.rstrip() for x in f if x.strip())
     return out
+
+
+def test_safe_reply_success_is_logged(logs, monkeypatch):
+    """v6.28.6：成功回信也记一条 reply_ok（只记 Message-ID 哈希，不记主题/正文）。"""
+    from pm_workbench.tools.mail import remote_core
+
+    monkeypatch.setattr(remote_core, "reply", lambda *a, **k: "ok")
+    ok = remote_core._safe_reply(_conf(), _msg(), "已新建项目", "项目：ab12cd34")
+    assert ok is True
+    lines = _lines(logs)
+    assert any("reply_ok" in ln for ln in lines)
+    assert outbox.count() == 0
+    # 主题带口令，正文是回执——一律不许进流水账
+    assert all("已新建项目" not in ln and "ab12cd34" not in ln for ln in lines)
+
+
+def test_safe_reply_failure_logs_failed_not_ok(logs, monkeypatch):
+    from pm_workbench.tools.mail import remote_core
+
+    def boom(*_a, **_k):
+        raise OSError("smtp down")
+
+    monkeypatch.setattr(remote_core, "reply", boom)
+    assert remote_core._safe_reply(_conf(), _msg(), "已新建项目", "x") is False
+    lines = _lines(logs)
+    assert any("reply_failed" in ln for ln in lines)
+    assert not any("reply_ok" in ln for ln in lines)

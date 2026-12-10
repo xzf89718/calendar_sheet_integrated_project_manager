@@ -145,6 +145,10 @@ mail log --level ERROR）`——不至于被一堆 INFO 淹掉。
 都会落一条 `ERROR`（事件 `remote_err` / `remote_round`），常驻下一轮会自己重试。
 以前这些只往终端抛，`mail log` 里一条都没有（v6.25.2 修）。
 
+**回信也记**（v6.28.6）：成功一条 `reply_ok`，失败一条 `reply_failed`，入队 `reply_queued`、
+补发 `reply_retry` / `reply_retry_ok` / `reply_drop`。只记 Message-ID 哈希——
+主题里带口令、正文是回执，两者都不进流水账。
+
 **只追加不覆盖**：按天分文件，永远往后写，不会回头改旧行；同一事件发生两次就是两行。
 
 **隐私红线（写死在代码里）**：邮件正文、主题、字段值、附件名、口令 **一律不写**；

@@ -311,6 +311,11 @@ def _safe_reply(conf: dict, msg: dict, subject: str, body: str) -> bool:
         except Exception:
             pass
         return False
+    # 成功回信也留一笔（v6.28.6）：以前只有失败与补发有记录，流水账里只看得到
+    # "收到了什么请求"，看不到"回没回"。只记 Message-ID 哈希，不记主题/正文
+    # （主题里带口令）。
+    mail_log.record("reply_ok",
+                    message_id=mail_log.hash_id(str(msg.get("message_id") or "")))
     return True
 
 
