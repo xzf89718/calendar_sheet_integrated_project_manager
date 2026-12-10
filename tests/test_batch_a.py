@@ -70,7 +70,7 @@ def test_due_ignores_bad_dates_and_closed(cfg, tmp_path):
     d = db_mod.Database(str(tmp_path / "due3.db"))
     try:
         bad = d.create_project(customer="脏日期")
-        d.add_snapshot(bad, next_followup="2026-13-45")
+        d.add_snapshot(bad, next_followup="2026-13-45", _strict=False)
         closed = d.create_project(customer="已关闭")
         d.add_snapshot(closed, next_followup="2026-12-05")
         d.close_project(closed) if hasattr(d, "close_project") else None

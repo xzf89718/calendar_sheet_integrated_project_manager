@@ -32,7 +32,12 @@
    `db.get_snapshot(sid)`。父指针**不进内容哈希**（进了会让所有老 id 全变），
    是结构信息不是内容；跨库复制 / 追加 / 回收站恢复 / 合并都要重挂父指针，
    否则链会指空——`tests/test_snapshot_parent.py` 守这条。
-4. 回收站是三张与主表同构的表；回收后主表查询天然不命中；恢复时原 id
+4. **写库前数据层再校验一次**（v6.29.0）：`create_project()` / `add_snapshot()`
+   默认 `_strict=True`，内部跑 `validate_snapshot_fields()` + `check_date_bounds()`，
+   不合格直接抛 `UserError`、一个字节不写。GUI / CLI / mail 各自的早期提示照旧
+   （更具体、更早），数据层这道是防"新调用点忘了校验"。只有内部迁移类调用才用
+   `_strict=False`；不要在业务代码里关它。
+5. 回收站是三张与主表同构的表；回收后主表查询天然不命中；恢复时原 id
    空闲则原位放回，否则重编 id。
 5. 库路径：主程序、`pm_workbench.ui`、`db_analysis` **没有也不接受** `--db`，
    一律走 `config.resolve_base_dir()`：① `PW_HOME` → ② **当前目录有 `fields.json`

@@ -2,7 +2,7 @@
 
 > 给 AI 编码代理（以及新接手的人）的最小约束集。**只放六类内容**，
 > 其余一切在 `docs/tasks/`——先看 ④ 的索引再动手。
-> 最后核对：2026-12-07（v6.19.5）
+> 最后核对：2026-12-10（v6.29.0）
 
 ## ① 每次对话都要遵守的准则
 
@@ -20,6 +20,7 @@
 | 10 | 不要写复述代码的注释；注释只记设计约束、历史 BUG、版本决策。**不写 `# noqa`**（v5.6.0 起，项目没有 flake8 / ruff，写了没人读）；`# type: ignore` 正常写，`warn_unused_ignores` 会核对 | 人工：code review 时逐条判定；自动：`uv run python -m pytest tests/test_code_style.py -q` |
 | 11 | **只读写仓库目录内的文件**：不碰仓库外的路径（`C:\Users\…`、桌面、下载、系统临时目录）。临时文件 / 日志 / 草稿一律放仓库根 `.tmp/`（已 gitignore，完工即删）。**即便用户口头授权（如"用真实库测"），也必须先列出确切路径并等用户确认；性能/压力测试一律用仓库内生成的合成库，禁止读取用户真实数据**。**`~/.kimi-code` 下的配置文件（`config.toml` / `tui.toml` / `oauth/` 等）一律不读**——它们装的是 API key 与凭据；需要配置信息就问用户，或让用户自己贴片段、自己改（2026-12-05 违反过一次、2026-12-07 又违反一次，见 ②.1） | 人工：命令里出现的读写路径全部在仓库根之下；`git status` 无 `.tmp/` 内容 |
 | 12 | **汇报/检查仓库状态前，先 `git fetch origin` 并 `git merge --ff-only origin/main`**，所有结论基于最新 main；推完最后一个提交时明确说出"可合的 SHA" | 人工：解释里的 SHA 与 `git rev-parse --short origin/main` 或 PR 头一致 |
+| 13 | **配置校验与错误处理都只有一个真相来源**：配置合法性只由 `core/config_rules.py` 判定（启动校验与 `quick_config check` 共用；别处不许再写一套）；面向用户的失败一律 `UserError(message, hint, detail, code=...)`——**新错误必须带 `code` 并登记 `docs/tasks/error-codes.md`**；新增配置键要同步四处：① `core/config.py` 读取 ② `config_rules.py` 校验 ③ `quick_config` 升级路径（`upgrade_core` 的 `DERIVED` / `FILL_ONLY` / `TOGGLE_DEFAULTS`）④ `FIELDS-CONFIG.md`；静默 `except ...: pass` 必须在 `pass` 或 `except` 行写清"为什么可以吞"，否则进白名单说明 | 自动：`uv run python -m pytest tests/test_error_codes.py tests/test_silent_exceptions.py tests/test_config.py tests/test_quick_config_upgrade.py -q` |
 
 ### ①.1 交付节奏与 PR 习惯（用户定，2026-12-03）
 
@@ -43,7 +44,7 @@
 
 | 动作 | 会出什么事 | 停下前先核对 |
 |------|------------|--------------|
-| `db_recycled --purge` / `--empty` | 物理销毁项目与全部历史，无二次确认、不可恢复 | 目标库路径 + 是否已有当日 `.db` 备份 |
+| `db_recycled --purge` / `--empty` | 物理销毁项目与全部历史，不可恢复 | 交互会问 y/N；**非交互必须 `--yes`**（v6.29.0）。执行前核对目标库路径 |
 | 给 `db_assign` 加 `--yes` | 全库某列被统一改写 | 先跑不带 `--yes` 的预览，逐条看命中行 |
 | 改 `db_copy` / `db_append` 的"只新增不覆盖"、`db_split` 的"目标存在即拒绝" | 静默毁掉目标库既有数据 | 备份目标 `.db`，并在 diff 里说明为什么放宽 |
 | 把 `.db`、真实客户名 / 人名、token、`.env` 提交进仓库 | 业务数据泄露 | `git status` 逐条看；示例一律改用虚构数据 |
@@ -177,6 +178,7 @@
 | 写注释 / 改版本号 | [docs/tasks/task_docs.md](docs/tasks/task_docs.md) | 注释三层、版本两处 |
 | 发版本 / 打包 exe | [docs/tasks/task_release.md](docs/tasks/task_release.md) | 版本规则与 `dist/` 内容 |
 | 排查诡异行为 | [docs/tasks/task_pitfalls.md](docs/tasks/task_pitfalls.md) | 踩过的坑与历史 BUG |
+| 加/查错误码 | [docs/tasks/error-codes.md](docs/tasks/error-codes.md) | `UserError(code=)` 的命名与登记表 |
 | 某个子包的用法与参数 | 该包目录下 `README.md` | 面向用户的用法说明 |
 | 看整体进度 / 下一个该做什么 | [docs/roadmap.md](docs/roadmap.md) | 阶段划分与进度快照 |
 | 当前排期与批次 | [docs/plan-next.md](docs/plan-next.md) | 按难度排好的执行队列，一次只做一块 |

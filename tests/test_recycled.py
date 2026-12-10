@@ -224,13 +224,13 @@ def test_cli_list_and_restore_and_purge(pkg_rec):
     assert pkg_rec.get_project(pkg_rec.pids[0]) is not None
     pkg_rec.delete_project(pkg_rec.pids[0])
     pkg_rec.conn.commit()
-    r = _run_cli(sub, path, "--purge", pkg_rec.pids[0])
+    r = _run_cli(sub, path, "--purge", pkg_rec.pids[0], "--yes")
     assert "已永久删除" in r.stdout
     assert db_recycled.list_recycled(pkg_rec) == []
     for pid in (pkg_rec.pids[1], pkg_rec.pids[2]):
         pkg_rec.delete_project(pid)
     pkg_rec.conn.commit()
-    r = _run_cli(sub, path, "--empty")
+    r = _run_cli(sub, path, "--empty", "--yes")
     assert "已清空" in r.stdout
 
 

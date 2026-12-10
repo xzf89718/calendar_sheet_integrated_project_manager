@@ -278,10 +278,14 @@ def dump_csv(res: dict, path: str) -> None:
     if not str(path).lower().endswith(".csv"):
         raise AnalysisError("--dump 只支持 .csv 路径："
                             f"{path}")
-    with open(path, "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.writer(f, lineterminator="\n")
-        w.writerow([f"{res['row_label']}\\{res['col_label']}"]
-                   + list(res["cols"]) + ["合计"])
-        for i, r in enumerate(res["rows"]):
-            w.writerow([r] + list(res["obs"][i]) + [res["rtot"][i]])
-        w.writerow(["合计"] + list(res["ctot"]) + [res["n"]])
+    import io
+    from pm_workbench.core import atomic_io
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow([f"{res['row_label']}\\{res['col_label']}"]
+               + list(res["cols"]) + ["合计"])
+    for i, r in enumerate(res["rows"]):
+        w.writerow([r] + list(res["obs"][i]) + [res["rtot"][i]])
+    w.writerow(["合计"] + list(res["ctot"]) + [res["n"]])
+    atomic_io.write_text(path, buf.getvalue(), encoding="utf-8-sig",
+                         newline="")

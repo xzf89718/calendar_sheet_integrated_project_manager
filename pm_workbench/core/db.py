@@ -202,6 +202,36 @@ def validate_snapshot_fields(fields: dict) -> tuple[dict, list[str]]:
     return cleaned, errors
 
 
+# 写库前的最后一道防线（v6.29.0）：GUI/CLI/mail 各自都有更早、更具体的提示，
+# 但"数据层不校验"意味着任何新调用点都可能绕过（mail 就这么漏过一版）。
+# strict=True 时这里再验一遍：类型、选项、日期真实性、date_check 范围。
+def strict_fields(fields: dict) -> dict:
+    cleaned, errors = validate_snapshot_fields(fields)
+    errors += check_date_bounds(cleaned)
+    if errors:
+        from pm_workbench.core.errors import UserError
+        detail = "；".join(f"{i}) {e}" for i, e in enumerate(errors, 1))
+        raise UserError(f"这组字段有 {len(errors)} 处不对（没有写库）",
+                        detail, code="DB-FIELD")
+    return cleaned
+
+
+# 动库前先复制一份：<库>.backup_YYYYmmdd_HHMMSS.db（v6.29.0）
+def backup_file(path: str, tag: str = "backup") -> str:
+    import shutil
+    from datetime import datetime
+
+    if not path or not os.path.exists(path):
+        return ""
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    target = f"{path}.{tag}_{stamp}.db"
+    try:
+        shutil.copy2(path, target)
+    except OSError:
+        return ""
+    return target
+
+
 def check_date_bounds(fields: dict) -> list[str]:
     if not CFG.date_check_enabled:
         return []
@@ -537,8 +567,10 @@ class Database:
 
     # ---------- 项目 ----------
     def create_project(self, changed_by: str = "", change_summary: str = "",
-                       **fields: object) -> str:
+                       _strict: bool = True, **fields: object) -> str:
         fields = {**CFG.field_defaults, **fields}
+        if _strict:
+            fields = strict_fields(fields)
         pid = new_id()
         with self.conn:
             self.conn.execute(
@@ -1044,7 +1076,20 @@ class Database:
 
     def add_snapshot(self, project_id: str, changed_by: str = "",
                      change_summary: str = "",
-                     **fields: object) -> str:
+                     _strict: bool = True, **fields: object) -> str:
+        if _strict:
+            # 快照是"部分更新"（没给的列沿用当前快照），所以这里只校验**给了的**
+            # 字段；日期范围要拿"当前 + 本次"的合并值去比（v6.29.0）
+            cleaned, errors = validate_snapshot_fields(fields)
+            cur = dict(self.get_current(project_id) or {})
+            errors += check_date_bounds({**cur, **cleaned})
+            if errors:
+                from pm_workbench.core.errors import UserError
+                detail = "；".join(f"{i}) {e}" for i, e in enumerate(errors, 1))
+                raise UserError(f"这组字段有 {len(errors)} 处不对（没有写库）",
+                                detail, code="DB-FIELD")
+            # 只保留给过的、且合法的键：不在 fields.json 里的键本来也不会落库
+            fields = {k: v for k, v in cleaned.items() if k in fields}
         old = self.get_current(project_id)
         summary = change_summary or diff_summary(old, fields)
         with self.conn:

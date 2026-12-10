@@ -16,6 +16,7 @@ from typing import Any
 import sys
 
 import pm_workbench.core.db_migrate as db_migrate
+import pm_workbench.core.db as _db
 from pm_workbench.core.db import Database
 import pm_workbench.tools.db_assign.assign_core as core
 import pm_workbench.core.console_io as console_io
@@ -66,6 +67,10 @@ def main(argv: list[str] | None = None) -> int:
                   f"{args.field} = {shown}")
             print("不写库。确认无误后加 --yes 执行。")
             return 0
+        # 全库改写前先留一份（v6.29.0）：这类操作没有撤销键
+        bak = _db.backup_file(args.db)
+        if bak:
+            print(f"已备份：{bak}")
         ok, fails = core.assign_value(db, pids, field, args.value)
     finally:
         db.close()

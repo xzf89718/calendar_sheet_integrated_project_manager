@@ -170,3 +170,40 @@ def test_write_exception_log_tags_filename_and_header(tmp_path, monkeypatch):
         p3 = diag.write_exception_log(type(exc), exc, exc.__traceback__,
                                       kind="乱写")
     assert p3.endswith("-unexpected.log")
+
+
+def test_usererror_code_shows_in_render():
+    """v6.29.0：错误码在问题行尾标出，方便报障时一句话定位。"""
+    from pm_workbench.core import errors
+
+    text = errors.render(errors.UserError("缺必填字段", "补上",
+                                          code="MAIL-REQUIRED"))
+    assert "[MAIL-REQUIRED]" in text.split("怎么办")[0]
+    assert "[MAIL-REQUIRED]" not in errors.render(
+        errors.UserError("x", "y"))
+
+
+def test_code_written_into_error_log(tmp_path, monkeypatch):
+    from pm_workbench.core import diag
+
+    monkeypatch.setattr(diag, "log_dir", lambda: str(tmp_path))
+    from pm_workbench.core import errors as E
+
+    def boom(_argv=None):
+        raise E.UserError("炸了", "怎么办", code="DB-SETUP")
+
+    assert E.run_main(boom, []) == 1
+    logs = list(tmp_path.glob("error-*.log"))
+    assert logs and "DB-SETUP" in logs[0].read_text(encoding="utf-8")
+
+
+def test_dialog_throttle_blocks_repeats():
+    """v6.29.0：同一个错误 5 分钟内不重复弹窗（循环里抛会刷屏）。"""
+    from pm_workbench.ui import dialogs
+
+    dialogs._LAST_SHOWN.clear()
+    assert dialogs.should_show("错误", "同一个", now=1000.0) is True
+    assert dialogs.should_show("错误", "同一个", now=1010.0) is False
+    assert dialogs.should_show("错误", "另一个", now=1011.0) is True
+    assert dialogs.should_show("错误", "同一个", now=1400.0) is True
+    dialogs._LAST_SHOWN.clear()

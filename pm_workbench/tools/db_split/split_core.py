@@ -77,8 +77,22 @@ def split_by_key(db_src: Database, dest_dir: str, key_field: str,
         fpath = os.path.join(dest_dir, fname)
         if safe and os.path.exists(fpath):
             raise FileExistsError(f"目标已存在，拒绝覆盖：{fpath}")
-        target = Database(fpath)
-        n_p, n_s = copy_projects(db_src, target, pids)
+        # 先写到 .part，成功后原子改名（v6.29.0）：中途失败不会留下一个
+        # 看着像成品、其实只装了一半的库
+        part = fpath + ".part"
+        if safe and os.path.exists(part):
+            os.remove(part)
+        target = Database(part)
+        try:
+            n_p, n_s = copy_projects(db_src, target, pids)
+        except BaseException:
+            target.close()
+            try:
+                os.remove(part)
+            except OSError:          # 半成品清不掉就留着，别掩盖原始异常
+                pass
+            raise
         target.close()
+        os.replace(part, fpath)
         result[fname] = (n_p, n_s)
     return result

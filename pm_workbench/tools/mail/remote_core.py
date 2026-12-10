@@ -500,7 +500,7 @@ def _validate_or_raise(fields: dict) -> dict:
         detail = "；".join(f"{i}) {e}" for i, e in enumerate(errors, 1))
         raise UserError(
             f"这封邮件有 {len(errors)} 处要改（没有写进库）",
-            detail + "。改好后重新发一封即可")
+            detail + "。改好后重新发一封即可", code="MAIL-FIELD")
     return cleaned
 
 
@@ -517,7 +517,7 @@ def _apply_new(db: Any, parsed: dict) -> tuple:
         fields[note_field] = text
     if not fields:
         raise UserError("这封邮件没内容",
-                        "至少写一个字段，例如 `客户=甲方`；也可以在正文里写一句")
+                        "至少写一个字段，例如 `客户=甲方`；也可以在正文里写一句", code="MAIL-EMPTY")
     # 必填字段（v6.23.3）：来自 fields.json 的 required=true，一个都没写时
     # 回落到日历 start 类别绑定的日期字段。空串/缺失都算没填。
     missing = [n for n in (getattr(CFG, "required_fields", None) or [])
@@ -527,7 +527,7 @@ def _apply_new(db: Any, parsed: dict) -> tuple:
         raise UserError(
             f"这封邮件缺必填字段：{names}",
             f"远程新建至少要写：{names}；每行一个「键=值」，键用中文列名。"
-            "发一封 TEMPLATE 可取回完整模板")
+            "发一封 TEMPLATE 可取回完整模板", code="MAIL-REQUIRED")
     fields = _validate_or_raise(fields)
     pid = db.create_project(changed_by="邮件远程", **fields)
     row = dict(db.get_current(pid) or {})
@@ -550,10 +550,10 @@ def _apply_followup(db: Any, parsed: dict,
             raise UserError(
                 f"这封邮件想改的字段不允许远程写：{names}",
                 "FOLLOW 只允许写：" + "、".join(allowed)
-                + "；客户/金额/阶段这类主数据请回工作台改")
+                + "；客户/金额/阶段这类主数据请回工作台改", code="MAIL-FIELD")
     key = str(parsed.get("key") or "").strip()
     if not key:
-        raise UserError("没写项目", "第一行写成 `follow <8 位 id 或标题关键词>`")
+        raise UserError("没写项目", "第一行写成 `follow <8 位 id 或标题关键词>`", code="MAIL-NOTARGET")
     pid = ""
     if len(key) >= 8:
         try:
@@ -569,9 +569,9 @@ def _apply_followup(db: Any, parsed: dict,
         if len(hits) > 1:
             raise UserError(f"「{key}」匹配到 {len(hits)} 个项目",
                             "把 8 位 id 写进指令再发一次：" +
-                            "、".join(x[:8] for x in hits[:5]))
+                            "、".join(x[:8] for x in hits[:5]), code="MAIL-NOTARGET")
         if not hits:
-            raise UserError(f"没找到项目「{key}」", "确认标题，或改用 8 位 id")
+            raise UserError(f"没找到项目「{key}」", "确认标题，或改用 8 位 id", code="MAIL-NOTARGET")
         pid = hits[0]
     # 先继承当前快照的全部字段，再用邮件里给的覆盖：
     # 远程只写一句话时，其余列不能变成 NULL（那等于把客户名/金额抹了）
@@ -586,14 +586,14 @@ def _apply_followup(db: Any, parsed: dict,
         if not note_field:
             raise UserError("认不出「跟进记录」是哪一列",
                             "在 fields.json 里把跟进正文那列命名为约定名，"
-                            "或跑 quick_config upgrade --note-field <字段名>")
+                            "或跑 quick_config upgrade --note-field <字段名>", code="MAIL-FIELD")
         if allowed is not None and note_field not in allowed:
             raise UserError(
                 f"正文写的「{note_field}」不在允许远程写的字段里",
-                "FOLLOW 只允许写：" + "、".join(allowed))
+                "FOLLOW 只允许写：" + "、".join(allowed), code="MAIL-FIELD")
         changed[note_field] = text
     if not changed:
-        raise UserError("这封邮件没内容", "正文写一句跟进内容，或按模板逐字段写")
+        raise UserError("这封邮件没内容", "正文写一句跟进内容，或按模板逐字段写", code="MAIL-EMPTY")
     fields = _validate_or_raise({**base, **changed})
     sid = db.add_snapshot(pid, changed_by="邮件远程", **fields)
     row = db.get_current(pid)

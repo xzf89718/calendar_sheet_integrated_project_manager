@@ -2,6 +2,28 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.29.0**（2026-12-10，错误处理三批一起：P0 + P1 + P2）
+  - **P0-1 回收站确认**：`db_recycled --purge/--empty` 现在交互问 `y/N`，
+    非交互必须 `--yes`（AGENTS ② 那条"无二次确认"的欠账补上）
+  - **P0-2 静默吞异常审计**：新增 `tests/test_silent_exceptions.py` +
+    `silent_exceptions_allow.json`（现有 37 处 / 33 个函数变成可审计清单）；
+    以后新增 `except: pass` 必须在 `pass`/`except` 行写清理由，或进白名单说明
+  - **P0-3 `--doctor` 带复现线索**：诊断包多一份 `last-failure.txt`（最近一次错误日志
+    头部）；错误日志新增**脱敏后的命令行**（`--password/--token` 等值打码）
+  - **P1-4 校验下沉到数据层**：`db.create_project()` / `add_snapshot()` 默认
+    `_strict=True`，内部再跑一遍类型/选项/日期/范围校验（GUI/CLI/mail 各自的早期提示
+    保留；`_strict=False` 只给内部迁移类调用用）
+  - **P1-5 动库前自动备份**：`db_assign` / `db_copy` / `db_append` 写目标库前生成
+    `xxx.db.backup_时间戳.db`；`db_split` 先写 `.part` 成功后再原子改名
+  - **P2-6 错误码（已补全）**：**37 处 `UserError` 全部带 `code=`**，共 18 个码
+    （`DB-*` / `IO-*` / `MAIL-*`），`render()` 在问题行尾标 `[CODE]`，日志 context
+    带"错误码"；新增 `tests/test_error_codes.py` 三向对账（源码 / 格式 / 文档表），
+    表在 `docs/tasks/error-codes.md`
+  - **P2-7 体验**：`core/atomic_io.py`（文本/字节/图表原子写，报告不再留半截文件），
+    导入每 200 条打一行进度，GUI 同一错误 5 分钟内只弹一次（日志照写）
+  - 新增测试 24 条（回收站确认、备份、`.part`、strict 开关、原子写、进度、错误码、
+    命令行脱敏、诊断包、静默异常扫描、弹窗节流）
+
 - **v6.28.9**（2026-12-10，TEMPLATE 改成"只有列名"的填空卷）
   - 字段区**一律 `列名=`**，只有 `fields.json` 里有 `default` 的才填默认值；
     不再把 `YYYY-MM-DD` / `数字` / 选项列表塞在等号后面

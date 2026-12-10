@@ -289,7 +289,7 @@ def write_json_atomic(target: str, data: dict) -> None:
             except OSError:
                 pass
         raise UserError(f"配置文件写不进去：{e}",
-                        "检查目录是否可写，或换一个目录") from e
+                        "检查目录是否可写，或换一个目录", code="MAIL-CONFIG") from e
 
 
 # 协议预设：给了 protocol 就拿它的端口/TLS，未知协议按 imap 兜底
@@ -324,7 +324,7 @@ def plaintext_problem(c: dict) -> "str | None":
 def _ensure_transport_safe(c: dict) -> None:
     problem = plaintext_problem(c)
     if problem:
-        raise UserError("拒绝用明文发信", problem)
+        raise UserError("拒绝用明文发信", problem, code="MAIL-PLAINTEXT")
 
 
 # 读配置并校验。missing 里点名的键缺了就报"怎么补"
@@ -485,29 +485,29 @@ def load_config(path: "str | None" = None) -> dict:
         raise UserError(
             "还没有邮件配置文件",
             f"先跑 mail init 生成 {CONFIG_NAME} 模板并填好凭据"
-            "（或直接 mail config --user ... --password ... --to ...）")
+            "（或直接 mail config --user ... --password ... --to ...）", code="MAIL-CONFIG")
     try:
         with open(target, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
         raise UserError(f"邮件配置读不了：{e}",
                         f"打开 {os.path.basename(target)} 改回合法 JSON，"
-                        "或删掉重跑 mail init") from e
+                        "或删掉重跑 mail init", code="MAIL-CONFIG") from e
     if not isinstance(data, dict):
         raise UserError("邮件配置的顶层必须是对象",
-                        "照 mail init 生成的模板重写")
+                        "照 mail init 生成的模板重写", code="MAIL-CONFIG")
     problems = validate(data)
     if problems:
         raise UserError(
             f"邮件配置有 {len(problems)} 处要改",
-            "；".join(problems) + f"。改完用 mail check 复核（{CONFIG_NAME}）")
+            "；".join(problems) + f"。改完用 mail check 复核（{CONFIG_NAME}）", code="MAIL-CONFIG")
     password, password_source = resolve_password(data)
     if not password:
         raise UserError(
             "取不到邮箱授权码",
             "三条路：① mail config --password 存进系统凭据管理器（推荐）；"
             "② mail.json 里把 allow_env_password 设成 true 并设环境变量 "
-            "PW_MAIL_PASSWORD；③ 直接把 password 写进 mail.json（明文，不推荐）")
+            "PW_MAIL_PASSWORD；③ 直接把 password 写进 mail.json（明文，不推荐）", code="MAIL-PLAINTEXT")
     protocol = str(data.get("protocol") or "imap").lower()
     ps = preset(protocol)
     to = data["to"]
@@ -627,11 +627,11 @@ def check_connection(conf: "dict | None" = None) -> str:
     except smtplib.SMTPAuthenticationError as e:
         raise UserError("授权码不对（连接通了，登录被拒）",
                         "QQ/163 要在网页端重新生成授权码，再 mail config "
-                        "--password 更新", detail=str(e)) from e
+                        "--password 更新", detail=str(e), code="MAIL-AUTH") from e
     except (smtplib.SMTPException, OSError) as e:
         raise UserError(f"连不上 {c['smtp_host']}:{c['smtp_port']}",
                         "检查端口与 tls 是否匹配（465=ssl / 587=starttls）、"
-                        "公司网络是否拦了 SMTP", detail=str(e)) from e
+                        "公司网络是否拦了 SMTP", detail=str(e), code="MAIL-CONN") from e
     return f"{c['smtp_host']}:{c['smtp_port']} 连接与登录都正常"
 
 
@@ -653,7 +653,7 @@ def write_config(updates: "dict | None" = None, path: "str | None" = None,
             raise UserError(
                 f"{os.path.basename(target)} 已经存在",
                 "要改就用 mail config --键 值，"
-                "要重建加 --force（会覆盖凭据）")
+                "要重建加 --force（会覆盖凭据）", code="MAIL-CONFIG")
         try:
             with open(target, encoding="utf-8") as f:
                 data.update(json.load(f))
@@ -843,7 +843,7 @@ def deliver(msg: EmailMessage, conf: "dict | None" = None) -> str:
         raise UserError(
             "邮件配置里的 password 是空的",
             f"编辑 {CONFIG_NAME} 填邮箱的第三方授权码（QQ/163 在网页端生成），"
-            "不是登录密码")
+            "不是登录密码", code="MAIL-CONFIG")
     server: Any
     try:
         if c["tls"] == "ssl":
@@ -864,7 +864,7 @@ def deliver(msg: EmailMessage, conf: "dict | None" = None) -> str:
         raise UserError(
             "邮箱认证没通过",
             "多半是授权码不对或已过期：重新生成后更新环境变量 "
-            "重新生成授权码后更新 mail.json 的 password", detail=str(e)) from e
+            "重新生成授权码后更新 mail.json 的 password", detail=str(e), code="MAIL-AUTH") from e
     except (smtplib.SMTPException, OSError) as e:
         mail_log.record("send", level="ERROR", reason=type(e).__name__,
                         host=c["smtp_host"], port=c["smtp_port"],
@@ -872,7 +872,7 @@ def deliver(msg: EmailMessage, conf: "dict | None" = None) -> str:
         raise UserError(
             f"发信失败：{type(e).__name__}",
             f"检查 {c['smtp_host']}:{c['smtp_port']} 是否可达、tls 设置是否为 "
-            f"ssl/starttls/none 之一、网络是否需要代理", detail=str(e)) from e
+            f"ssl/starttls/none 之一、网络是否需要代理", detail=str(e), code="MAIL-SEND") from e
     n_to = len([x for x in str(msg["To"]).split(",") if x.strip()])
     mail_log.record("send", host=c["smtp_host"], port=c["smtp_port"],
                     tls=c["tls"], to_count=n_to,

@@ -110,17 +110,21 @@ def run(db: Any, args: Any) -> int:
             print(f"  {row['ym']}  {cells}   {row['n']:5d}")
     if getattr(args, "csv", None):
         import csv
-        with open(args.csv, "w", encoding="utf-8-sig", newline="") as f:
-            w = csv.writer(f)
-            w.writerow(["月份", "新增项目", "跟进记录", "关闭项目",
-                        "同比新增", "同比跟进"])
-            for r in data:
-                y = yoy(db, r["ym"])
-                w.writerow([r["ym"], r["new"], r["snaps"], r["closed"],
-                            y["new"], y["snaps"]])
-            if getattr(args, "health", False):
-                w.writerow([])
-                for row in health_series(db, n):
-                    w.writerow([row["ym"]] + [c for _l, c in row["buckets"]])
+        import io
+        from pm_workbench.core import atomic_io
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["月份", "新增项目", "跟进记录", "关闭项目",
+                    "同比新增", "同比跟进"])
+        for r in data:
+            y = yoy(db, r["ym"])
+            w.writerow([r["ym"], r["new"], r["snaps"], r["closed"],
+                        y["new"], y["snaps"]])
+        if getattr(args, "health", False):
+            w.writerow([])
+            for row in health_series(db, n):
+                w.writerow([row["ym"]] + [c for _l, c in row["buckets"]])
+        atomic_io.write_text(args.csv, buf.getvalue(),
+                             encoding="utf-8-sig", newline="")
         print(f"已导出：{args.csv}")
     return 0

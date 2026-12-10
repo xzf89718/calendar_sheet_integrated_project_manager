@@ -6,6 +6,7 @@
 #   列序与《导入模板.xlsx》保持一致。
 
 import csv
+from typing import Callable
 from datetime import datetime
 
 from pm_workbench.core.db import (Database, normalize_date,
@@ -56,8 +57,8 @@ def _cell_to_field(field: dict, val: object) -> object:
 
 
 def import_file(db: Database, path: str, template: dict | None = None,
-                changed_by: str = "导入",
-                fmt: str | None = None
+                changed_by: str = "导入", fmt: str | None = None,
+                progress: "Callable[[int, int], None] | None" = None
                 ) -> tuple[int, list[int], list[str], list[tuple[int, str]]]:
     lower = path.lower()
     if fmt == "csv" and not lower.endswith(".csv"):
@@ -134,4 +135,7 @@ def import_file(db: Database, path: str, template: dict | None = None,
         db.create_project(changed_by=changed_by,
                           change_summary="Excel导入", **cleaned)
         created += 1
+        # 长任务给一行进度（v6.29.0）：几千行导入时用户至少知道它没死
+        if progress is not None and created % 200 == 0:
+            progress(created, lineno)
     return created, skipped, unmapped, bad_rows

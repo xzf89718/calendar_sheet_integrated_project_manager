@@ -50,7 +50,7 @@ def install(at: str = "09:00") -> str:
         h, m = int(hour), int(minute or 0)
     except ValueError:
         raise UserError(f"时间写成 HH:MM 才认：{at}",
-                        "例如 --at 09:00 或 --at 18:30") from None
+                        "例如 --at 09:00 或 --at 18:30", code="MAIL-SCHEDULE") from None
     if _weekdays_only():
         args = ["schtasks", "/Create", "/SC", "WEEKLY", "/D",
                 "MON,TUE,WED,THU,FRI", "/ST", f"{h:02d}:{m:02d}",
@@ -63,7 +63,7 @@ def install(at: str = "09:00") -> str:
         raise UserError(
             f"注册计划任务失败（schtasks 退出码 {r.returncode}）",
             "用管理员身份重开终端再试；或看 schtasks /Query 里是否已有同名任务",
-            detail=(r.stdout or "") + (r.stderr or ""))
+            detail=(r.stdout or "") + (r.stderr or ""), code="MAIL-SCHEDULE")
     when = "工作日" if _weekdays_only() else "每天"
     return f"已注册：{when} {h:02d}:{m:02d} 执行 mail send（任务名 {TASK_NAME}）"
 
@@ -76,7 +76,7 @@ def uninstall() -> str:
         raise UserError(
             "没有找到这个计划任务（可能本来就没装）",
             f"用 schtasks /Query /TN {TASK_NAME} 确认一下",
-            detail=(r.stdout or "") + (r.stderr or ""))
+            detail=(r.stdout or "") + (r.stderr or ""), code="MAIL-SCHEDULE")
     return f"已删除计划任务：{TASK_NAME}"
 
 
@@ -98,7 +98,7 @@ def pause() -> str:
     if r.returncode != 0:
         raise UserError("暂停失败（任务可能没装）",
                         f"先 mail schedule status 看看，或 mail schedule install 装一次",
-                        detail=(r.stdout or "") + (r.stderr or ""))
+                        detail=(r.stdout or "") + (r.stderr or ""), code="MAIL-SCHEDULE")
     return f"已暂停：{TASK_NAME}（要恢复用 mail schedule resume）"
 
 
@@ -109,5 +109,5 @@ def resume() -> str:
     if r.returncode != 0:
         raise UserError("恢复失败（任务可能没装）",
                         "先 mail schedule status 看看，必要时重装",
-                        detail=(r.stdout or "") + (r.stderr or ""))
+                        detail=(r.stdout or "") + (r.stderr or ""), code="MAIL-SCHEDULE")
     return f"已恢复：{TASK_NAME}"

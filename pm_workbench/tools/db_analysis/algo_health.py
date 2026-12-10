@@ -107,14 +107,18 @@ def run(db: Any, args: Any) -> int:
         return 0
     if getattr(args, "csv", None):
         import csv
-        with open(args.csv, "w", encoding="utf-8-sig", newline="") as f:
-            w = csv.writer(f)
-            w.writerow(["分档", "项目数"])
-            w.writerows(data["buckets"])
-            w.writerow([])
-            w.writerow(["项目", "静止天数", "最后跟进摘要"])
-            for i in data["stale"]:
-                w.writerow([i["title"], i["days"], i["note"]])
+        import io
+        from pm_workbench.core import atomic_io
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["分档", "项目数"])
+        w.writerows(data["buckets"])
+        w.writerow([])
+        w.writerow(["项目", "静止天数", "最后跟进摘要"])
+        for i in data["stale"]:
+            w.writerow([i["title"], i["days"], i["note"]])
+        atomic_io.write_text(args.csv, buf.getvalue(),
+                             encoding="utf-8-sig", newline="")
         print(f"已导出：{args.csv}")
         return 0
     print(f"跟进健康度：{data['total']} 个进行中项目，"

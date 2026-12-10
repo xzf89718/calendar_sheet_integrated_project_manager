@@ -435,8 +435,8 @@ def main(argv: list[str] | None = None) -> int:
             path = _resolve_out(a.path, stem, suffix,
                                 conds, out_dir, prefix="timeline")
             _ensure_parent(path)
-            with open(path, "w", encoding="utf-8", newline="\n") as f:
-                f.write(text)
+            from pm_workbench.core import atomic_io
+            atomic_io.write_text(path, text)      # 原子写：不留半截 HTML
             print(f"筛选：{conds}")
             print(f"口径：{mode_label}；共 {n_proj} 个项目：{chap}")
             print(f"文件已写出：{path}")
@@ -484,8 +484,8 @@ def main(argv: list[str] | None = None) -> int:
             path = _resolve_out(a.path, stem, ".html", conds,
                                 out_dir, prefix="chi2")
             _ensure_parent(path)
-            with open(path, "w", encoding="utf-8", newline="\n") as f:
-                f.write(algo_chi2.render_html(res, conds, scope))
+            from pm_workbench.core import atomic_io
+            atomic_io.write_text(path, algo_chi2.render_html(res, conds, scope))
             print(f"文件已写出：{path}")
         return 0
     except db_migrate.NeedMigration as e:

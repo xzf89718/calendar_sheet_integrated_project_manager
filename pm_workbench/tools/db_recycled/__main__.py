@@ -75,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--restore", metavar="ID|all", help="恢复项目")
     ap.add_argument("--purge", type=str, metavar="ID", help="永久删除单个")
     ap.add_argument("--empty", action="store_true", help="清空回收站")
+    ap.add_argument("--yes", action="store_true",
+                    help="确认永久删除（默认只问一次；非交互必须加它）")
     from pm_workbench.ui.show_icon import add_icon_flags, tty_if_wanted
     add_icon_flags(ap)
     args = ap.parse_args(argv)
@@ -97,6 +99,19 @@ def main(argv: list[str] | None = None) -> int:
                       (f"（原 id={args.restore} 被占用，换了新 id）"
                        if changed else ""))
             return 0
+        # 永久删除 = 物理销毁、不可恢复（v6.29.0）：交互问一次，非交互必须 --yes。
+        # 与 db_assign 的"默认只预览"同一个口径：危险动作不能靠手滑完成。
+        if (args.purge is not None or args.empty) and not args.yes:
+            if not sys.stdin.isatty():
+                print("这是不可恢复的操作：确认请加 --yes。", file=sys.stderr)
+                return 1
+            what = (f"回收项目 {args.purge}" if args.purge is not None
+                    else "整个回收站")
+            answer = input(f"确认永久删除{what}？不可恢复 [y/N] ").strip().lower()
+            if answer not in ("y", "yes"):
+                print("已取消，什么都没删。")
+                return 0
+
         if args.purge is not None:
             core.purge_project(db, _resolve(db, args.purge, recycled=True))
             print(f"已永久删除回收项目 {args.purge}。")
