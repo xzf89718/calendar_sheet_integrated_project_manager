@@ -4,7 +4,7 @@
 #   status 字段、日历绑定）一律灰掉并给一句"为什么不能改"。
 # 对外入口：EditorApp、run_editor()。
 # 依赖：tkinter、quick_config.edit_core（模型与写回）、lint_core（校验）、
-#   gui_fonts（字体与窗口尺寸，可缺省）。
+#   ui.theme / ui.widgets（主题、字体与窗口尺寸）。
 # 约束：保存前三重保险——① 改完先跑校验，不合法不写；② 弹 diff 让人看改了
 #   什么；③ 写前自动备份。写失败/校验失败都不会动原文件。
 
@@ -15,6 +15,7 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
 from pm_workbench.tools.quick_config import edit_core, init_core, lint_core
+from pm_workbench.ui import theme, widgets
 
 
 # 弹窗：新增一个字段（name / label / type / choices）
@@ -28,26 +29,34 @@ class NewFieldDialog(tk.Toplevel):
         self.label_var = tk.StringVar()
         self.type_var = tk.StringVar(value="text")
         self.choices_var = tk.StringVar()
-        frm = tk.Frame(self, padx=10, pady=10)
+        P = theme.PALETTE
+        self.configure(bg=P["BG"])
+        pad = theme.px(self, 12)
+        frm = tk.Frame(self, padx=pad, pady=pad, bg=P["BG"])
         frm.pack(fill="both", expand=True)
         rows = (("name（英文标识，建列用）", self.name_var),
                 ("label（界面显示名）", self.label_var),
                 ("type", self.type_var),
                 ("choices（choice 类型用，逗号分隔）", self.choices_var))
         for i, (text, var) in enumerate(rows):
-            tk.Label(frm, text=text).grid(row=i, column=0, sticky="w", pady=3)
+            widgets.label(frm, text, kind="muted").grid(
+                row=i, column=0, sticky="w", pady=theme.px(self, 3),
+                padx=(0, theme.px(self, 8)))
             if text == "type":
                 ttk.Combobox(frm, textvariable=var, state="readonly",
                              values=edit_core.NEW_FIELD_TYPES,
                              width=20).grid(row=i, column=1, sticky="w")
             else:
-                tk.Entry(frm, textvariable=var, width=32).grid(
+                widgets.entry(frm, var, width=32).grid(
                     row=i, column=1, sticky="we")
-        btns = tk.Frame(frm)
-        btns.grid(row=len(rows), column=0, columnspan=2, pady=(10, 0))
-        tk.Button(btns, text="确定", width=8, command=self._ok).pack(side="left")
-        tk.Button(btns, text="取消", width=8, command=self.destroy).pack(
-            side="left", padx=6)
+        btns = tk.Frame(frm, bg=P["BG"])
+        btns.grid(row=len(rows), column=0, columnspan=2,
+                  pady=(theme.px(self, 12), 0))
+        widgets.button(btns, "确定", self._ok, kind="primary",
+                       width=8).pack(side="left")
+        widgets.button(btns, "取消", self.destroy, width=8).pack(
+            side="left", padx=theme.px(self, 6))
+        self.bind("<Escape>", lambda e: self.destroy())
         self.grab_set()
 
     def _ok(self) -> None:
@@ -63,9 +72,8 @@ class EditorApp(tk.Tk):
     def __init__(self, path: str) -> None:
         super().__init__()
         try:
-            import pm_workbench.ui.gui_fonts as gui_fonts
-            gui_fonts.apply(self, "quick_config")
-            gui_fonts.apply_window(self, "quick_config", 980, 720)
+            theme.apply(self, "quick_config", skin=True)
+            theme.apply_window(self, "quick_config", 980, 720)
         except Exception:                     # 字体配置缺省时用系统默认
             self.geometry("980x720")
         self.title(f"配置编辑器 - {os.path.basename(path)}")
@@ -89,33 +97,38 @@ class EditorApp(tk.Tk):
 
     # ---------- 界面骨架 ----------
     def _build(self) -> None:
-        bar = tk.Frame(self, padx=8, pady=6)
-        bar.pack(fill="x")
-        tk.Label(bar, text=f"配置文件：{self.cfg_path}", anchor="w").pack(
-            side="left")
-        tk.Button(bar, text="生成模板…", command=self._make_template).pack(
-            side="right", padx=(6, 0))
+        P = theme.PALETTE
+        pad = theme.px(self, 12)
+        bar = tk.Frame(self, bg=P["BG"])
+        bar.pack(fill="x", padx=pad, pady=(pad, theme.px(self, 6)))
+        widgets.label(bar, f"配置文件：{self.cfg_path}", kind="muted",
+                      anchor="w").pack(side="left")
+        widgets.button(bar, "生成模板…", self._make_template).pack(
+            side="right", padx=(theme.px(self, 6), 0))
         # v6.15.0：给老配置补全缺的段落（只加不改）。改完仍是走"保存"那一套
         # （先校验、再弹 diff），所以这里只改内存里的数据并刷新界面。
-        tk.Button(bar, text="补全配置…", command=self._upgrade).pack(
-            side="right", padx=(6, 0))
-        tk.Button(bar, text="重新载入", command=self._load).pack(side="right")
+        widgets.button(bar, "补全配置…", self._upgrade).pack(
+            side="right", padx=(theme.px(self, 6), 0))
+        widgets.button(bar, "重新载入", self._load).pack(side="right")
         # 底部条先 pack 到下方，再让 Notebook 填剩余空间——顺序反过来会把
         # "保存"按钮挤出可见区（跨库合并 GUI 就栽在这，见 test_merge_gui_layout）
-        bottom = tk.Frame(self, padx=8, pady=8)
-        bottom.pack(side="bottom", fill="x")
-        self.status = tk.Label(bottom, text="", anchor="w")
+        bottom = tk.Frame(self, bg=P["BG"])
+        bottom.pack(side="bottom", fill="x", padx=pad,
+                    pady=(0, theme.px(self, 8)))
+        self.status = widgets.label(bottom, "", kind="muted", anchor="w")
         self.status.pack(side="left")
-        self.save_btn = tk.Button(bottom, text="保存", bg="#1565c0", fg="white",
-                                  command=self._save)
+        self.save_btn = widgets.button(bottom, "保存", self._save,
+                                       kind="primary")
         self.save_btn.pack(side="right")
 
         self.nb = ttk.Notebook(self)
-        self.nb.pack(fill="both", expand=True, padx=8)
-        self.tab_top = tk.Frame(self.nb, padx=10, pady=10)
-        self.tab_fields = tk.Frame(self.nb)
-        self.tab_cal = tk.Frame(self.nb)
-        self.tab_switch = tk.Frame(self.nb, padx=10, pady=10)
+        self.nb.pack(fill="both", expand=True, padx=pad)
+        self.tab_top = tk.Frame(self.nb, padx=theme.px(self, 12),
+                                pady=theme.px(self, 12), bg=P["BG"])
+        self.tab_fields = tk.Frame(self.nb, bg=P["BG"])
+        self.tab_cal = tk.Frame(self.nb, bg=P["BG"])
+        self.tab_switch = tk.Frame(self.nb, padx=theme.px(self, 12),
+                                   pady=theme.px(self, 12), bg=P["BG"])
         self.nb.add(self.tab_top, text="基本信息")
         self.nb.add(self.tab_fields, text="字段")
         self.nb.add(self.tab_cal, text="日历类别")
@@ -148,34 +161,37 @@ class EditorApp(tk.Tk):
         self._clear(self.tab_top)
         self.top_vars = {}
         for i, item in enumerate(self.model["top"]):
-            tk.Label(self.tab_top, text=item["path"]).grid(
-                row=i, column=0, sticky="w", pady=4)
+            widgets.label(self.tab_top, item["path"], kind="muted").grid(
+                row=i, column=0, sticky="w", pady=theme.px(self, 4))
             var = tk.StringVar(value=item["value"])
-            tk.Entry(self.tab_top, textvariable=var, width=48).grid(
-                row=i, column=1, sticky="we", padx=6)
+            widgets.entry(self.tab_top, var, width=48).grid(
+                row=i, column=1, sticky="we", padx=theme.px(self, 6))
             self.top_vars[item["path"]] = var
-        tk.Label(self.tab_top,
-                 text="改数据库文件名不会移动已有数据；换名字等于换一个新库。",
-                 fg="#666666").grid(row=len(self.model["top"]), column=0,
-                                    columnspan=2, sticky="w", pady=(10, 0))
+        widgets.label(self.tab_top,
+                      "改数据库文件名不会移动已有数据；换名字等于换一个新库。",
+                      kind="muted").grid(
+            row=len(self.model["top"]), column=0, columnspan=2,
+            sticky="w", pady=(theme.px(self, 10), 0))
         self.tab_top.columnconfigure(1, weight=1)
 
     def _fill_fields(self) -> None:
         self._clear(self.tab_fields)
         self.field_vars = []
-        head = tk.Frame(self.tab_fields, padx=6, pady=4)
+        P = theme.PALETTE
+        head = tk.Frame(self.tab_fields, padx=theme.px(self, 8),
+                        pady=theme.px(self, 6), bg=P["BG"])
         head.pack(fill="x")
         for text, width in (("name（只读）", 16), ("type（只读）", 9),
                             ("label（可改）", 20), ("choices（choice 用）", 26),
                             ("多行行数（0=单行）", 16)):
-            tk.Label(head, text=text, width=width, anchor="w").pack(side="left")
-        tk.Button(head, text="新增字段…",
-                  command=self._add_field).pack(side="right")
+            widgets.label(head, text, kind="muted", width=width,
+                          anchor="w").pack(side="left")
+        widgets.button(head, "新增字段…", self._add_field).pack(side="right")
 
-        canvas = tk.Canvas(self.tab_fields, highlightthickness=0)
+        canvas = tk.Canvas(self.tab_fields, highlightthickness=0, bg=P["BG"])
         vsb = ttk.Scrollbar(self.tab_fields, orient="vertical",
                             command=canvas.yview)
-        inner = tk.Frame(canvas)
+        inner = tk.Frame(canvas, bg=P["BG"])
         inner.bind("<Configure>", lambda e: canvas.configure(
             scrollregion=canvas.bbox("all")))
         canvas.create_window((0, 0), window=inner, anchor="nw")
@@ -184,79 +200,103 @@ class EditorApp(tk.Tk):
         vsb.pack(side="right", fill="y")
 
         for item in self.model["fields"]:
-            row = tk.Frame(inner, pady=1)
+            row = tk.Frame(inner, pady=1, bg=P["BG"])
             row.pack(fill="x", anchor="w")
             editable = item["editable"]
-            tk.Label(row, text=item["name"], width=18, anchor="w").pack(
+            widgets.label(row, item["name"], width=18, anchor="w").pack(
                 side="left")
-            tk.Label(row, text=item["type"], width=10, anchor="w").pack(
-                side="left")
+            widgets.label(row, item["type"], kind="muted", width=10,
+                          anchor="w").pack(side="left")
             label_var = tk.StringVar(value=item["label"])
             choices_var = tk.StringVar(value=item["choices"])
             lines_var = tk.StringVar(value=str(item["max_lines"] or 0))
             if editable:
-                tk.Entry(row, textvariable=label_var, width=20).pack(
-                    side="left", padx=2)
-                tk.Entry(row, textvariable=choices_var, width=26).pack(
-                    side="left", padx=2)
+                widgets.entry(row, label_var, width=20).pack(
+                    side="left", padx=theme.px(self, 2))
+                widgets.entry(row, choices_var, width=26).pack(
+                    side="left", padx=theme.px(self, 2))
                 tk.Spinbox(row, from_=0, to=50, width=6,
-                           textvariable=lines_var).pack(side="left", padx=2)
+                           textvariable=lines_var, bg=P["SURFACE"],
+                           fg=P["TEXT"], relief="flat", bd=0,
+                           highlightthickness=1,
+                           highlightbackground=P["BORDER"],
+                           highlightcolor=P["ACCENT"],
+                           buttonbackground=P["SURFACE"],
+                           font=theme.font_spec(self)).pack(
+                    side="left", padx=theme.px(self, 2))
             else:
-                tk.Label(row, text=item["label"], width=20, anchor="w").pack(
-                    side="left", padx=2)
-                tk.Label(row, text="（只读：归档联动依赖它）",
-                         width=26, anchor="w", fg="#b71c1c").pack(side="left")
-                tk.Label(row, text="—", width=6, anchor="w").pack(side="left")
+                widgets.label(row, item["label"], width=20,
+                              anchor="w").pack(
+                    side="left", padx=theme.px(self, 2))
+                widgets.label(row, "（只读：归档联动依赖它）",
+                              kind="danger", width=26, anchor="w").pack(
+                    side="left")
+                widgets.label(row, "—", kind="muted", width=6,
+                              anchor="w").pack(side="left")
             self.field_vars.append({"index": item["index"],
                                     "editable": editable,
                                     "label": label_var,
                                     "choices": choices_var,
                                     "lines": lines_var})
         if self.new_fields:
-            tk.Label(inner, text="待新增：", fg="#1565c0").pack(anchor="w",
-                                                              pady=(8, 0))
+            widgets.label(inner, "待新增：", kind="accent").pack(
+                anchor="w", pady=(theme.px(self, 8), 0))
             for nf in self.new_fields:
-                tk.Label(inner, anchor="w",
-                         text=f"  {nf['name']}（{nf['type']}）"
+                widgets.label(inner,
+                              f"  {nf['name']}（{nf['type']}）"
                               f" label={nf['label']}").pack(anchor="w")
 
     def _fill_cal(self) -> None:
         self._clear(self.tab_cal)
         self.cal_vars = []
-        head = tk.Frame(self.tab_cal, padx=6, pady=4)
+        P = theme.PALETTE
+        head = tk.Frame(self.tab_cal, padx=theme.px(self, 8),
+                        pady=theme.px(self, 6), bg=P["BG"])
         head.pack(fill="x")
         for text, width in (("key（只读）", 14), ("绑定字段（只读）", 18),
                             ("显示名（可改）", 20), ("颜色", 12)):
-            tk.Label(head, text=text, width=width, anchor="w").pack(side="left")
+            widgets.label(head, text, kind="muted", width=width,
+                          anchor="w").pack(side="left")
         for item in self.model["calendar"]:
-            row = tk.Frame(self.tab_cal, padx=6, pady=2)
+            row = tk.Frame(self.tab_cal, padx=theme.px(self, 8),
+                           pady=theme.px(self, 3), bg=P["BG"])
             row.pack(fill="x")
-            tk.Label(row, text=item["key"], width=14, anchor="w").pack(
+            widgets.label(row, item["key"], width=14, anchor="w").pack(
                 side="left")
-            tk.Label(row, text=item["field"] or "（周报追加）", width=18,
-                     anchor="w").pack(side="left")
+            widgets.label(row, item["field"] or "（周报追加）", kind="muted",
+                          width=18, anchor="w").pack(side="left")
             label_var = tk.StringVar(value=item["label"])
             color_var = tk.StringVar(value=item["color"])
             show_var = tk.BooleanVar(value=bool(item["show_calendar"]))
-            tk.Entry(row, textvariable=label_var, width=20).pack(
-                side="left", padx=2)
-            tk.Entry(row, textvariable=color_var, width=12).pack(
-                side="left", padx=2)
-            tk.Checkbutton(row, text="上日历", variable=show_var).pack(
-                side="left")
+            widgets.entry(row, label_var, width=20).pack(
+                side="left", padx=theme.px(self, 2))
+            widgets.entry(row, color_var, width=12).pack(
+                side="left", padx=theme.px(self, 2))
+            tk.Checkbutton(row, text="上日历", variable=show_var, bg=P["BG"],
+                           fg=P["TEXT"], activebackground=P["BG"],
+                           activeforeground=P["TEXT"],
+                           selectcolor=P["SURFACE"],
+                           highlightthickness=0, bd=0,
+                           font=theme.font_spec(self)).pack(side="left")
             self.cal_vars.append({"index": item["index"], "label": label_var,
                                   "color": color_var, "show": show_var})
 
     def _fill_switch(self) -> None:
         self._clear(self.tab_switch)
         self.switch_vars = {}
+        P = theme.PALETTE
         for i, item in enumerate(self.model["switches"]):
             path, kind, value = item["path"], item["kind"], item["value"]
-            tk.Label(self.tab_switch, text=path, anchor="w").grid(
-                row=i, column=0, sticky="w", pady=3)
+            widgets.label(self.tab_switch, path, kind="muted",
+                          anchor="w").grid(
+                row=i, column=0, sticky="w", pady=theme.px(self, 4))
             if kind == "bool":
                 var: Any = tk.BooleanVar(value=bool(value))
-                tk.Checkbutton(self.tab_switch, variable=var).grid(
+                tk.Checkbutton(self.tab_switch, variable=var, bg=P["BG"],
+                               fg=P["TEXT"], activebackground=P["BG"],
+                               activeforeground=P["TEXT"],
+                               selectcolor=P["SURFACE"],
+                               highlightthickness=0, bd=0).grid(
                     row=i, column=1, sticky="w")
             elif kind.startswith("choice:"):
                 var = tk.StringVar(value="" if value is None else str(value))
@@ -267,15 +307,22 @@ class EditorApp(tk.Tk):
             elif kind == "int15":
                 var = tk.StringVar(value="" if value is None else str(value))
                 tk.Spinbox(self.tab_switch, from_=1, to=5, width=6,
-                           textvariable=var).grid(row=i, column=1, sticky="w")
+                           textvariable=var, bg=P["SURFACE"], fg=P["TEXT"],
+                           relief="flat", bd=0, highlightthickness=1,
+                           highlightbackground=P["BORDER"],
+                           highlightcolor=P["ACCENT"],
+                           buttonbackground=P["SURFACE"],
+                           font=theme.font_spec(self)).grid(
+                    row=i, column=1, sticky="w")
             else:
                 var = tk.StringVar(value="" if value is None else str(value))
-                tk.Entry(self.tab_switch, textvariable=var, width=24).grid(
+                widgets.entry(self.tab_switch, var, width=24).grid(
                     row=i, column=1, sticky="w")
             if item.get("unset"):
-                tk.Label(self.tab_switch, fg="#666666",
-                         text=f"（配置里没写，默认 {value}）").grid(
-                    row=i, column=2, sticky="w", padx=8)
+                widgets.label(self.tab_switch,
+                              f"（配置里没写，默认 {value}）",
+                              kind="muted").grid(
+                    row=i, column=2, sticky="w", padx=theme.px(self, 8))
             self.switch_vars[path] = var
         self.tab_switch.columnconfigure(1, weight=1)
 
@@ -474,6 +521,7 @@ class EditorApp(tk.Tk):
 def run_editor(path: str) -> int:
     print(f"正在打开配置编辑器：{path}", flush=True)
     print("（窗口关闭后命令才返回；改了要保存才会写盘）", flush=True)
+    theme.bootstrap()
     app = EditorApp(path)
     if app.failed:                       # 载入就失败：不进 mainloop，直接退出
         app.destroy()

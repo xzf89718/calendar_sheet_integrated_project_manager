@@ -1,28 +1,26 @@
 # -*- coding: utf-8 -*-
-# 库复制器（子模块）：A/B 双库对照视图。
-#
-# 从包根目录共享 db/config/fields.json —— 本目录不携带任何配置。
-# 运行：python -m pm_workbench.tools.db_copy gui（或 python db_copy/copy_gui.py）
+# 职责：库复制器 GUI——A/B 双库对照视图，A 库选项目复制进 B 库（带全部历史）。
+# 对外入口：CopierApp、SidePanel、FilterPopup、RangePopup、run_gui()。
+# 依赖：pm_workbench.core.db / config / db_migrate、copy_core、ui.theme / ui.widgets。
+# 约束：只做界面；复制语义（只新增不覆盖）全在 copy_core.py。
 
 import os
 import sys
 
-# 子模块定位：把包根目录加进 import 路径，共享主程序的 db/config
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 import tkinter as tk
 from functools import partial
-from typing import Any
 from typing import Any, Callable
 from tkinter import ttk, filedialog, messagebox
 
 from pm_workbench.core.db import Database
 from pm_workbench.core.config import CFG
 import pm_workbench.core.db_migrate as db_migrate
-import pm_workbench.ui.gui_fonts as gui_fonts
 import pm_workbench.tools.db_copy.copy_core as core
+from pm_workbench.ui import theme, widgets
 
 
 def _build_cols() -> list[tuple[str, str, int]]:
@@ -54,7 +52,7 @@ def rowdict(r: Any) -> dict:
     return d
 
 
-# 列筛选勾选清单（Excel 式）。on_apply(set 或 None)。
+# 列筛选勾选清单（Excel 式）。on_apply(list 或 空 list)。
 class FilterPopup(tk.Toplevel):
     def __init__(self, master: tk.Misc, col_name: str,
                  values: list[str],
@@ -63,27 +61,32 @@ class FilterPopup(tk.Toplevel):
         super().__init__(master)
         self.on_apply = on_apply
         self.title(f"筛选 - {col_name}")
-        frm = tk.Frame(self, padx=10, pady=10)
+        P = theme.PALETTE
+        pad = theme.px(self, 12)
+        frm = tk.Frame(self, padx=pad, pady=pad, bg=P["BG"])
         frm.pack(fill="both", expand=True)
         self.vars = {}
         for v in values:
             var = tk.BooleanVar(value=(selected is None or v in selected))
             self.vars[v] = var
             tk.Checkbutton(frm, text=v or "(空)", variable=var,
-                           anchor="w").pack(fill="x")
-        ops = tk.Frame(frm)
-        ops.pack(fill="x", pady=4)
-        tk.Button(ops, text="全选",
-                  command=lambda: self._all(True)).pack(side="left")
-        tk.Button(ops, text="全不选",
-                  command=lambda: self._all(False)).pack(side="left",
-                                                         padx=4)
-        btns = tk.Frame(frm)
-        btns.pack(fill="x", pady=(6, 0))
-        tk.Button(btns, text="确定",
-                  command=self._ok).pack(side="right", padx=4)
-        tk.Button(btns, text="取消",
-                  command=self.destroy).pack(side="right")
+                           anchor="w", bg=P["BG"], fg=P["TEXT"],
+                           activebackground=P["BG"],
+                           activeforeground=P["TEXT"],
+                           selectcolor=P["SURFACE"],
+                           highlightthickness=0, bd=0,
+                           font=theme.font_spec(self)).pack(fill="x")
+        ops = tk.Frame(frm, bg=P["BG"])
+        ops.pack(fill="x", pady=theme.px(self, 4))
+        widgets.button(ops, "全选", lambda: self._all(True),
+                       kind="ghost").pack(side="left")
+        widgets.button(ops, "全不选", lambda: self._all(False),
+                       kind="ghost").pack(side="left", padx=theme.px(self, 4))
+        btns = tk.Frame(frm, bg=P["BG"])
+        btns.pack(fill="x", pady=(theme.px(self, 6), 0))
+        widgets.button(btns, "确定", self._ok, kind="primary").pack(
+            side="right", padx=theme.px(self, 4))
+        widgets.button(btns, "取消", self.destroy).pack(side="right")
         self.grab_set()
 
     def _all(self, b: bool) -> None:
@@ -103,28 +106,29 @@ class RangePopup(tk.Toplevel):
         super().__init__(master)
         self.on_apply = on_apply
         self.title(f"筛选 - {col_name}")
-        frm = tk.Frame(self, padx=14, pady=12)
+        P = theme.PALETTE
+        pad = theme.px(self, 14)
+        frm = tk.Frame(self, padx=pad, pady=theme.px(self, 12), bg=P["BG"])
         frm.pack(fill="both", expand=True)
-        tk.Label(frm, text=f"{col_name}：日期区间（留空=不限）",
-                 fg="#666666").pack(anchor="w")
-        row = tk.Frame(frm)
-        row.pack(fill="x", pady=6)
+        widgets.label(frm, f"{col_name}：日期区间（留空=不限）",
+                      kind="muted").pack(anchor="w")
+        row = tk.Frame(frm, bg=P["BG"])
+        row.pack(fill="x", pady=theme.px(self, 6))
         cur = current or ("", "")
         self.v1 = tk.StringVar(value=cur[0] or "")
         self.v2 = tk.StringVar(value=cur[1] or "")
-        tk.Entry(row, textvariable=self.v1, width=12).pack(side="left",
-                                                           padx=2)
-        tk.Label(row, text="~").pack(side="left")
-        tk.Entry(row, textvariable=self.v2, width=12).pack(side="left",
-                                                           padx=2)
-        btns = tk.Frame(frm)
-        btns.pack(fill="x", pady=(8, 0))
-        tk.Button(btns, text="清除筛选",
-                  command=self._clear).pack(side="left")
-        tk.Button(btns, text="确定", width=8,
-                  command=self._ok).pack(side="right", padx=4)
-        tk.Button(btns, text="取消", width=8,
-                  command=self.destroy).pack(side="right")
+        widgets.entry(row, self.v1, width=12).pack(
+            side="left", padx=theme.px(self, 2))
+        widgets.label(row, "~", kind="muted").pack(side="left")
+        widgets.entry(row, self.v2, width=12).pack(
+            side="left", padx=theme.px(self, 2))
+        btns = tk.Frame(frm, bg=P["BG"])
+        btns.pack(fill="x", pady=(theme.px(self, 8), 0))
+        widgets.button(btns, "清除筛选", self._clear, kind="ghost").pack(
+            side="left")
+        widgets.button(btns, "确定", self._ok, kind="primary").pack(
+            side="right", padx=theme.px(self, 4))
+        widgets.button(btns, "取消", self.destroy).pack(side="right")
         self.grab_set()
 
     def _clear(self) -> None:
@@ -143,25 +147,38 @@ class RangePopup(tk.Toplevel):
 # 单侧库的项目表：搜索框 + 可排序/可筛选的 Treeview。
 class SidePanel(tk.LabelFrame):
     def __init__(self, master: tk.Misc, title: str) -> None:
-        super().__init__(master, text=title, padx=6, pady=6)
+        P = theme.PALETTE
+        super().__init__(master, text=title, padx=theme.px(master, 8),
+                         pady=theme.px(master, 8), bg=P["SURFACE"],
+                         fg=P["TEXT"], font=theme.font_spec(master, bold=True),
+                         relief="flat", bd=0, highlightthickness=1,
+                         highlightbackground=P["BORDER"])
         self.rows_all: list = []
         self.filters: dict[str, Any] = {c: None for c, _h, _w in COLS}
         self.sort_col: str | None = None
         self.sort_rev = False
-        srow = tk.Frame(self)
-        srow.pack(fill="x", pady=(0, 4))
-        tk.Label(srow, text="搜索:", fg="#666666").pack(side="left")
+        srow = tk.Frame(self, bg=P["SURFACE"])
+        srow.pack(fill="x", pady=(0, theme.px(self, 6)))
+        widgets.label(srow, "搜索:", kind="muted").pack(side="left")
         self.search_var = tk.StringVar()
         self.search_var.trace_add("write", lambda *a: self._search_changed())
-        tk.Entry(srow, textvariable=self.search_var).pack(
-            side="left", fill="x", expand=True)
+        widgets.entry(srow, self.search_var).pack(
+            side="left", fill="x", expand=True, padx=theme.px(self, 4))
         cols = [c for c, _h, _w in COLS]
         self.tree = ttk.Treeview(self, columns=cols, show="headings",
                                  selectmode="extended", height=18)
+        widgets.configure_tree(self.tree)
+        # 高 DPI 逻辑屏变窄时按比例收列宽，保证左右两栏都能完整放下
+        screen_l = self.winfo_screenwidth() / max(theme.dpi_factor(self), 0.1)
+        base_sum = sum(w for _c, _h, w in COLS)
+        room = screen_l - 300
+        scale = min(1.0, max(0.5, room / (base_sum * 2))) if room > 0 else 1.0
         for c, h, w in COLS:
             self.tree.heading(c, text=h, command=partial(self.sort, c))
-            self.tree.column(c, width=w, anchor="w",
-                             stretch=(c == "title"))
+            self.tree.column(
+                c, width=theme.px(self, max(40, int(w * scale))),
+                minwidth=theme.px(self, 40), anchor="w",
+                stretch=(c == "title"))
         self.tree.pack(side="left", fill="both", expand=True)
         sb = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
@@ -169,16 +186,16 @@ class SidePanel(tk.LabelFrame):
         self.tree.bind("<Button-3>", self._header_menu)
         self.offset = 0
         self.limit_lbl = None
-        lrow = tk.Frame(self)
-        lrow.pack(fill="x", pady=(2, 0))
-        self.limit_lbl = tk.Label(lrow, text="", fg="#8d6e00", anchor="w")
+        lrow = tk.Frame(self, bg=P["SURFACE"])
+        lrow.pack(fill="x", pady=(theme.px(self, 6), 0))
+        self.limit_lbl = widgets.label(lrow, "", kind="muted", anchor="w")
         self.limit_lbl.pack(side="left")
-        self.next_btn = tk.Button(lrow, text="下一页 ▼", state="disabled",
-                                  command=self.load_more)
+        self.next_btn = widgets.button(lrow, "下一页 ▼", self.load_more)
+        self.next_btn.config(state="disabled")
         self.next_btn.pack(side="right")
-        self.prev_btn = tk.Button(lrow, text="▲ 上一页", state="disabled",
-                                  command=self.load_prev)
-        self.prev_btn.pack(side="right", padx=4)
+        self.prev_btn = widgets.button(lrow, "▲ 上一页", self.load_prev)
+        self.prev_btn.config(state="disabled")
+        self.prev_btn.pack(side="right", padx=theme.px(self, 4))
         self._refresh_headings()
 
     def _search_changed(self) -> None:
@@ -226,8 +243,9 @@ class SidePanel(tk.LabelFrame):
         self.tree.delete(*self.tree.get_children())
         rows = self.visible_rows()          # 筛选+排序全量
         shown = rows[self.offset: self.offset + CFG.render_limit]
-        for r in shown:
-            self.tree.insert("", "end", iid=str(r["id"]),
+        for i, r in enumerate(shown):
+            tags = ("stripe",) if i % 2 else ()
+            self.tree.insert("", "end", iid=str(r["id"]), tags=tags,
                              values=[r[c] for c, _h, _w in COLS])
         # 翻页提示 + 上/下一页（与主程序共用 ui.render_limit）
         if self.limit_lbl is not None:
@@ -318,66 +336,75 @@ class SidePanel(tk.LabelFrame):
 class CopierApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        gui_fonts.apply(self, "db_copy")
+        theme.apply(self, "db_copy", skin=True)
         self.title("项目库复制器 v1.1.0")
-        gui_fonts.apply_window(self, "db_copy", 1520, 780)
+        theme.apply_window(self, "db_copy", 1520, 780)
         self.db_a: "Database | None" = None
         self.db_b: "Database | None" = None
         self._build()
 
     def _build(self) -> None:
-        pad: dict = {"padx": 8, "pady": 4}
-        top = tk.Frame(self)
-        top.pack(fill="x", **pad)
-        tk.Label(top, text="源库 A：").grid(row=0, column=0, sticky="e")
+        P = theme.PALETTE
+        pad = theme.px(self, 12)
+        top = widgets.card(self)
+        top.pack(fill="x", padx=pad, pady=(pad, theme.px(self, 6)))
+        inner = tk.Frame(top, bg=P["SURFACE"])
+        inner.pack(fill="x", padx=theme.px(self, 10),
+                   pady=theme.px(self, 8))
+        widgets.label(inner, "源库 A：", kind="muted").grid(
+            row=0, column=0, sticky="e", pady=theme.px(self, 3))
         self.path_a = tk.StringVar()
-        tk.Entry(top, textvariable=self.path_a, width=48).grid(
-            row=0, column=1, sticky="we")
-        tk.Button(top, text="浏览",
-                  command=lambda: self._pick(self.path_a)).grid(
-            row=0, column=2, padx=4)
-        tk.Label(top, text="目标库 B：").grid(row=1, column=0, sticky="e")
+        widgets.entry(inner, self.path_a, width=48).grid(
+            row=0, column=1, sticky="we", padx=theme.px(self, 6))
+        widgets.button(inner, "浏览",
+                       lambda: self._pick(self.path_a)).grid(
+            row=0, column=2, padx=theme.px(self, 4))
+        widgets.label(inner, "目标库 B：", kind="muted").grid(
+            row=1, column=0, sticky="e", pady=theme.px(self, 3))
         self.path_b = tk.StringVar()
-        tk.Entry(top, textvariable=self.path_b, width=48).grid(
-            row=1, column=1, sticky="we")
-        tk.Button(top, text="浏览",
-                  command=lambda: self._pick(self.path_b)).grid(
-            row=1, column=2, padx=4)
-        tk.Button(top, text="加载两库", bg="#1565c0", fg="white",
-                  command=self._load).grid(row=2, column=1, sticky="w",
-                                           pady=4)
-        top.columnconfigure(1, weight=1)
+        widgets.entry(inner, self.path_b, width=48).grid(
+            row=1, column=1, sticky="we", padx=theme.px(self, 6))
+        widgets.button(inner, "浏览",
+                       lambda: self._pick(self.path_b)).grid(
+            row=1, column=2, padx=theme.px(self, 4))
+        widgets.button(inner, "加载两库", self._load,
+                       kind="soft").grid(row=2, column=1, sticky="w",
+                                         pady=theme.px(self, 6))
+        inner.columnconfigure(1, weight=1)
 
-        mid = tk.Frame(self)
-        mid.pack(fill="both", expand=True, **pad)
+        mid = tk.Frame(self, bg=P["BG"])
+        mid.pack(fill="both", expand=True, padx=pad, pady=theme.px(self, 4))
         self.panel_a = SidePanel(mid, "A 库（源，勾选后点箭头复制）")
         self.panel_a.pack(side="left", fill="both", expand=True)
-        arrow = tk.Frame(mid, padx=10)
+        arrow = tk.Frame(mid, bg=P["BG"], padx=theme.px(self, 10))
         arrow.pack(side="left", fill="y")
-        self.arrow_btn = tk.Button(arrow, text="➡", font=("", 28),
-                                   bg="#2e7d32", fg="white", padx=14,
-                                   pady=10, command=self._copy)
+        self.arrow_btn = widgets.button(
+            arrow, "➡", self._copy, kind="primary",
+            font=theme.font_spec(self, size=24),
+            padx=theme.px(self, 14), pady=theme.px(self, 10))
         self.arrow_btn.pack(expand=True)
-        self.sel_label = tk.Label(arrow, text="已选 0 项", fg="#666666")
+        self.sel_label = widgets.label(arrow, "已选 0 项", kind="muted",
+                                       anchor="center")
         self.sel_label.pack()
         self.panel_a.tree.bind("<<TreeviewSelect>>",
                                lambda e: self._sel_changed())
         self.panel_b = SidePanel(mid, "B 库（目标，只增不改）")
         self.panel_b.pack(side="left", fill="both", expand=True)
 
-        bot = tk.Frame(self)
-        bot.pack(fill="x", **pad)
-        tk.Button(bot, text="清除A筛选",
-                  command=self.panel_a.clear_filters).pack(side="left",
-                                                           padx=4)
-        tk.Button(bot, text="清除B筛选",
-                  command=self.panel_b.clear_filters).pack(side="left",
-                                                           padx=4)
-        tk.Button(bot, text="刷新B库显示",
-                  command=self._reload_b).pack(side="left", padx=4)
-        self.status = tk.Label(bot, text="选择两个数据库后点「加载两库」",
-                               fg="#666666")
-        self.status.pack(side="left", padx=12)
+        bot = tk.Frame(self, bg=P["BG"])
+        bot.pack(fill="x", padx=pad, pady=(theme.px(self, 4), pad))
+        widgets.button(bot, "清除A筛选",
+                       self.panel_a.clear_filters).pack(
+            side="left", padx=theme.px(self, 4))
+        widgets.button(bot, "清除B筛选",
+                       self.panel_b.clear_filters).pack(
+            side="left", padx=theme.px(self, 4))
+        widgets.button(bot, "刷新B库显示",
+                       self._reload_b).pack(side="left",
+                                            padx=theme.px(self, 4))
+        self.status = widgets.label(bot, "选择两个数据库后点「加载两库」",
+                                    kind="muted")
+        self.status.pack(side="left", padx=theme.px(self, 12))
 
     def _pick(self, var: tk.StringVar) -> None:
         p = filedialog.askopenfilename(
@@ -452,6 +479,7 @@ class CopierApp(tk.Tk):
 
 
 def run_gui() -> int:
+    theme.bootstrap()
     CopierApp().mainloop()
     return 0
 

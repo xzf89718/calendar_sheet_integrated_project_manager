@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
-# 周报清洗器（子模块）：预览原始周报 Excel，按日期匹配规则清洗后导出。
-#
-# 用法：python weekreport_clean/clean_gui.py
-# 规则：第一列（修改日期）规范化后出现在"跟进记录"列文本中的行保留。
-# 配置：跟进记录列名优先取根目录 fields.json 周报模板的对应标签。
+# 职责：周报清洗器 GUI——预览原始周报 Excel，按日期匹配规则清洗后导出。
+# 对外入口：CleanApp。
+# 依赖：openpyxl、config.CFG、clean_core、ui.theme / ui.widgets。
+# 约束：只做界面；匹配规则全在 clean_core.py。
 
 import os
 import sys
@@ -16,8 +15,8 @@ if _ROOT not in sys.path:
 
 from openpyxl import Workbook, load_workbook
 from pm_workbench.core.config import CFG
-import pm_workbench.ui.gui_fonts as gui_fonts
 import pm_workbench.tools.weekreport_clean.clean_core as core
+from pm_workbench.ui import theme, widgets
 
 
 # 周报清洗的图形界面主窗口：选原始周报 xlsx → 预览命中行 → 导出去污结果。
@@ -27,9 +26,9 @@ import pm_workbench.tools.weekreport_clean.clean_core as core
 class CleanApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        gui_fonts.apply(self, "weekreport_clean")
+        theme.apply(self, "weekreport_clean", skin=True)
         self.title("周报清洗器 v1.0.0")
-        gui_fonts.apply_window(self, "weekreport_clean", 1340, 840)
+        theme.apply_window(self, "weekreport_clean", 1340, 840)
         self.headers: list[str] = []
         self.rows: list[list] = []
         self.kept: list[list] = []
@@ -37,42 +36,55 @@ class CleanApp(tk.Tk):
         self._build()
 
     def _build(self) -> None:
-        pad: dict = {"padx": 8, "pady": 4}
-        top = tk.Frame(self)
-        top.pack(fill="x", **pad)
-        tk.Label(top, text="输入文件：").pack(side="left")
+        P = theme.PALETTE
+        pad = theme.px(self, 12)
+        top = tk.Frame(self, bg=P["BG"])
+        top.pack(fill="x", padx=pad, pady=(pad, theme.px(self, 6)))
+        widgets.label(top, "输入文件：", kind="muted").pack(side="left")
         self.path_var = tk.StringVar()
-        tk.Entry(top, textvariable=self.path_var).pack(
-            side="left", fill="x", expand=True, padx=4)
-        tk.Button(top, text="浏览", command=self._pick).pack(side="left")
-        tk.Button(top, text="加载", bg="#1565c0", fg="white",
-                  command=self._load).pack(side="left", padx=4)
+        widgets.entry(top, self.path_var).pack(
+            side="left", fill="x", expand=True, padx=theme.px(self, 6))
+        widgets.button(top, "浏览", self._pick).pack(side="left")
+        widgets.button(top, "加载", self._load, kind="soft").pack(
+            side="left", padx=theme.px(self, 6))
 
-        up = tk.LabelFrame(self, text="原始内容", padx=6, pady=6)
-        up.pack(fill="both", expand=True, **pad)
+        up = widgets.card(self)
+        up.pack(fill="both", expand=True, padx=pad, pady=theme.px(self, 4))
+        widgets.label(up, "原始内容", kind="subtitle").pack(
+            anchor="w", padx=theme.px(self, 10),
+            pady=(theme.px(self, 8), theme.px(self, 2)))
         self.tree_up = self._make_tree(up)
 
-        mid = tk.Frame(self)
-        mid.pack(fill="x", **pad)
-        tk.Button(mid, text="清洗预览 →", bg="#2e7d32", fg="white",
-                  command=self._clean).pack(side="left", padx=4)
-        self.stat = tk.Label(mid, text="先选择并加载周报文件", fg="#666666")
-        self.stat.pack(side="left", padx=10)
-        tk.Button(mid, text="导出清洗结果", command=self._export
-                  ).pack(side="right", padx=4)
+        mid = tk.Frame(self, bg=P["BG"])
+        mid.pack(fill="x", padx=pad, pady=theme.px(self, 4))
+        widgets.button(mid, "清洗预览 →", self._clean,
+                       kind="primary").pack(side="left", padx=theme.px(self, 4))
+        self.stat = widgets.label(mid, "先选择并加载周报文件", kind="muted")
+        self.stat.pack(side="left", padx=theme.px(self, 10))
+        widgets.button(mid, "导出清洗结果", self._export).pack(
+            side="right", padx=theme.px(self, 4))
 
-        low = tk.LabelFrame(self, text="清洗结果", padx=6, pady=6)
-        low.pack(fill="both", expand=True, **pad)
+        low = widgets.card(self)
+        low.pack(fill="both", expand=True, padx=pad,
+                 pady=(theme.px(self, 4), pad))
+        widgets.label(low, "清洗结果", kind="subtitle").pack(
+            anchor="w", padx=theme.px(self, 10),
+            pady=(theme.px(self, 8), theme.px(self, 2)))
         self.tree_low = self._make_tree(low)
 
     def _make_tree(self, parent: tk.Misc) -> ttk.Treeview:
-        tree = ttk.Treeview(parent, show="headings", height=10)
-        ysb = ttk.Scrollbar(parent, orient="vertical", command=tree.yview)
-        xsb = ttk.Scrollbar(parent, orient="horizontal", command=tree.xview)
+        P = theme.PALETTE
+        wrap = tk.Frame(parent, bg=P["SURFACE"])
+        wrap.pack(fill="both", expand=True, padx=theme.px(self, 8),
+                  pady=(0, theme.px(self, 8)))
+        tree = ttk.Treeview(wrap, show="headings", height=10)
+        widgets.configure_tree(tree)
+        ysb = ttk.Scrollbar(wrap, orient="vertical", command=tree.yview)
+        xsb = ttk.Scrollbar(wrap, orient="horizontal", command=tree.xview)
         tree.configure(yscrollcommand=ysb.set, xscrollcommand=xsb.set)
         tree.pack(side="left", fill="both", expand=True)
         ysb.pack(side="left", fill="y")
-        xsb.pack(fill="x")
+        xsb.pack(side="bottom", fill="x")
         return tree
 
     # ---------- 动作 ----------
@@ -113,9 +125,10 @@ class CleanApp(tk.Tk):
             tree.heading(i, text=h)
             tree.column(i, width=180, anchor="w", stretch=False)
         tree.delete(*tree.get_children())
-        for r in rows:
-            tree.insert("", "end", values=["" if v is None else str(v)
-                                           for v in r])
+        for idx, r in enumerate(rows):
+            tags = ("stripe",) if idx % 2 else ()
+            tree.insert("", "end", tags=tags,
+                        values=["" if v is None else str(v) for v in r])
 
     def _clean(self) -> None:
         if not self.rows:
@@ -159,4 +172,5 @@ class CleanApp(tk.Tk):
 
 
 if __name__ == "__main__":
+    theme.bootstrap()
     CleanApp().mainloop()

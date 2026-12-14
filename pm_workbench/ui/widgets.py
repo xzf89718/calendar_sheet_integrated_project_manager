@@ -98,6 +98,28 @@ def label(parent: Any, text: str = "", kind: str = "body",
     return tk.Label(parent, **opts)
 
 
+def entry(parent: Any, textvariable: Any = None, width: int = 30,
+          readonly: bool = False, **kw: Any) -> tk.Entry:
+    P = theme.PALETTE
+    opts: dict[str, Any] = {
+        "textvariable": textvariable,
+        "width": width,
+        "bg": P["SURFACE"],
+        "fg": P["TEXT"],
+        "insertbackground": P["TEXT"],
+        "relief": "flat",
+        "bd": 0,
+        "highlightthickness": 1,
+        "highlightbackground": P["BORDER"],
+        "highlightcolor": P["ACCENT"],
+        "font": theme.font_spec(parent),
+    }
+    if readonly:
+        opts.update(state="readonly", readonlybackground=P["SURFACE_ALT"])
+    opts.update(kw)
+    return tk.Entry(parent, **opts)
+
+
 def card(parent: Any, **kw: Any) -> tk.Frame:
     P = theme.PALETTE
     opts: dict[str, Any] = {

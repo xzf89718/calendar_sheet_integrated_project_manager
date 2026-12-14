@@ -4,7 +4,7 @@
 #   备份、当天明细等弹窗。**只做界面编排与调用**，数据逻辑一律走 db.py。
 # 对外入口：WorkbenchWindow（主窗口类）、run()（起窗口 + mainloop）。
 # 依赖：config.CFG、db、calendar_gui、editor、reader、importer、exporter、
-#   notifier、gui_fonts、show_icon、workbench_ui.bench_core。
+#   notifier、theme / widgets、show_icon、workbench_ui.bench_core。
 # 约束：布局被 test_gui_layout 钉死（分页行先 pack(side="bottom")、横幅用 before=
 #   钉位、底部条先 pack 到下方再让表格 expand），动前先看那组测试；本模块只在
 #   config 能正常加载时被 import（配置坏了的路径走 main.py 的 --check-config）。

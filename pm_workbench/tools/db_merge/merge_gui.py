@@ -2,7 +2,7 @@
 # 职责：跨库合并的图形界面（v5.12.0 三方合并）——选 target/source -> 生成计划 ->
 #   逐条裁决（删除冲突同意/跳过，字段冲突取 target/取 source/手填）-> 执行。
 # 对外入口：run_gui()。
-# 依赖：db（Database）、db_merge.merge_core、gui_fonts。
+# 依赖：db（Database）、db_merge.merge_core、ui.theme / ui.widgets。
 # 约束：红字规则必须始终可见；未勾"我已理解"不许执行；冲突没裁决完不许执行；
 #   执行前有二次确认。
 
@@ -13,17 +13,17 @@ from typing import Any
 
 import pm_workbench.core.db as _db
 import pm_workbench.core.db_migrate as db_migrate
-import pm_workbench.ui.gui_fonts as gui_fonts
 from pm_workbench.tools.db_merge import merge_core as core
+from pm_workbench.ui import theme, widgets
 
 
 class MergeApp(tk.Tk):
     # 合并窗口：左选库、中计划表、底部规则与执行按钮
     def __init__(self, default_target: str | None = None) -> None:
         super().__init__()
-        gui_fonts.apply(self, "db_merge")
+        theme.apply(self, "db_merge", skin=True)
         self.title("跨库合并（三方合并）")
-        gui_fonts.apply_window(self, "db_merge", 1240, 760)
+        theme.apply_window(self, "db_merge", 1240, 760)
         self.plan: dict | None = None
         self.plan_path: str | None = None
         self.target_var = tk.StringVar(value=default_target or "")
@@ -32,81 +32,94 @@ class MergeApp(tk.Tk):
         self._build()
 
     def _build(self) -> None:
-        top = tk.Frame(self, padx=8, pady=6)
-        top.pack(fill="x")
-        tk.Label(top, text="target（主库）：").pack(side="left")
-        tk.Entry(top, textvariable=self.target_var, width=52).pack(
-            side="left", fill="x", expand=True)
-        tk.Button(top, text="选择…", command=self._pick_target).pack(
-            side="left", padx=4)
-        row2 = tk.Frame(self, padx=8)
-        row2.pack(fill="x", pady=(0, 6))
-        tk.Label(row2, text="source（被合并进来）：").pack(side="left")
-        tk.Entry(row2, textvariable=self.source_var, width=52).pack(
-            side="left", fill="x", expand=True)
-        tk.Button(row2, text="选择…", command=self._pick_source).pack(
-            side="left", padx=4)
+        P = theme.PALETTE
+        pad = theme.px(self, 12)
+        top = tk.Frame(self, bg=P["BG"])
+        top.pack(fill="x", padx=pad, pady=(pad, theme.px(self, 4)))
+        widgets.label(top, "target（主库）：", kind="muted").pack(side="left")
+        widgets.entry(top, self.target_var, width=52).pack(
+            side="left", fill="x", expand=True, padx=theme.px(self, 6))
+        widgets.button(top, "选择…", self._pick_target).pack(
+            side="left", padx=theme.px(self, 4))
+        row2 = tk.Frame(self, bg=P["BG"])
+        row2.pack(fill="x", padx=pad, pady=(0, theme.px(self, 4)))
+        widgets.label(row2, "source（被合并进来）：",
+                      kind="muted").pack(side="left")
+        widgets.entry(row2, self.source_var, width=52).pack(
+            side="left", fill="x", expand=True, padx=theme.px(self, 6))
+        widgets.button(row2, "选择…", self._pick_source).pack(
+            side="left", padx=theme.px(self, 4))
 
-        bar = tk.Frame(self, padx=8)
-        bar.pack(fill="x")
-        tk.Button(bar, text="生成合并计划", bg="#1565c0", fg="white",
-                  command=self._make_plan).pack(side="left")
-        tk.Button(bar, text="同意选中", command=self._approve_selected).pack(
-            side="left", padx=(10, 2))
-        tk.Button(bar, text="跳过选中", command=self._skip_selected).pack(
+        bar = tk.Frame(self, bg=P["BG"])
+        bar.pack(fill="x", padx=pad, pady=(0, theme.px(self, 6)))
+        widgets.button(bar, "生成合并计划", self._make_plan,
+                       kind="primary").pack(side="left")
+        widgets.button(bar, "同意选中", self._approve_selected).pack(
+            side="left", padx=(theme.px(self, 10), theme.px(self, 2)))
+        widgets.button(bar, "跳过选中", self._skip_selected).pack(
             side="left")
-        tk.Button(bar, text="取 target", command=self._take_target).pack(
-            side="left", padx=(10, 2))
-        tk.Button(bar, text="取 source", command=self._take_source).pack(
+        widgets.button(bar, "取 target", self._take_target).pack(
+            side="left", padx=(theme.px(self, 10), theme.px(self, 2)))
+        widgets.button(bar, "取 source", self._take_source).pack(
             side="left")
-        tk.Button(bar, text="手填…", command=self._set_value).pack(
-            side="left", padx=(2, 10))
-        tk.Button(bar, text="同意全部删除冲突",
-                  command=self._approve_all_other).pack(side="left")
+        widgets.button(bar, "手填…", self._set_value).pack(
+            side="left", padx=(theme.px(self, 2), theme.px(self, 10)))
+        widgets.button(bar, "同意全部删除冲突",
+                       self._approve_all_other).pack(side="left")
 
         # 先把底部两块钉到窗口下方，再让表格区 expand 吃掉剩余空间。
         # 反过来的话（先 pack 表格 expand=True）红字规则和"执行合并"会被挤出
         # 可见区——v5.12.0 实测就是这个现象：用户看不到合并按钮。
-        warn = tk.Label(
-            self, justify="left", anchor="w", fg="#b71c1c", bg="#fdecea",
-            padx=8, pady=6, wraplength=1180,
-            text=("合并规则：先按快照的父子关系判断——一边落后就快进；两边都改过就生成"
+        warn = widgets.label(
+            self, "合并规则：先按快照的父子关系判断——一边落后就快进；两边都改过就生成"
                   "合并快照（两个父：target 原 HEAD + source 原 HEAD），"
                   "随后两个库同步成一致。\n"
                   "历史不会丢：source 独有的进展作为合并快照的第二父保留下来。"
                   "删除一律算冲突，必须逐条裁决；"
-                  "执行前自动备份两个库（.backup_日期_时间.db）。"))
-        warn.pack(side="bottom", fill="x", padx=8, pady=(0, 6))
+                  "执行前自动备份两个库（.backup_日期_时间.db）。",
+            justify="left", anchor="w", fg=P["DANGER"],
+            bg=P["DANGER_SOFT"], padx=theme.px(self, 10),
+            pady=theme.px(self, 6),
+            wraplength=theme.px(self, 1180))
+        warn.pack(side="bottom", fill="x", padx=pad,
+                  pady=(0, theme.px(self, 6)))
 
-        bottom = tk.Frame(self, padx=8, pady=8)
-        bottom.pack(side="bottom", fill="x")
+        bottom = tk.Frame(self, bg=P["BG"])
+        bottom.pack(side="bottom", fill="x", padx=pad,
+                    pady=(0, theme.px(self, 8)))
         tk.Checkbutton(
             bottom, variable=self.ack_var,
-            text="我已理解：执行会生成合并快照，并把两个库同步成一致"
+            text="我已理解：执行会生成合并快照，并把两个库同步成一致",
+            bg=P["BG"], fg=P["TEXT"], activebackground=P["BG"],
+            activeforeground=P["TEXT"], selectcolor=P["SURFACE"],
+            highlightthickness=0, bd=0,
+            font=theme.font_spec(self)
         ).pack(side="left")
-        self.apply_btn = tk.Button(
-            bottom, text="执行合并", bg="#b71c1c", fg="white",
-            command=self._apply)
+        self.apply_btn = widgets.button(bottom, "执行合并", self._apply,
+                                        kind="danger")
         self.apply_btn.pack(side="right")
-        self.status = tk.Label(bottom, text="尚未生成计划", anchor="w")
-        self.status.pack(side="left", padx=12)
+        self.status = widgets.label(bottom, "尚未生成计划", kind="muted",
+                                    anchor="w")
+        self.status.pack(side="left", padx=theme.px(self, 12))
 
-        mid = tk.Frame(self, padx=8, pady=6)
-        mid.pack(fill="both", expand=True)
+        mid = widgets.card(self)
+        mid.pack(fill="both", expand=True, padx=pad,
+                 pady=(0, theme.px(self, 8)))
         cols = ("id", "type", "project", "detail", "state")
         self.tree = ttk.Treeview(mid, columns=cols, show="headings",
                                  selectmode="extended", height=16)
+        widgets.configure_tree(self.tree)
         for c, h, w in (("id", "动作", 60), ("type", "类型", 170),
                         ("project", "项目", 200), ("detail", "说明", 520),
                         ("state", "裁决", 150)):
             self.tree.heading(c, text=h)
-            self.tree.column(c, width=w, anchor="w")
+            self.tree.column(c, width=theme.px(self, w), anchor="w")
         ysb = ttk.Scrollbar(mid, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=ysb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         ysb.pack(side="right", fill="y")
-        self.tree.tag_configure("conflict", foreground="#b71c1c")
-        self.tree.tag_configure("auto", foreground="#555555")
+        self.tree.tag_configure("conflict", foreground=P["DANGER"])
+        self.tree.tag_configure("auto", foreground=P["MUTED"])
 
     def _pick_target(self) -> None:
         path = filedialog.askopenfilename(
@@ -328,6 +341,7 @@ class MergeApp(tk.Tk):
 
 
 def run_gui(default_target: str | None = None) -> int:
+    theme.bootstrap()
     app = MergeApp(default_target)
     app.mainloop()
     return 0

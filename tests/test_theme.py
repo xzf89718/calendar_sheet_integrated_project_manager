@@ -61,6 +61,21 @@ def test_bootstrap_noop_off_windows():
     assert theme.bootstrap() is False
 
 
+def test_tool_guis_use_theme_and_bootstrap():
+    """第三批：全部工具 GUI 都走统一主题，且真实入口在第一个 Tk 前 bootstrap。"""
+    import pathlib
+
+    tools = pathlib.Path(__file__).resolve().parent.parent / \
+        "pm_workbench" / "tools"
+    guis = sorted(tools.rglob("*_gui.py"))
+    assert len(guis) >= 9, f"找到的工具 GUI 太少：{guis}"
+    for path in guis:
+        text = path.read_text(encoding="utf-8")
+        assert "gui_fonts" not in text, f"{path} 还在用旧 gui_fonts"
+        assert "theme.apply(" in text, f"{path} 没套统一主题"
+        assert "theme.bootstrap()" in text, f"{path} 入口没做高 DPI 引导"
+
+
 tk = pytest.importorskip("tkinter", reason="tkinter 不可用，跳过 GUI 用例")
 from tkinter import ttk
 _need_display = pytest.mark.skipif(
