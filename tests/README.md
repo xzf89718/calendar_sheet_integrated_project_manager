@@ -3,13 +3,13 @@
 > 规矩与审查流程在 [../docs/tasks/task_testing.md](../docs/tasks/task_testing.md)，
 > 这里只放"有哪些文件、怎么跑"。
 
-## 现状（2026-12-14，v6.30.0）
+## 现状（2026-12-14，v6.31.0）
 
-51 个测试文件、920 用例。Windows 本机全量：
+51 个测试文件、921 用例。Windows 本机全量：
 
 ```bash
 uv run python -m pytest tests/ -q
-# → 920 passed, 6 skipped ≈ 4 分钟（未装 --extra plot）
+# → 921 passed, 6 skipped ≈ 4 分钟（未装 --extra plot）
 ```
 
 5 个 skip：3 个 `matplotlib` 未安装（`uv sync --extra plot` 后消失）、
