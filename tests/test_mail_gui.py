@@ -207,3 +207,22 @@ def test_ask_password_persists_immediately(tmp_path, monkeypatch):
     saved = _json.loads(open(path, encoding="utf-8").read())
     assert saved["password"] == ""                 # 立刻清空
     assert saved["password_source"] == "keyring"
+
+
+# ---------- v6.31.0：mail GUI 接入统一主题（第二批） ----------
+def test_mail_window_uses_modern_theme(tmp_path, monkeypatch):
+    from tkinter import ttk
+
+    from pm_workbench.ui import theme
+
+    monkeypatch.setattr(mail_gui.mail_log, "read", lambda *a, **k: [])
+    monkeypatch.setattr(mail_gui.mail_log, "stats",
+                        lambda *a, **k: {"total": 0, "fail": 0})
+    app = mail_gui.MailWindow(_raw(tmp_path))
+    try:
+        app.update()
+        assert ttk.Style(app).theme_use() == "clam"
+        assert str(app.cget("bg")).lower() == theme.PALETTE["BG"].lower()
+        assert app._cfg_canvas is not None
+    finally:
+        app.destroy()

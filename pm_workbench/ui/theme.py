@@ -238,6 +238,15 @@ def _apply_skin(root: Any, style: ttk.Style, font: dict,
               foreground=[("readonly", P["TEXT"])],
               selectbackground=[("readonly", P["SURFACE"])],
               selectforeground=[("readonly", P["TEXT"])])
+    style.configure("TNotebook", background=P["BG"], borderwidth=0,
+                    tabmargins=(px(root, 4), px(root, 4), 0, 0))
+    style.configure("TNotebook.Tab", background=P["SURFACE_ALT"],
+                    foreground=P["MUTED"], borderwidth=0,
+                    padding=(px(root, 16), px(root, 8)),
+                    font="TkDefaultFont")
+    style.map("TNotebook.Tab",
+              background=[("selected", P["SURFACE"])],
+              foreground=[("selected", P["TEXT"])])
     style.configure("TCheckbutton", background=P["BG"],
                     foreground=P["TEXT"], focuscolor=P["BG"])
     style.map("TCheckbutton", background=[("active", P["BG"])])

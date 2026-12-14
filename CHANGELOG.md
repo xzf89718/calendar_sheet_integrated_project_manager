@@ -2,6 +2,16 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.31.0**（2026-12-14，GUI 现代化第二批：mail 配置与流水账界面）
+  - `mail_gui` 接入统一主题：`theme.apply(self, "mail", skin=True)` + 高 DPI 引导
+    （`run_gui()` 建窗前 `theme.bootstrap()`）；Notebook 页签、配置表单、流水账、
+    日报预览统一卡片/按钮/输入框样式。
+  - 配置页放进可滚动容器（高 DPI / 小屏不裁切）；流水账工具条与统计标签、日志框
+    配滚动条；保存/预览/测试连接按钮分主次。
+  - 新增 `tests/test_mail_gui.py::test_mail_window_uses_modern_theme`；既有
+    校验/备份/密码不落盘/日志过滤用例全部保持。
+  - `ui/theme.py` 补 `TNotebook` / `TNotebook.Tab` 样式。
+
 - **v6.30.0**（2026-12-14，GUI 现代化第一批：主程序界面 + 主题层）
   - **主题层**：新增 `pm_workbench/ui/theme.py`（浅色现代色板 `PALETTE`、字体、
     ttk `clam` 样式、tk 选项库默认值、DPI 缩放 `px()` / `bootstrap()`）与

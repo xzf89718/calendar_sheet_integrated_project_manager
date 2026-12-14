@@ -1,6 +1,6 @@
 # 任务：GUI 现代化（主题层 / DPI / 控件外观）
 
-> 最后核对：2026-12-14（v6.30.0）
+> 最后核对：2026-12-14（v6.31.0）
 > 验证方式：`uv run python -m pytest tests/test_theme.py tests/test_gui_layout.py tests/test_view_modes.py tests/test_editor_wheel.py -q` + 人工看主窗口截图
 > 用途：给现有 Tk 界面套统一现代主题、改窗口外观、加新窗口样式时必读；不适用（改数据/业务逻辑）时去对应 task。
 > 相关红线：AGENTS ①-6（注释三层）、①-7（测试不碰真实 db/json）、①-13（配置校验单一来源）
@@ -14,7 +14,7 @@
 | 批次 | 范围 | 状态 |
 |---|---|---|
 | 第一批 | 主程序 GUI：`theme.py` / `widgets.py` / `app.py` / `calendar_gui.py` / `editor.py` / `reader.py` / `dialogs.py` + DPI 感知 | **v6.30.0 完成** |
-| 第二批 | `pm_workbench/tools/mail/mail_gui.py` | 待做 |
+| 第二批 | `pm_workbench/tools/mail/mail_gui.py` | **v6.31.0 完成** |
 | 第三批 | 其余工具 GUI：7 个 `db_*`、`weekreport_clean`、`quick_config/edit_gui`、`show_icon` 闪屏 | 待做 |
 
 ## 2. 两个模块的职责
