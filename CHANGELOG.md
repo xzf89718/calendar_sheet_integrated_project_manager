@@ -13,8 +13,12 @@
   - 修复：高 DPI / 窄窗下「索引搜正文」消失、导出周报/搜索/周报模式被裁切的问题。
   - 重拍 `figure/main_window.png`；`docs/features.md` 与 `pm_workbench/ui/README.md`
     同步菜单栏说明。
-  - 测试：新增 `test_menubar_carries_low_freq_actions` 与
-    `test_toolbar_controls_visible_at_900`；视图切换用例适配菜单栏常驻。
+  - 「帮助 → 关于本软件…」：显示项目图标、项目名、版本、开源协议（MIT）与
+    作者邮箱 zifeng.xu@foxmail.com（可一键复制），并提示欢迎 BUG 上报、功能建议、
+    捐赠与模板定制咨询。
+  - 测试：新增 `test_menubar_carries_low_freq_actions`、
+    `test_toolbar_controls_visible_at_900`、`test_help_about_shows_author_icon_and_version`；
+    视图切换用例适配菜单栏常驻。
 
 - **v6.32.0**（2026-12-14，GUI 现代化第三批：其余工具 GUI）
   - 6 个 `db_*`（copy / append / split / assign / recycled / merge）、`weekreport_clean`、

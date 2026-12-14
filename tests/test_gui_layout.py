@@ -469,6 +469,46 @@ def test_menubar_carries_low_freq_actions(app):
         app._mi_wk_export, "state")) == "disabled"
 
 
+def test_help_about_shows_author_icon_and_version(app):
+    """v6.33.0：帮助菜单有「关于本软件」——图标、项目名、版本、联系方式、捐赠说明。"""
+    from pm_workbench.core import diag
+
+    from pm_workbench.ui import app as _gui
+
+    assert "关于本软件…" in _menu_labels(app._menu_help)
+    app._open_about()
+    app.update()
+    app.update_idletasks()
+    dlg = app._about_win
+    assert dlg is not None and dlg.winfo_exists()
+    labels = _labels(dlg)
+    text = "\n".join(str(w.cget("text")) for w in labels)
+    assert _gui.CFG.product_name in text
+    assert "版本" in text and (diag.app_version() or "未知") in text
+    entries = []
+
+    def _walk(w):
+        for c in w.winfo_children():
+            if c.winfo_class() == "Entry":
+                entries.append(c)
+            _walk(c)
+
+    _walk(dlg)
+    assert any(str(e.get()) == _gui.ABOUT_EMAIL for e in entries)
+    assert "BUG" in text and "捐赠" in text
+    assert any(str(w.cget("image")) for w in labels), "应显示项目图标"
+    copy_btn = _find_button(dlg, "复制邮箱")
+    assert copy_btn is not None
+    copy_btn.invoke()
+    app.update()
+    assert app.clipboard_get() == _gui.ABOUT_EMAIL
+    close_btn = _find_button(dlg, "关闭")
+    assert close_btn is not None
+    close_btn.invoke()
+    app.update_idletasks()
+    assert app._about_win is None
+
+
 def test_toolbar_controls_visible_at_900(app):
     """v6.33.0：固定分组 + 右组先打包——900 逻辑像素下也无按钮被挤掉/裁字。"""
     assert app.fts_var is not None

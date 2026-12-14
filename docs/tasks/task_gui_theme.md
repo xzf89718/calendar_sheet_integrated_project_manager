@@ -16,7 +16,7 @@
 | 第一批 | 主程序 GUI：`theme.py` / `widgets.py` / `app.py` / `calendar_gui.py` / `editor.py` / `reader.py` / `dialogs.py` + DPI 感知 | **v6.30.0 完成** |
 | 第二批 | `pm_workbench/tools/mail/mail_gui.py` | **v6.31.0 完成** |
 | 第三批 | 其余工具 GUI：6 个 `db_*`、`weekreport_clean`、`quick_config/edit_gui`（`show_icon` 闪屏是纯图标，不重画外观） | **v6.32.0 完成** |
-| 追加 | 主窗口工具条减负：低频动作迁入顶部菜单栏（文件/视图/工具/帮助），右组（搜索 + 索引搜正文）先打包固定 | **v6.33.0 完成** |
+| 追加 | 主窗口工具条减负：低频动作迁入顶部菜单栏（文件/视图/工具/帮助），右组（搜索 + 索引搜正文）先打包固定；帮助 → 关于本软件（图标/版本/作者联系方式/捐赠说明） | **v6.33.0 完成** |
 
 ## 2. 两个模块的职责
 
