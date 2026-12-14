@@ -116,8 +116,79 @@ class WorkbenchWindow(tk.Tk):
         self._fav_dialog: Any = None
         # 视图切换要保住的状态（搜索词 / 列筛选 / 排序 / FTS 勾选），见 _capture_view_state
         self._view_state: dict = {}
+        self._build_menubar()
         self._apply_view_title()
         self._build_view_body()
+
+    # 顶部菜单栏：低频动作用菜单承载，工具条只留高频按钮（v6.33.0）
+    def _build_menubar(self) -> None:
+        P = theme.PALETTE
+        mkw: dict[str, Any] = {
+            "tearoff": 0, "bg": P["SURFACE"], "fg": P["TEXT"],
+            "activebackground": P["SELECTION"],
+            "activeforeground": P["SELECTION_FG"],
+            "disabledforeground": P["DISABLED_FG"],
+            "bd": 0, "relief": "flat", "font": theme.font_spec(self),
+        }
+        menubar = tk.Menu(self, **mkw)
+        self.menubar = menubar
+
+        file_m = tk.Menu(menubar, **mkw)
+        file_m.add_command(label="新建项目", accelerator="Ctrl+N",
+                           command=self._new_project)
+        file_m.add_command(label="导入…", accelerator="Ctrl+I",
+                           command=self._import)
+        file_m.add_command(label="导出…", accelerator="Ctrl+S",
+                           command=self._export)
+        file_m.add_separator()
+        file_m.add_command(label="导出周报…", command=self._export_weekly,
+                           state="disabled")
+        self._mi_wk_export = int(file_m.index("end") or 0)
+        self.menu_wk_export = file_m
+        menubar.add_cascade(label="文件", menu=file_m)
+        self._menu_file = file_m
+
+        view_m = tk.Menu(menubar, **mkw)
+        view_m.add_command(label="刷新", accelerator="F5",
+                           command=self.reload)
+        view_m.add_command(label="周报模式", command=self._menu_toggle_mode)
+        self._mi_mode = int(view_m.index("end") or 0)
+        self.menu_mode = view_m
+        menubar.add_cascade(label="视图", menu=view_m)
+        self._menu_view = view_m
+
+        tool_m = tk.Menu(menubar, **mkw)
+        tool_m.add_command(label="今日推送", command=self._notify_now)
+        tool_m.add_command(label="备份", accelerator="Ctrl+B",
+                           command=self._backup)
+        menubar.add_cascade(label="工具", menu=tool_m)
+        self._menu_tool = tool_m
+
+        help_m = tk.Menu(menubar, **mkw)
+        help_m.add_command(label="快捷键", accelerator="F1",
+                           command=self._hot_help)
+        menubar.add_cascade(label="帮助", menu=help_m)
+        self._menu_help = help_m
+
+        self.configure(menu=menubar)
+        self._sync_menu_state()
+
+    def _sync_menu_state(self) -> None:
+        if not hasattr(self, "_menu_view"):
+            return
+        weekly = getattr(self, "mode", "followup") == "weekly"
+        cal = getattr(self, "view", "aggregate") == "calendar"
+        self._menu_view.entryconfigure(
+            self._mi_mode, label="跟进表模式" if weekly else "周报模式",
+            state="disabled" if cal else "normal")
+        self._menu_file.entryconfigure(
+            self._mi_wk_export,
+            state="normal" if (weekly and not cal) else "disabled")
+
+    def _menu_toggle_mode(self) -> None:
+        if self.view == "calendar" or not hasattr(self, "tree"):
+            return
+        self._toggle_mode()
 
     # 标题栏带视图标注：切换视图时重算，避免"界面怎么变了"的困惑
     def _apply_view_title(self) -> None:
@@ -125,6 +196,7 @@ class WorkbenchWindow(tk.Tk):
         self._base_title = CFG.product_name + (
             f" \u2014\u2014 [{_mark}]" if _mark else "")
         self.title(self._base_title)   # 收藏夹模式时标题栏再追加夹名
+        self._sync_menu_state()
 
     # 按 self.view 建"视图相关"的全部部件。视图切换（v6.25.0）靠拆了重建，
     # 所以这里只放"随视图变化"的部分：数据库连接、字体、收藏夹状态都不动。
@@ -226,6 +298,8 @@ class WorkbenchWindow(tk.Tk):
         for key in list(getattr(self, "_after_ids", {})):
             self._after_drop(key)
         for w in self.winfo_children():
+            if w is getattr(self, "menubar", None):
+                continue                  # 菜单栏挂在窗口上，重建视图时不拆
             w.destroy()
         self.cal = None
         self.view = view
@@ -295,65 +369,23 @@ class WorkbenchWindow(tk.Tk):
     def _build_buttons(self) -> None:
         # ---- 工具条：先于列表打包，保证任何情况下底部按钮都在 ----
         P = theme.PALETTE
-        gap = theme.px(self, 4)
-        sep_pad = theme.px(self, 6)
+        gap = theme.px(self, 3)
+        sep_pad = theme.px(self, 4)
         toolbar = widgets.card(self)
-        toolbar.pack(fill="x", padx=theme.px(self, 12),
+        toolbar.pack(fill="x", padx=theme.px(self, 10),
                      pady=(theme.px(self, 6), theme.px(self, 8)))
         btns = tk.Frame(toolbar, bg=P["SURFACE"])
-        btns.pack(fill="x", padx=theme.px(self, 10),
+        btns.pack(fill="x", padx=theme.px(self, 8),
                   pady=theme.px(self, 8))
 
         def sep() -> None:
             tk.Frame(btns, bg=P["BORDER"], width=1).pack(
                 side="left", fill="y", padx=sep_pad, pady=theme.px(self, 2))
 
-        # 第一组：新建 / 导入 / 导出
-        self.new_btn = widgets.button(btns, "新建项目", self._new_project,
-                                      kind="primary")
-        self.new_btn.pack(side="left", padx=gap)
-        self.import_btn = widgets.button(btns, "导入", self._import)
-        self.import_btn.pack(side="left", padx=gap)
-        self.export_btn = widgets.button(btns, "导出", self._export)
-        self.export_btn.pack(side="left", padx=gap)
-        sep()
-        # 第二组：查看 / 筛选 / 收藏夹
-        widgets.button(btns, "查看/跟进",
-                       self._open_selected).pack(side="left", padx=gap)
-        self.closed_btn = widgets.button(btns, "显示已关闭",
-                                         self._toggle_closed)
-        self.closed_btn.pack(side="left", padx=gap)
-        widgets.button(btns, "清除筛选",
-                       self._clear_filters).pack(side="left", padx=gap)
-        # 收藏夹（v2.7.0，仅 fields.json 的 favorites.enabled=true 显示）
-        if CFG.favorites_enabled:
-            self.fav_var = tk.StringVar()
-            self.fav_btn = widgets.button(btns, CFG.favorites_label,
-                                          self._open_favorites)
-            self.fav_btn.pack(side="left", padx=gap)
-            # 模式横幅（状态 + 移出 + 退出）建在分页行里，与
-            # "共 N 条"同一行（v2.7.2）：小窗口下不会像独立一行那样
-            # 被挤出可视区。默认不打包，进入模式时显示
-            self.bind("<Control-KeyPress>", self._fav_hotkey)
-        self.bind("<Alt-KeyPress>", self._fav_rule_hotkey)
-        sep()
-        # 第三组：推送 / 刷新 / 备份 / 周报
-        widgets.button(btns, "今日推送",
-                       self._notify_now).pack(side="left", padx=gap)
-        widgets.button(btns, "刷新",
-                       self.reload).pack(side="left", padx=gap)
-        widgets.button(btns, "备份",
-                       self._backup).pack(side="left", padx=gap)
-        # 模式切换 + 周报导出（v1.4.0）
-        self.mode_btn = widgets.button(btns, "周报模式", self._toggle_mode)
-        self.mode_btn.pack(side="left", padx=gap)
-        self.wk_export_btn = widgets.button(btns, "导出周报",
-                                            self._export_weekly)
-        self.wk_export_btn.pack(side="left", padx=gap)
-        self.wk_export_btn.config(state="disabled")
-        # 搜索按钮（最右）：点击弹出输入框，弹框开在按钮左侧
+        bpad = theme.px(self, 8)
+        # 右组先打包（搜索 + 索引搜正文）：固定占位，窗口变窄也永不被挤掉
         self.search_btn = widgets.button(btns, "搜索", self._open_search,
-                                         kind="soft")
+                                         kind="soft", padx=bpad)
         self.search_btn.pack(side="right", padx=gap)
         # 走全文索引搜正文/简述（v6.15.0）。默认关：保持原有"搜当前快照的列"语义。
         self.fts_var = tk.BooleanVar(value=bool(getattr(
@@ -366,6 +398,37 @@ class WorkbenchWindow(tk.Tk):
             highlightthickness=0, bd=0, cursor="hand2",
             state="normal" if getattr(CFG, "fts_enabled", True) else "disabled")
         self.fts_chk.pack(side="right", padx=theme.px(self, 6))
+
+        # 左组：新建 / 导入 / 导出
+        self.new_btn = widgets.button(btns, "新建项目", self._new_project,
+                                      kind="primary", padx=theme.px(self, 10))
+        self.new_btn.pack(side="left", padx=gap)
+        self.import_btn = widgets.button(btns, "导入", self._import,
+                                         padx=bpad)
+        self.import_btn.pack(side="left", padx=gap)
+        self.export_btn = widgets.button(btns, "导出", self._export,
+                                         padx=bpad)
+        self.export_btn.pack(side="left", padx=gap)
+        sep()
+        # 中组：查看 / 筛选 / 收藏夹
+        widgets.button(btns, "查看/跟进", self._open_selected,
+                       padx=bpad).pack(side="left", padx=gap)
+        self.closed_btn = widgets.button(btns, "显示已关闭",
+                                         self._toggle_closed, padx=bpad)
+        self.closed_btn.pack(side="left", padx=gap)
+        widgets.button(btns, "清除筛选", self._clear_filters,
+                       padx=bpad).pack(side="left", padx=gap)
+        # 收藏夹（v2.7.0，仅 fields.json 的 favorites.enabled=true 显示）
+        if CFG.favorites_enabled:
+            self.fav_var = tk.StringVar()
+            self.fav_btn = widgets.button(btns, CFG.favorites_label,
+                                          self._open_favorites, padx=bpad)
+            self.fav_btn.pack(side="left", padx=gap)
+            # 模式横幅（状态 + 移出 + 退出）建在分页行里，与
+            # "共 N 条"同一行（v2.7.2）：小窗口下不会像独立一行那样
+            # 被挤出可视区。默认不打包，进入模式时显示
+            self.bind("<Control-KeyPress>", self._fav_hotkey)
+        self.bind("<Alt-KeyPress>", self._fav_rule_hotkey)
         self.search_var = tk.StringVar()
         # 防抖：停手 300ms 后才过滤。输入法合成期间界面不动，
         # 避免 Tk+中文IME 的合成串被重绘打断（按"-"吐出旧文字的病根）
@@ -830,9 +893,7 @@ class WorkbenchWindow(tk.Tk):
             dlg = getattr(self, "_fav_dialog", None)
             if dlg is not None and dlg.winfo_exists():
                 dlg.add_btn.config(state=st)
-        self.wk_export_btn.config(
-            state="normal" if weekly else "disabled")
-        self.mode_btn.config(text="跟进表模式" if weekly else "周报模式")
+        self._sync_menu_state()
 
     # ---------- 日历供给（按模式分流） ----------
     def _cal_entries(self, year: int, month: int)-> Any:
