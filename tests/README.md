@@ -3,13 +3,13 @@
 > 规矩与审查流程在 [../docs/tasks/task_testing.md](../docs/tasks/task_testing.md)，
 > 这里只放"有哪些文件、怎么跑"。
 
-## 现状（2026-12-11，v6.29.0）
+## 现状（2026-12-14，v6.30.0）
 
-50 个测试文件、900+ 用例。Windows 本机全量：
+51 个测试文件、920 用例。Windows 本机全量：
 
 ```bash
 uv run python -m pytest tests/ -q
-# → 911 passed, 5 skipped ≈ 4 分钟（未装 --extra plot）
+# → 920 passed, 6 skipped ≈ 4 分钟（未装 --extra plot）
 ```
 
 5 个 skip：3 个 `matplotlib` 未安装（`uv sync --extra plot` 后消失）、
@@ -27,6 +27,7 @@ uv run python -m pytest tests/ -q
 | 邮件 | `test_mail_*.py`（remote / digest / log / gui / keyring / config_core） | 远程指令、日报零项目信息、流水账打码、GUI 配置器、凭据 |
 | 主程序 | `test_main_cli.py` / `test_workbench_ui.py` / `test_gui_layout.py` / `test_view_modes.py` / `test_editor_wheel.py` / `test_smart_favorites.py` | CLI 全链路、三视图、布局防回归、收藏夹规则、编辑器滚轮 |
 | 基础设施 | `test_code_style.py` / `test_errors.py` / `test_console_io.py` / `test_diag.py` / `test_runlog_mailer.py` / `test_big_files_guard.py` / `test_manual_pdf.py` / `test_show_icon.py` | 注释/注解规矩、错误文案、编码、诊断包、运行日志、大文件红线、手册 PDF、图标 |
+| 主题层 | `test_theme.py` | 色板、DPI 缩放、clam/ttk、tk 选项库、控件构造器、斑马纹 |
 | 手动冒烟 | `smoke.py`（不入 pytest） | 发布前：启动→翻页→搜索→收藏夹→导出→截图 |
 
 ## 怎么跑
@@ -62,6 +63,8 @@ xvfb-run -a uv run python -m pytest tests/ -q
   （v6.29.1）——这样开发者本机把仓库当数据目录用（自有 fields.json / sales_pm.db /
   mail.json）时，测试照跑。产品配置本身的合法性由 `test_config` 与
   `test_quick_config_parse` 直接读仓库文件保证。**改产品默认字段时，记得同步这个冻结副本**。
+- GUI 外观统一走 `pm_workbench/ui/theme.py` + `widgets.py`（配色/DPI/按钮/卡片），
+  别在窗口里写散落色值；规矩见 `docs/tasks/task_gui_theme.md`。
 - GUI 用例：禁 `sleep`，断言只用 `winfo`/`pack_slaves` 几何；
   `messagebox` 必须打桩，否则无窗口管理器时永久阻塞；Windows 需 `update()`。
 - 双平台雷区：窗口映射、文件编码（ini/源码保持 ASCII 或显式 `encoding`）、

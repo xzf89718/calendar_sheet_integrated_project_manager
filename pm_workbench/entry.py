@@ -230,6 +230,8 @@ def main(argv: Any = None)-> None:
         # fields.json 损坏：与校验器同源的错误清单，不弹窗、不建库
         print(_CFG_ERR, file=sys.stderr)
         raise SystemExit(1)
+    from pm_workbench.ui import theme
+    theme.bootstrap()                 # 闪屏也是 Tk 窗口：DPI 感知要在它之前声明
     from pm_workbench.ui.show_icon import gui_splash, resolve_show_icon
     if resolve_show_icon(args.show_icon, args.no_show_icon,
                          CFG.show_icon):

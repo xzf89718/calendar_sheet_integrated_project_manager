@@ -16,7 +16,8 @@ from pm_workbench.core.db import Database, SNAPSHOT_FIELDS, normalize_date as _n
 from pm_workbench.core.db import (validate_field_input, validate_snapshot_fields,
                 check_date_bounds)
 from pm_workbench.core.config import CFG
-from typing import Callable
+from pm_workbench.ui import theme, widgets
+from typing import Any, Callable
 
 # 全部由 fields.json 配置驱动
 LABELS = CFG.labels
@@ -77,21 +78,26 @@ class SnapshotEditor(tk.Toplevel):
         self.project_id = project_id
         self.on_saved = on_saved
         self.title("新建项目" if project_id is None else "编辑/添加跟进")
+        P = theme.PALETTE
+        self.configure(bg=P["BG"])
         eui = CFG.editor_ui
-        self.geometry(f"{eui.get('width', 840)}x{eui.get('height', 940)}")
+        self.geometry(f"{theme.px(self, eui.get('width', 840))}"
+                      f"x{theme.px(self, eui.get('height', 940))}")
         self.vars: dict[str, tk.StringVar] = {}
         self.texts: dict[str, tk.Text] = {}
         self._build()
         self.grab_set()
 
     def _build(self) -> None:
+        P = theme.PALETTE
+        pad = theme.px(self, 16)
         # 可滚动外框：Canvas + 右侧滚动条
-        canvas = tk.Canvas(self, highlightthickness=0)
+        canvas = tk.Canvas(self, highlightthickness=0, bg=P["BG"])
         vsb = tk.Scrollbar(self, orient="vertical", command=canvas.yview)
         canvas.configure(yscrollcommand=vsb.set)
         vsb.pack(side="right", fill="y")
         canvas.pack(side="left", fill="both", expand=True)
-        frm = tk.Frame(canvas, padx=12, pady=12)
+        frm = tk.Frame(canvas, padx=pad, pady=pad, bg=P["BG"])
         win = canvas.create_window((0, 0), window=frm, anchor="nw")
         frm.bind("<Configure>", lambda e: canvas.configure(
             scrollregion=canvas.bbox("all")))
@@ -105,12 +111,22 @@ class SnapshotEditor(tk.Toplevel):
 
         self.frm = frm
         r = 0
+        row_pad = theme.px(self, 4)
+        entry_opts: dict[str, Any] = {
+            "bg": P["SURFACE"], "fg": P["TEXT"],
+            "insertbackground": P["TEXT"], "relief": "flat", "bd": 0,
+            "highlightthickness": 1,
+            "highlightbackground": P["BORDER"],
+            "highlightcolor": P["ACCENT"],
+        }
         # 预填当前值（编辑跟随时）
         cur = (self.db.get_current(self.project_id)
                if self.project_id else None)
         for f in SNAPSHOT_FIELDS:
-            tk.Label(frm, text=LABELS[f]).grid(row=r, column=0, sticky="nw",
-                                               pady=2)
+            tk.Label(frm, text=LABELS[f], bg=P["BG"], fg=P["TEXT"],
+                     font=theme.font_spec(self)).grid(
+                row=r, column=0, sticky="nw", padx=(0, theme.px(self, 10)),
+                pady=row_pad)
             if cur is None or cur[f] is None:
                 # 新建预填优先级：字段 default > choice 建议值第一个 > 空
                 if f in CFG.field_defaults:
@@ -122,9 +138,18 @@ class SnapshotEditor(tk.Toplevel):
             else:
                 val = str(cur[f])
             if f in TEXT_FIELDS:
-                w: tk.Widget = tk.Frame(frm)   # Text + 专属滚动条
+                w: tk.Widget = tk.Frame(frm, bg=P["SURFACE"],
+                                        highlightthickness=1,
+                                        highlightbackground=P["BORDER"],
+                                        highlightcolor=P["ACCENT"],
+                                        bd=0)   # Text + 专属滚动条
                 txt = tk.Text(w, width=50, height=TEXT_FIELDS[f],
-                              wrap="word")
+                              wrap="word", bg=P["SURFACE"], fg=P["TEXT"],
+                              insertbackground=P["TEXT"], relief="flat",
+                              bd=0, highlightthickness=0,
+                              padx=theme.px(self, 6),
+                              pady=theme.px(self, 4),
+                              font=theme.font_spec(self))
                 sb = tk.Scrollbar(w, orient="vertical",
                                   command=txt.yview)
                 txt.configure(yscrollcommand=sb.set)
@@ -138,7 +163,7 @@ class SnapshotEditor(tk.Toplevel):
                 if val:
                     txt.insert("1.0", val)
                 self.texts[f] = txt
-                w.grid(row=r, column=1, sticky="nsew", pady=2)
+                w.grid(row=r, column=1, sticky="nsew", pady=row_pad)
                 r += 1
                 continue
             elif f in COMBO_FIELDS:
@@ -152,21 +177,24 @@ class SnapshotEditor(tk.Toplevel):
             else:
                 v = tk.StringVar(value=val)
                 self.vars[f] = v
-                w = tk.Entry(frm, textvariable=v, width=52)
-            w.grid(row=r, column=1, sticky="we", pady=2)
+                w = tk.Entry(frm, textvariable=v, width=52, **entry_opts)
+            w.grid(row=r, column=1, sticky="we", pady=row_pad)
             r += 1
-        tk.Label(frm, text="改动说明(可空,自动对比生成)").grid(
-            row=r, column=0, sticky="nw", pady=2)
+        tk.Label(frm, text="改动说明(可空,自动对比生成)", bg=P["BG"],
+                 fg=P["MUTED"], font=theme.font_spec(self)).grid(
+            row=r, column=0, sticky="nw", padx=(0, theme.px(self, 10)),
+            pady=row_pad)
         self.summary_var = tk.StringVar()
-        tk.Entry(frm, textvariable=self.summary_var, width=52).grid(
-            row=r, column=1, sticky="we", pady=2)
+        tk.Entry(frm, textvariable=self.summary_var, width=52,
+                 **entry_opts).grid(
+            row=r, column=1, sticky="we", pady=row_pad)
         r += 1
-        btns = tk.Frame(frm)
-        btns.grid(row=r, column=0, columnspan=2, pady=10)
-        tk.Button(btns, text="保存",
-                  command=self._save).pack(side="left", padx=5)
-        tk.Button(btns, text="取消",
-                  command=self.destroy).pack(side="left")
+        btns = tk.Frame(frm, bg=P["BG"])
+        btns.grid(row=r, column=0, columnspan=2, pady=theme.px(self, 14))
+        widgets.button(btns, "保存", self._save, kind="primary",
+                       padx=theme.px(self, 22)).pack(
+            side="left", padx=theme.px(self, 5))
+        widgets.button(btns, "取消", self.destroy).pack(side="left")
 
     def _field(self, f: str) -> str:
         if f in self.texts:

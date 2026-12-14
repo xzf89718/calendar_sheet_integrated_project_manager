@@ -6,13 +6,14 @@
 # 依赖：tkinter；不 import 业务模块（谁调用谁传文案）。
 # 约束：本模块只负责"怎么显示"，不判断"该不该报错"；文案一律由调用方给。
 import tkinter as tk
-from tkinter import ttk
 from typing import Any
+
+from pm_workbench.ui import theme, widgets
 
 
 def _wrap(parent: Any, text: str, width: int = 520) -> "tk.Label":
-    return tk.Label(parent, text=text, justify="left", anchor="w",
-                    wraplength=width)
+    return widgets.label(parent, text, justify="left", anchor="w",
+                         wraplength=width)
 
 
 # 同一个错误 5 分钟内只弹一次（v6.29.0）：滚动/重绘类 bug 会在一个循环里
@@ -41,32 +42,39 @@ def error(parent: Any, title: str, message: str, hint: str = "",
     win = tk.Toplevel(parent)
     win.title(title)
     win.transient(parent)
-    body = tk.Frame(win, padx=14, pady=12)
+    P = theme.PALETTE
+    win.configure(bg=P["BG"])
+    pad = theme.px(win, 16)
+    body = tk.Frame(win, padx=pad, pady=pad, bg=P["BG"])
     body.pack(fill="both", expand=True)
-    tk.Label(body, text="问题：", anchor="w", fg="#b00020").pack(fill="x")
-    _wrap(body, message).pack(fill="x", pady=(2, 8))
+    widgets.label(body, "问题：", kind="danger",
+                  font=theme.font_spec(win, bold=True)).pack(fill="x")
+    _wrap(body, message).pack(fill="x", pady=(theme.px(win, 2),
+                                              theme.px(win, 10)))
     if hint:
-        tk.Label(body, text="怎么办：", anchor="w",
-                 fg="#1565c0").pack(fill="x")
-        _wrap(body, hint).pack(fill="x", pady=(2, 8))
+        widgets.label(body, "怎么办：", kind="accent",
+                      font=theme.font_spec(win, bold=True)).pack(fill="x")
+        _wrap(body, hint).pack(fill="x", pady=(theme.px(win, 2),
+                                               theme.px(win, 10)))
 
     full = f"{title}\n问题：{message}\n"
     if hint:
         full += f"怎么办：{hint}\n"
     if detail:
         full += f"\n--- 详情 ---\n{detail}"
-    bar = tk.Frame(body)
-    bar.pack(fill="x", pady=(6, 0))
+    bar = tk.Frame(body, bg=P["BG"])
+    bar.pack(fill="x", pady=(theme.px(win, 6), 0))
 
     def copy() -> None:
         win.clipboard_clear()
         win.clipboard_append(full)
         copied.config(text="已复制")
 
-    copied = tk.Label(bar, text="", fg="#2e7d32")
-    tk.Button(bar, text="复制详情", command=copy).pack(side="left")
-    copied.pack(side="left", padx=8)
-    tk.Button(bar, text="关闭", command=win.destroy).pack(side="right")
+    copied = widgets.label(bar, "", kind="success")
+    widgets.button(bar, "复制详情", copy).pack(side="left")
+    copied.pack(side="left", padx=theme.px(win, 8))
+    widgets.button(bar, "关闭", win.destroy,
+                   kind="primary").pack(side="right")
     win.update_idletasks()
     win.geometry(f"+{parent.winfo_rootx() + 60}"
                  f"+{parent.winfo_rooty() + 80}")
@@ -80,10 +88,14 @@ def info(parent: Any, title: str, message: str) -> None:
     win = tk.Toplevel(parent)
     win.title(title)
     win.transient(parent)
-    tk.Label(win, text=message, justify="left", anchor="w",
-             wraplength=460, padx=14, pady=12).pack(fill="both",
-                                                    expand=True)
-    ttk.Button(win, text="知道了", command=win.destroy).pack(pady=(0, 10))
+    P = theme.PALETTE
+    win.configure(bg=P["BG"])
+    pad = theme.px(win, 16)
+    widgets.label(win, message, justify="left", anchor="w",
+                  wraplength=460, padx=pad, pady=pad).pack(
+        fill="both", expand=True)
+    widgets.button(win, "知道了", win.destroy,
+                   kind="primary").pack(pady=(0, theme.px(win, 10)))
     try:
         win.grab_set()
     except tk.TclError:
@@ -96,21 +108,23 @@ def confirm_destructive(parent: Any, title: str, message: str,
     win = tk.Toplevel(parent)
     win.title(title)
     win.transient(parent)
+    P = theme.PALETTE
+    win.configure(bg=P["BG"])
+    pad = theme.px(win, 16)
     result = {"ok": False}
-    tk.Label(win, text=message, justify="left", anchor="w",
-             wraplength=460, padx=14, pady=12).pack(fill="both",
-                                                    expand=True)
-    bar = tk.Frame(win)
-    bar.pack(fill="x", padx=14, pady=(0, 12))
+    widgets.label(win, message, justify="left", anchor="w",
+                  wraplength=460, padx=pad, pady=pad).pack(
+        fill="both", expand=True)
+    bar = tk.Frame(win, bg=P["BG"])
+    bar.pack(fill="x", padx=pad, pady=(0, theme.px(win, 12)))
 
     def ok() -> None:
         result["ok"] = True
         win.destroy()
 
-    tk.Button(bar, text=confirm_text, bg="#c62828", fg="white",
-              command=ok).pack(side="right")
-    cancel = tk.Button(bar, text="取消", command=win.destroy)
-    cancel.pack(side="right", padx=8)
+    widgets.button(bar, confirm_text, ok, kind="danger").pack(side="right")
+    cancel = widgets.button(bar, "取消", win.destroy)
+    cancel.pack(side="right", padx=theme.px(win, 8))
     cancel.focus_set()
     win.bind("<Escape>", lambda e: win.destroy())
     try:

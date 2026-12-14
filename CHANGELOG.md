@@ -2,6 +2,27 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.30.0**（2026-12-14，GUI 现代化第一批：主程序界面 + 主题层）
+  - **主题层**：新增 `pm_workbench/ui/theme.py`（浅色现代色板 `PALETTE`、字体、
+    ttk `clam` 样式、tk 选项库默认值、DPI 缩放 `px()` / `bootstrap()`）与
+    `ui/widgets.py`（按钮/标签/卡片构造器，仍返回 `tk.Button`/`tk.Label`）。
+    **零新依赖**；`fields.json` 既有 `ui.*` 字号/行高/窗口配置继续生效，不加新键。
+  - **高 DPI**：入口（`entry.py` GUI 路径、`ui/app.py:run()`）在第一个 Tk 窗口前
+    声明 Per-Monitor V2 感知；窗口尺寸/行高/间距/字号按 `winfo_fpixels("1i")/96`
+    缩放，100%/125%/150% 下不裁切。测试进程不调用 `bootstrap()`，几何断言稳定。
+  - **主窗口**：工具条卡片化（新建/导入导出/查看筛选/推送备份/周报分组 + 分隔线）、
+    主/次按钮配色与悬停态、状态栏式分页行、表格斑马纹与统一表头、空状态居中提示、
+    日历控件现代化（表头、边框、今日高亮）、搜索/筛选/模板/周报/收藏夹/快捷键弹窗
+    统一间距与按钮层级。
+  - **编辑器 / 详情 / 错误弹窗**：表单控件统一样式（扁平输入框 + 焦点环）、
+    分区标题、主/次/危险按钮；详情窗卡片化、时间线样式；错误弹窗配色与按钮重排。
+  - **测试**：新增 `tests/test_theme.py`（DPI 缩放、色板、主题应用、控件构造、斑马纹）
+    与 `tests/test_gui_layout.py::test_main_window_uses_modern_theme`；既有 GUI 布局
+    用例未放宽（`lrow` 钉底、视图切换、编辑器滚轮等全部保持）。
+  - **后续批次**：第二批 `mail_gui`；第三批其余工具 GUI（7 个 `db_*`、
+    `weekreport_clean`、`quick_config/edit_gui`、`show_icon`）。规矩见
+    `docs/tasks/task_gui_theme.md`。
+
 - **v6.29.0**（2026-12-10，错误处理三批一起：P0 + P1 + P2）
   - **P0-1 回收站确认**：`db_recycled --purge/--empty` 现在交互问 `y/N`，
     非交互必须 `--yes`（AGENTS ② 那条"无二次确认"的欠账补上）

@@ -14,6 +14,7 @@ import sqlite3
 from pm_workbench.core.db import Database, SNAPSHOT_FIELDS
 from pm_workbench.core.config import CFG
 from pm_workbench.ui.editor import SnapshotEditor, LABELS, _canvas_wheel
+from pm_workbench.ui import theme, widgets
 from typing import Callable
 
 DIFF_IGNORE = {"id", "project_id", "snapshot_at", "changed_by",
@@ -41,30 +42,41 @@ class ProjectReader(tk.Toplevel):
         self.grab_set()
 
     def _build(self) -> None:
-        self.geometry("1300x760")      # 默认窗口更宽，富余宽度全给当前状态
-        root = tk.Frame(self, padx=8, pady=8)
+        P = theme.PALETTE
+        self.configure(bg=P["BG"])
+        self.geometry(f"{theme.px(self, 1300)}x{theme.px(self, 760)}")
+        root = tk.Frame(self, padx=theme.px(self, 10),
+                        pady=theme.px(self, 10), bg=P["BG"])
         root.pack(fill="both", expand=True)
         # 查看历史版本时的横幅（默认隐藏）：停靠在整个内容区最上方、
         # 独占一行。不放左侧面板里——pack_forget 后再 pack 会排到
         # 滚动画布之后，被 expand 画布挤得占位半页（v2.7.3 修复）。
         # 每次显示都用 before= 钉回最顶，与左右分栏互不挤压。
-        self.banner = tk.Frame(root, bg="#fff8e1")
-        self.banner_lbl = tk.Label(self.banner, bg="#fff8e1", fg="#8d6e00")
-        self.banner_lbl.pack(side="left", padx=6)
-        tk.Button(self.banner, text="回到最新", command=self._show_latest
-                  ).pack(side="right", padx=6, pady=2)
+        self.banner = tk.Frame(root, bg=P["WARN_BG"],
+                               highlightthickness=1,
+                               highlightbackground=P["WARN_FG"], bd=0)
+        self.banner_lbl = tk.Label(self.banner, bg=P["WARN_BG"],
+                                   fg=P["WARN_FG"])
+        self.banner_lbl.pack(side="left", padx=theme.px(self, 8),
+                             pady=theme.px(self, 4))
+        widgets.button(self.banner, "回到最新", self._show_latest).pack(
+            side="right", padx=theme.px(self, 6), pady=theme.px(self, 3))
         self.viewing_hist = False
         # 左：当前状态（可滚动：文本再多也能滚到底部按钮）
-        left_wrap = tk.LabelFrame(root, text="当前状态", padx=6, pady=6)
+        left_wrap = widgets.card(root)
         self.left_wrap = left_wrap
         left_wrap.pack(side="left", fill="both", expand=True)
-        canvas = tk.Canvas(left_wrap, highlightthickness=0)
+        widgets.label(left_wrap, "当前状态", kind="subtitle").pack(
+            anchor="w", padx=theme.px(self, 10),
+            pady=(theme.px(self, 8), theme.px(self, 2)))
+        canvas = tk.Canvas(left_wrap, highlightthickness=0,
+                           bg=P["SURFACE"])
         vsb = tk.Scrollbar(left_wrap, orient="vertical",
                            command=canvas.yview)
         canvas.configure(yscrollcommand=vsb.set)
         vsb.pack(side="right", fill="y")
         canvas.pack(side="left", fill="both", expand=True)
-        left = tk.Frame(canvas)
+        left = tk.Frame(canvas, bg=P["SURFACE"])
         win = canvas.create_window((0, 0), window=left, anchor="nw")
         left.bind("<Configure>", lambda e: canvas.configure(
             scrollregion=canvas.bbox("all")))
@@ -76,59 +88,82 @@ class ProjectReader(tk.Toplevel):
         # 可滚动区：只有字段标签；按钮固定在面板底部，任何文本长度都可达
         self.cur_labels = {}     # 普通字段 -> Label
         self.cur_texts = {}      # 限高字段(max_lines) -> Text+滚动条
+        row_pad = theme.px(self, 3)
         for i, f in enumerate(SNAPSHOT_FIELDS):
-            tk.Label(left, text=LABELS[f], fg="#666666").grid(
-                row=i, column=0, sticky="nw", padx=4, pady=1)
+            widgets.label(left, LABELS[f], kind="muted", anchor="nw").grid(
+                row=i, column=0, sticky="nw", padx=theme.px(self, 8),
+                pady=row_pad)
             if f in CFG.max_lines:
                 # 限高显示：固定行数 + 竖向滚动条。
                 # width=4 是最小值，靠 column 权重拉伸到可视宽度——
                 # 不设 width 时 Text 默认索要 80 字符宽，超出画布被裁，
                 # 滚动条也会被顶出可视区（右截断/看不到条的真凶）
-                box = tk.Frame(left)
+                box = tk.Frame(left, bg=P["SURFACE"],
+                               highlightthickness=1,
+                               highlightbackground=P["BORDER"], bd=0)
                 box.columnconfigure(0, weight=1)
                 txt = tk.Text(box, height=CFG.max_lines[f], width=4,
-                              wrap="word", state="disabled",
-                              relief="sunken")
+                              wrap="word", state="disabled", relief="flat",
+                              bd=0, highlightthickness=0, bg=P["SURFACE"],
+                              fg=P["TEXT"], padx=theme.px(self, 6),
+                              pady=theme.px(self, 4),
+                              font=theme.font_spec(self))
                 sb = tk.Scrollbar(box, orient="vertical", command=txt.yview)
                 txt.configure(yscrollcommand=sb.set)
                 txt.grid(row=0, column=0, sticky="nsew")
                 sb.grid(row=0, column=1, sticky="ns")
-                box.grid(row=i, column=1, sticky="we", padx=4, pady=1)
+                box.grid(row=i, column=1, sticky="we",
+                         padx=theme.px(self, 8), pady=row_pad)
                 self.cur_texts[f] = txt
             else:
-                lbl = tk.Label(left, text="", wraplength=360,
-                               justify="left")
-                lbl.grid(row=i, column=1, sticky="w", padx=4, pady=1)
+                lbl = widgets.label(left, "", wraplength=theme.px(self, 360),
+                                    justify="left")
+                lbl.grid(row=i, column=1, sticky="w",
+                         padx=theme.px(self, 8), pady=row_pad)
                 self.cur_labels[f] = lbl
         # 按钮跟在字段后自然排布：长文本都有换行+限高兜底，内容高度
         # 有界，按钮始终够得着；失败原因下不再留大片空白
-        btns = tk.Frame(left)
+        btns = tk.Frame(left, bg=P["SURFACE"])
         btns.grid(row=len(SNAPSHOT_FIELDS), column=0, columnspan=2,
-                  sticky="w", pady=8)
-        tk.Button(btns, text="编辑/添加跟进",
-                  command=self._edit).pack(side="left", padx=4)
-        tk.Button(btns, text="删除项目", fg="#c62828",
-                  command=self._delete).pack(side="left", padx=4)
+                  sticky="w", pady=theme.px(self, 10), padx=theme.px(self, 8))
+        widgets.button(btns, "编辑/添加跟进", self._edit,
+                       kind="primary").pack(side="left",
+                                            padx=theme.px(self, 4))
+        widgets.button(btns, "删除项目", self._delete,
+                       kind="danger").pack(side="left", padx=theme.px(self, 4))
         # 右：快照时间线（固定自然宽度，富余宽度让给当前状态）
-        right = tk.LabelFrame(root, text="跟进历史（选择两条可对比）",
-                              padx=6, pady=6)
-        right.pack(side="left", fill="y", padx=(8, 0))
+        right = widgets.card(root)
+        right.pack(side="left", fill="y", padx=(theme.px(self, 10), 0))
+        widgets.label(right, "跟进历史（选择两条可对比）",
+                      kind="subtitle").pack(anchor="w",
+                                            padx=theme.px(self, 10),
+                                            pady=(theme.px(self, 8), 2))
         self.listbox = tk.Listbox(right, width=44, selectmode="extended",
-                                  exportselection=False)
-        self.listbox.pack(fill="both", expand=True)
-        btns = tk.Frame(right)
-        btns.pack(pady=4)
-        tk.Button(btns, text="查看选中版本",
-                  command=self._view_selected).pack(side="left", padx=4)
-        tk.Button(btns, text="对比选中两条",
-                  command=self._diff).pack(side="left", padx=4)
+                                  exportselection=False,
+                                  bg=P["SURFACE"], fg=P["TEXT"],
+                                  relief="flat", bd=0, highlightthickness=1,
+                                  highlightbackground=P["BORDER"],
+                                  selectbackground=P["SELECTION"],
+                                  selectforeground=P["SELECTION_FG"],
+                                  font=theme.font_spec(self))
+        self.listbox.pack(fill="both", expand=True, padx=theme.px(self, 8))
+        btns = tk.Frame(right, bg=P["SURFACE"])
+        btns.pack(pady=theme.px(self, 6))
+        widgets.button(btns, "查看选中版本",
+                       self._view_selected).pack(side="left",
+                                                 padx=theme.px(self, 4))
+        widgets.button(btns, "对比选中两条",
+                       self._diff).pack(side="left", padx=theme.px(self, 4))
         # 最新跟进记录（不逐条展示历史笔记）
-        tk.Label(right, text="最新跟进记录", fg="#666666",
-                 anchor="w").pack(fill="x")
+        widgets.label(right, "最新跟进记录", kind="muted",
+                      anchor="w").pack(fill="x", padx=theme.px(self, 10))
         self.note_lbl = tk.Label(right, text="", justify="left",
-                                 anchor="nw", wraplength=380,
-                                 bg="#f5f5f5", relief="sunken")
-        self.note_lbl.pack(fill="x", pady=(2, 0))
+                                 anchor="nw", wraplength=theme.px(self, 380),
+                                 bg=P["SURFACE_ALT"], fg=P["TEXT"],
+                                 relief="flat", bd=0, padx=theme.px(self, 8),
+                                 pady=theme.px(self, 6))
+        self.note_lbl.pack(fill="x", pady=(theme.px(self, 2), 0),
+                           padx=theme.px(self, 8))
         self.snap_rows: list = []
 
     def _reflow(self, canvas: tk.Canvas, win: int,
@@ -241,16 +276,18 @@ class ConfirmDialog(tk.Toplevel):
         self.title(title)
         self.result = False
         self.transient(master)
-        frm = tk.Frame(self, padx=20, pady=16)
+        P = theme.PALETTE
+        self.configure(bg=P["BG"])
+        frm = tk.Frame(self, padx=theme.px(self, 20),
+                       pady=theme.px(self, 18), bg=P["BG"])
         frm.pack(fill="both", expand=True)
-        tk.Label(frm, text=message, justify="left",
-                 font=("", 11)).pack(anchor="w")
-        btns = tk.Frame(frm)
-        btns.pack(fill="x", pady=(14, 0))
-        tk.Button(btns, text="确定", width=8, bg="#c62828", fg="white",
-                  command=self._yes).pack(side="right", padx=4)
-        tk.Button(btns, text="取消", width=8,
-                  command=self._no).pack(side="right")
+        widgets.label(frm, message, justify="left").pack(anchor="w")
+        btns = tk.Frame(frm, bg=P["BG"])
+        btns.pack(fill="x", pady=(theme.px(self, 16), 0))
+        widgets.button(btns, "确定", self._yes, kind="danger",
+                       width=8).pack(side="right", padx=theme.px(self, 4))
+        widgets.button(btns, "取消", self._no, width=8).pack(side="right")
+        self.bind("<Escape>", lambda e: self._no())
         self.grab_set()
         self.update_idletasks()
         w, h = self.winfo_reqwidth(), self.winfo_reqheight()
@@ -279,23 +316,27 @@ class DiffWindow(tk.Toplevel):
                  snap_b: dict) -> None:
         super().__init__(master)
         self.title(f"对比  #{snap_a['id']} ↔ #{snap_b['id']}")
+        P = theme.PALETTE
+        self.configure(bg=P["BG"])
         cols = ("field", "a", "b")
-        area = tk.Frame(self)
-        area.pack(fill="both", expand=True, padx=8, pady=8)
+        area = widgets.card(self)
+        area.pack(fill="both", expand=True, padx=theme.px(self, 10),
+                  pady=theme.px(self, 10))
         tree = ttk.Treeview(area, columns=cols, show="headings", height=18)
+        widgets.configure_tree(tree)
         tree.heading("field", text="字段")
         tree.heading("a", text=f"A {snap_a['snapshot_at']}")
         tree.heading("b", text=f"B {snap_b['snapshot_at']}")
-        tree.column("field", width=110, stretch=False)
-        tree.column("a", width=300)
-        tree.column("b", width=300)
-        ysb = tk.Scrollbar(area, orient="vertical", command=tree.yview)
-        xsb = tk.Scrollbar(self, orient="horizontal", command=tree.xview)
+        tree.column("field", width=theme.px(self, 110), stretch=False)
+        tree.column("a", width=theme.px(self, 300))
+        tree.column("b", width=theme.px(self, 300))
+        ysb = ttk.Scrollbar(area, orient="vertical", command=tree.yview)
+        xsb = ttk.Scrollbar(self, orient="horizontal", command=tree.xview)
         tree.configure(yscrollcommand=ysb.set, xscrollcommand=xsb.set)
         tree.pack(side="left", fill="both", expand=True)
         ysb.pack(side="left", fill="y")
-        xsb.pack(fill="x", padx=8)
-        tree.tag_configure("diff", foreground="#c62828")
+        xsb.pack(fill="x", padx=theme.px(self, 10))
+        tree.tag_configure("diff", foreground=P["DANGER"])
         for f in SNAPSHOT_FIELDS:
             if f in DIFF_IGNORE:
                 continue

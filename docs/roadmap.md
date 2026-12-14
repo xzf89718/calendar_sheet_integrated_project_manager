@@ -17,7 +17,7 @@
 | 三 人性化配置 | **已完成** | v5.21.0 | `config_human` → `quick_config`（check / explain / gui / init） |
 | 四 代码重构 | **已完成** | v5.22.0 ~ v6.1.0 | S1 拆 GUI → S2 删 merge v1 → S3+S4 进 `pm_workbench` 包（可安装可 import）→ S5 文档；v6.0.1 清理与交付件 |
 | 三·交付就绪（计划外） | **进行中** | v6.1.0 起 | `--selfcheck` + 错误日志落盘 + 使用者手册 + 只读 plan + runmyanalysis 输出目录改环境变量 |
-| 五 GUI 现代化调研 | **暂缓** | — | 2026-12-05 用户定：**当前对自己的使用没有帮助**，留给后续"移动端 / 远程连接 / 服务器"那条线一起做 |
+| 五 GUI 现代化 | **进行中** | v6.30.0 起 | 2026-12-14 用户拍板：自建主题层（零新依赖），分批做 ① 主程序（v6.30.0）② mail GUI ③ 其余工具 GUI；见 [task_gui_theme.md](tasks/task_gui_theme.md) |
 | 六 个人化跟进闭环 | **排期中** | — | 见 [`plan-next.md`](plan-next.md)：待跟进 / 智能收藏夹 / 性能 / 邮件提醒 / 分析三件套等 |
 
 ---
@@ -200,12 +200,14 @@ fields.json 的 `_` 开头键是注释（加载时剔除），这是"面向人"�
 uuid 先行、重构一次到位，避免返工两次。注意 `[tool.uv] package =
 false` 的平铺 import 语义是重构的硬约束之一。
 
-## 7. 阶段五：现代化前端/GUI 调研（重构完成后）
+## 7. 阶段五：现代化前端/GUI（2026-12-14 启动实施）
 
 重构落地后，调研并与用户讨论更现代化的前端/GUI 方案；**主程序
-继续基于 Python**。调研输出：候选技术（PySide/Qt、Tauri 类、
-Web 前端 + Python 后端、Textual 类终端 UI 等）的对比与迁移成本
-评估，只出方案不动代码。
+继续基于 Python**。调研结论：不引入新依赖，在 tkinter/ttk 上自建主题层
+（`ui/theme.py` + `ui/widgets.py`），按批次推进：第一批主程序
+（v6.30.0）→ 第二批 mail GUI → 第三批其余工具 GUI。细节与约束见
+[docs/tasks/task_gui_theme.md](tasks/task_gui_theme.md)。历史上曾于
+2026-12-05 暂缓（理由保留在 `plan-next.md`）。
 
 ## 8. 注释纪律（用户定，与 AGENTS.md 第七节一致）
 

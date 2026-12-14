@@ -11,6 +11,8 @@ from functools import partial
 from datetime import date
 from typing import Callable
 
+from pm_workbench.ui import theme, widgets
+
 KIND_COLORS = {          # kind -> 颜色，调用方可覆盖
     "default": "#333333",
     "start":   "#2e7d32",
@@ -51,30 +53,39 @@ class CalendarWidget(tk.Frame):
     def _build(self) -> None:
         for w in self.winfo_children():
             w.destroy()
+        P = theme.PALETTE
+        self.configure(bg=P["BG"])
         # 头部： < 2026年10月 >
-        head = tk.Frame(self)
-        head.pack(fill="x")
-        tk.Button(head, text="<", width=3,
-                  command=lambda: self._shift(-1)).pack(side="left")
-        self.lbl = tk.Label(head, font=("Microsoft YaHei", 16, "bold"))
+        head = tk.Frame(self, bg=P["BG"])
+        head.pack(fill="x", pady=(0, theme.px(self, 6)))
+        widgets.button(head, "<", lambda: self._shift(-1),
+                       kind="ghost").pack(side="left")
+        self.lbl = widgets.label(
+            head, "", font=theme.font_spec(self, size=17, bold=True),
+            anchor="center")
         self.lbl.pack(side="left", expand=True)
-        tk.Button(head, text=">", width=3,
-                  command=lambda: self._shift(1)).pack(side="right")
-        tk.Button(head, text="今天", command=self._today).pack(side="right")
-        tk.Button(head, text="跳转", command=self._jump).pack(side="right",
-                                                              padx=2)
-        grid = tk.Frame(self)
+        widgets.button(head, ">", lambda: self._shift(1),
+                       kind="ghost").pack(side="right")
+        widgets.button(head, "今天", self._today).pack(
+            side="right", padx=theme.px(self, 4))
+        widgets.button(head, "跳转", self._jump).pack(
+            side="right", padx=theme.px(self, 2))
+        grid = tk.Frame(self, bg=P["BG"])
         grid.pack(fill="both", expand=True)
         for i, wd in enumerate(WEEK):
-            tk.Label(grid, text=wd, bg="#eeeeee").grid(
-                row=0, column=i, sticky="nsew", padx=1, pady=1)
+            tk.Label(grid, text=wd, bg=P["HEADER_BG"], fg=P["MUTED"],
+                     font=theme.font_spec(self, bold=True), pady=theme.px(self, 4)
+                     ).grid(row=0, column=i, sticky="nsew", padx=1, pady=1)
         for i in range(7):
             grid.columnconfigure(i, weight=1, uniform="c")
         self._cells = []
         for r in range(6):
             grid.rowconfigure(r + 1, weight=1, uniform="r")
             for c in range(7):
-                cell = tk.Frame(grid, bd=1, relief="solid", bg="white")
+                cell = tk.Frame(grid, bd=0, bg=P["SURFACE"],
+                                highlightthickness=1,
+                                highlightbackground=P["BORDER"],
+                                highlightcolor=P["BORDER"])
                 cell.grid(row=r + 1, column=c, sticky="nsew", padx=1, pady=1)
                 self._cells.append(cell)
         if self._autorefresh:
@@ -126,20 +137,23 @@ class CalendarWidget(tk.Frame):
                 cell.grid()
             else:
                 cell.grid_remove()
+        P = theme.PALETTE
         for cell, d in zip(self._cells, days):
             for w in cell.winfo_children():
                 w.destroy()
             in_month = (d.month == self.month)
-            cell.config(bg="white" if in_month else "#f7f7f7")
+            cell.config(bg=P["SURFACE"] if in_month else P["SURFACE_ALT"])
             ds = d.isoformat()
             num = tk.Label(cell, text=str(d.day), anchor="w",
-                           bg=cell["bg"], font=("", 11), pady=0,
-                           fg="#333333" if in_month else "#bbbbbb")
+                           bg=cell["bg"],
+                           font=theme.font_spec(self, size=11), pady=0,
+                           fg=P["TEXT"] if in_month else P["FAINT"])
             if ds == today:
-                num.config(fg="#d32f2f", font=("", 12, "bold"))
+                num.config(fg=P["ACCENT"],
+                           font=theme.font_spec(self, size=11, bold=True))
             # 点日期数字 = 查看当天所有条目
             num.bind("<Button-1>", partial(self._day, ds))
-            num.pack(fill="x")
+            num.pack(fill="x", padx=theme.px(self, 2))
             # 每格最多"日期 + max_per_day 个条目 + 1 条更多链接"（v3.4.2：
             # max_per_day 分视图取值，聚合 1 条紧凑样式、纯日历可到 5 条），
             # 看当天全部：点"还有N条"链接或日期数字。
@@ -149,18 +163,26 @@ class CalendarWidget(tk.Frame):
                     color = self.colors.get(e.get("kind", "default"),
                                             self.colors["default"])
                     tk.Button(cell, text=e["text"][:22], anchor="w",
-                              bg=color, fg="white", relief="flat",
-                              padx=2, pady=0, font=("", 10),
+                              bg=color, fg="white",
+                              activebackground=color, activeforeground="white",
+                              relief="flat", bd=0, highlightthickness=0,
+                              cursor="hand2", padx=theme.px(self, 3), pady=0,
+                              font=theme.font_spec(self, size=10),
                               command=partial(self._entry, e)
-                              ).pack(fill="x", padx=1)
+                              ).pack(fill="x", padx=theme.px(self, 2),
+                                     pady=1)
                 more = len(day_items) - min(len(day_items), self.max_per_day)
                 if more > 0:
                     tk.Button(cell, text=f"还有{more}条 ▸",
-                              anchor="w", relief="flat", pady=0,
-                              font=("", 10, "bold"),
-                              fg="#0d47a1", bg="#e3f2fd",
+                              anchor="w", relief="flat", bd=0,
+                              highlightthickness=0, cursor="hand2",
+                              pady=0, font=theme.font_spec(self, size=10,
+                                                           bold=True),
+                              fg=P["ACCENT_SOFT_FG"], bg=P["ACCENT_SOFT"],
+                              activebackground=P["SELECTION"],
+                              activeforeground=P["ACCENT_SOFT_FG"],
                               command=partial(self._day, ds)
-                              ).pack(fill="x", padx=1)
+                              ).pack(fill="x", padx=theme.px(self, 2))
             if self.on_day_click:
                 cell.bind("<Button-1>", partial(self.on_day_click, ds))
 
@@ -173,21 +195,26 @@ class JumpDialog(tk.Toplevel):
         super().__init__(master)
         self.title("跳转")
         self.on_ok = on_ok
-        frm = tk.Frame(self, padx=12, pady=12)
+        P = theme.PALETTE
+        frm = tk.Frame(self, padx=theme.px(self, 14),
+                       pady=theme.px(self, 12), bg=P["BG"])
         frm.pack(fill="both", expand=True)
         self.y = tk.StringVar(value=str(year))
         self.m = tk.StringVar(value=str(month))
         self.d = tk.StringVar()
         for i, (lab, var, width) in enumerate(
                 (("年", self.y, 6), ("月", self.m, 4), ("日(可空)", self.d, 4))):
-            tk.Label(frm, text=lab).grid(row=0, column=i * 2, sticky="e")
+            widgets.label(frm, lab).grid(
+                row=0, column=i * 2, sticky="e", padx=(0, theme.px(self, 4)))
             tk.Entry(frm, textvariable=var, width=width).grid(
-                row=0, column=i * 2 + 1, padx=2)
-        btns = tk.Frame(frm)
-        btns.grid(row=1, column=0, columnspan=6, pady=(8, 0))
-        tk.Button(btns, text="确定", command=self._ok).pack(side="left",
-                                                            padx=4)
-        tk.Button(btns, text="取消", command=self.destroy).pack(side="left")
+                row=0, column=i * 2 + 1, padx=theme.px(self, 2))
+        btns = tk.Frame(frm, bg=P["BG"])
+        btns.grid(row=1, column=0, columnspan=6,
+                  pady=(theme.px(self, 10), 0))
+        widgets.button(btns, "确定", self._ok, kind="primary").pack(
+            side="left", padx=theme.px(self, 4))
+        widgets.button(btns, "取消", self.destroy).pack(side="left")
+        self.bind("<Escape>", lambda e: self.destroy())
         self.grab_set()
 
     def _ok(self) -> None:

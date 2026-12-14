@@ -2,7 +2,7 @@
 
 > 给 AI 编码代理（以及新接手的人）的最小约束集。**只放六类内容**，
 > 其余一切在 `docs/tasks/`——先看 ④ 的索引再动手。
-> 最后核对：2026-12-10（v6.29.0）
+> 最后核对：2026-12-14（v6.30.0）
 
 ## ① 每次对话都要遵守的准则
 
@@ -83,6 +83,19 @@
 - 纠正：① 用户已于 2026-12-07 更换并停用该 key；② 红线写进 ①-11 与 ②；
   ③ 以后对这类文件只读元数据（`ls -l` / `kimi doctor`），要看值让用户自己贴或自己改；
   ④ 会话日志本身也含凭据，不得整段复制到外部或仓库。
+
+**2026-12-14｜GUI 截图用了真实客户与机构名（严重）**
+
+- 经过：重拍 `figure/` 截图时，为了"看起来像真实业务"，我自行编造了 5 条项目数据，
+  其中客户名用了"富泰科技"及多所真实高校/研究所名（有的来自早前用户贴过的截图），
+  随 PR !121 推到了 Gitee 分支。
+- 越界的实质：② 明确禁止"把真实客户名 / 人名提交进仓库"；截图与示例数据一律
+  属于公开产物，不能用真实业务名称，也不该从用户早前截图中搬名字。
+- 外发范围（已核实）：只进了 `figure/*.png` 与该 PR 分支（未进 main、未同步 GitHub、
+  无数据库/字段内容）；已重做提交并 `--force-with-lease` 覆盖远程分支，旧提交
+  不再被分支引用。
+- 纠正：① 截图合成数据统一用"示例客户甲/示例产品一/示例人员甲"这类明显虚构名；
+  ② 拍完图先自查关键字再提交；③ 规则写进 `docs/tasks/task_gui_theme.md`。
 
 ## ③ 项目框架
 
@@ -172,6 +185,7 @@
 | 改配置体系 / `quick_config` / 老配置升级 | [docs/tasks/task_config.md](docs/tasks/task_config.md) | 两类内容：案例特定只推导、开关类可覆盖 |
 | 动邮件（发信 / 收信 / 日报 / 远程命令 / 流水账） | [docs/tasks/task_mail.md](docs/tasks/task_mail.md) | 只开两个远程命令；日报零项目信息；日志不记内容 |
 | 开 PR / 合并 / 判断"可不可合" | [docs/tasks/task_pr_discipline.md](docs/tasks/task_pr_discipline.md) | 只从功能分支合 main；自检清单 |
+| 改 GUI 外观 / 主题 / 新窗口样式 | [docs/tasks/task_gui_theme.md](docs/tasks/task_gui_theme.md) | 主题层与控件构造器；不新增配置键 |
 | 改 AGENTS.md 或加 task | [docs/tasks/task_docs_maintenance.md](docs/tasks/task_docs_maintenance.md) | 分界线、骨架、何时回审 |
 | 加 / 改 CLI 子命令与参数 | [docs/tasks/task_cli.md](docs/tasks/task_cli.md) | 退出码、字段名、`--db` 有无 |
 | 加 / 改测试 | [docs/tasks/task_testing.md](docs/tasks/task_testing.md) | conftest、GUI 规矩、双平台 |

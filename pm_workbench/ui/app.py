@@ -26,6 +26,7 @@ from pm_workbench.ui.calendar_gui import CalendarWidget
 from pm_workbench.ui.editor import SnapshotEditor
 from pm_workbench.ui.reader import ProjectReader
 from pm_workbench.ui import bench_core as _bc
+from pm_workbench.ui import theme, widgets
 
 # CFG 在 GUI 里用得极密（显示列、标签、字段开关全走它），逐处收窄只会
 # 制造大量无用分支，这里整体按 Any 用；配置坏了根本进不到本模块。
@@ -93,9 +94,12 @@ class WorkbenchWindow(tk.Tk):
         # 窗口按屏幕自适应：留边距，保证底部按钮一启动就可见（尺寸可配置）
         win = CFG.window
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        want_w = theme.px(self, win.get("width", 1480))
+        want_h = theme.px(self, win.get("height", 860))
+        margin_x = theme.px(self, win.get("margin_x", 80))
+        margin_y = theme.px(self, win.get("margin_y", 120))
         self.geometry(
-            f"{min(win.get('width', 1480), sw - win.get('margin_x', 80))}"
-            f"x{min(win.get('height', 860), sh - win.get('margin_y', 120))}")
+            f"{min(want_w, sw - margin_x)}x{min(want_h, sh - margin_y)}")
         self.show_closed = False
         self._setup_fonts()
 
@@ -148,14 +152,18 @@ class WorkbenchWindow(tk.Tk):
             # 最底保留一行，至少"新建项目"（复用 _new_project 原链路）。
             # pack 钉位坑：按钮行第一个 pack 且 side="bottom" 锚定，
             # 日历 fill=both 吃掉剩余空间，按钮行永不被挤没
-            cal_bar = tk.Frame(self)
-            cal_bar.pack(side="bottom", fill="x", padx=8, pady=8)
-            tk.Button(cal_bar, text="新建项目",
-                      command=self._new_project).pack(side="left", padx=4)
+            cal_bar = tk.Frame(self, bg=theme.PALETTE["BG"])
+            cal_bar.pack(side="bottom", fill="x",
+                         padx=theme.px(self, 12), pady=theme.px(self, 10))
+            widgets.button(cal_bar, "新建项目", self._new_project,
+                           kind="primary").pack(side="left",
+                                                padx=theme.px(self, 4))
             assert self.cal is not None
-            self.cal.pack(fill="both", expand=True, padx=8, pady=8)
+            self.cal.pack(fill="both", expand=True,
+                          padx=theme.px(self, 12), pady=theme.px(self, 8))
         elif self.cal is not None:
-            self.cal.pack(fill="x", padx=8, pady=8)
+            self.cal.pack(fill="x", padx=theme.px(self, 12),
+                          pady=(theme.px(self, 8), theme.px(self, 4)))
 
         if self.view != "calendar":
             self._build_buttons()   # 按钮行+提示行（v3.2.0 仅日历模式整体不创建）
@@ -285,74 +293,91 @@ class WorkbenchWindow(tk.Tk):
                       detail=f"{exc.__name__}\n{val}\n\n{tb}")
 
     def _build_buttons(self) -> None:
-        # ---- 按钮行：先于列表打包，保证任何情况下底部按钮都在 ----
-        btns = tk.Frame(self)
-        btns.pack(fill="x", padx=8, pady=(0, 8))
-        self.new_btn = tk.Button(btns, text="新建项目",
-                                 command=self._new_project)
-        self.new_btn.pack(side="left", padx=4)
-        self.import_btn = tk.Button(btns, text="导入",
-                                    command=self._import)
-        self.import_btn.pack(side="left", padx=4)
-        self.export_btn = tk.Button(btns, text="导出",
-                                    command=self._export)
-        self.export_btn.pack(side="left", padx=4)
-        tk.Button(btns, text="查看/跟进",
-                  command=self._open_selected).pack(side="left", padx=4)
-        self.closed_btn = tk.Button(btns, text="显示已关闭",
-                                    command=self._toggle_closed)
-        self.closed_btn.pack(side="left", padx=4)
-        tk.Button(btns, text="清除筛选",
-                  command=self._clear_filters).pack(side="left", padx=4)
+        # ---- 工具条：先于列表打包，保证任何情况下底部按钮都在 ----
+        P = theme.PALETTE
+        gap = theme.px(self, 4)
+        sep_pad = theme.px(self, 6)
+        toolbar = widgets.card(self)
+        toolbar.pack(fill="x", padx=theme.px(self, 12),
+                     pady=(theme.px(self, 6), theme.px(self, 8)))
+        btns = tk.Frame(toolbar, bg=P["SURFACE"])
+        btns.pack(fill="x", padx=theme.px(self, 10),
+                  pady=theme.px(self, 8))
+
+        def sep() -> None:
+            tk.Frame(btns, bg=P["BORDER"], width=1).pack(
+                side="left", fill="y", padx=sep_pad, pady=theme.px(self, 2))
+
+        # 第一组：新建 / 导入 / 导出
+        self.new_btn = widgets.button(btns, "新建项目", self._new_project,
+                                      kind="primary")
+        self.new_btn.pack(side="left", padx=gap)
+        self.import_btn = widgets.button(btns, "导入", self._import)
+        self.import_btn.pack(side="left", padx=gap)
+        self.export_btn = widgets.button(btns, "导出", self._export)
+        self.export_btn.pack(side="left", padx=gap)
+        sep()
+        # 第二组：查看 / 筛选 / 收藏夹
+        widgets.button(btns, "查看/跟进",
+                       self._open_selected).pack(side="left", padx=gap)
+        self.closed_btn = widgets.button(btns, "显示已关闭",
+                                         self._toggle_closed)
+        self.closed_btn.pack(side="left", padx=gap)
+        widgets.button(btns, "清除筛选",
+                       self._clear_filters).pack(side="left", padx=gap)
         # 收藏夹（v2.7.0，仅 fields.json 的 favorites.enabled=true 显示）
         if CFG.favorites_enabled:
             self.fav_var = tk.StringVar()
-            self.fav_btn = tk.Button(btns, text=CFG.favorites_label,
-                                     command=self._open_favorites)
-            self.fav_btn.pack(side="left", padx=4)
+            self.fav_btn = widgets.button(btns, CFG.favorites_label,
+                                          self._open_favorites)
+            self.fav_btn.pack(side="left", padx=gap)
             # 模式横幅（状态 + 移出 + 退出）建在分页行里，与
             # "共 N 条"同一行（v2.7.2）：小窗口下不会像独立一行那样
             # 被挤出可视区。默认不打包，进入模式时显示
             self.bind("<Control-KeyPress>", self._fav_hotkey)
         self.bind("<Alt-KeyPress>", self._fav_rule_hotkey)
-        tk.Button(btns, text="今日推送",
-                  command=self._notify_now).pack(side="left", padx=4)
-        tk.Button(btns, text="刷新",
-                  command=self.reload).pack(side="left", padx=4)
-        tk.Button(btns, text="备份",
-                  command=self._backup).pack(side="left", padx=4)
+        sep()
+        # 第三组：推送 / 刷新 / 备份 / 周报
+        widgets.button(btns, "今日推送",
+                       self._notify_now).pack(side="left", padx=gap)
+        widgets.button(btns, "刷新",
+                       self.reload).pack(side="left", padx=gap)
+        widgets.button(btns, "备份",
+                       self._backup).pack(side="left", padx=gap)
         # 模式切换 + 周报导出（v1.4.0）
-        self.mode_btn = tk.Button(btns, text="周报模式",
-                                  command=self._toggle_mode)
-        self.mode_btn.pack(side="left", padx=4)
-        self.wk_export_btn = tk.Button(btns, text="导出周报",
-                                       command=self._export_weekly)
-        self.wk_export_btn.pack(side="left", padx=4)
+        self.mode_btn = widgets.button(btns, "周报模式", self._toggle_mode)
+        self.mode_btn.pack(side="left", padx=gap)
+        self.wk_export_btn = widgets.button(btns, "导出周报",
+                                            self._export_weekly)
+        self.wk_export_btn.pack(side="left", padx=gap)
         self.wk_export_btn.config(state="disabled")
         # 搜索按钮（最右）：点击弹出输入框，弹框开在按钮左侧
-        self.search_btn = tk.Button(btns, text="搜索",
-                                    command=self._open_search)
-        self.search_btn.pack(side="right", padx=4)
+        self.search_btn = widgets.button(btns, "搜索", self._open_search,
+                                         kind="soft")
+        self.search_btn.pack(side="right", padx=gap)
         # 走全文索引搜正文/简述（v6.15.0）。默认关：保持原有"搜当前快照的列"语义。
         self.fts_var = tk.BooleanVar(value=bool(getattr(
             CFG, "fts_search_default", False)))
         self.fts_chk = tk.Checkbutton(
             btns, text="索引搜正文", variable=self.fts_var,
             command=self._on_fts_toggle,
+            bg=P["SURFACE"], fg=P["TEXT"], activebackground=P["SURFACE"],
+            activeforeground=P["TEXT"], selectcolor=P["SURFACE"],
+            highlightthickness=0, bd=0, cursor="hand2",
             state="normal" if getattr(CFG, "fts_enabled", True) else "disabled")
-        self.fts_chk.pack(side="right", padx=2)
+        self.fts_chk.pack(side="right", padx=theme.px(self, 6))
         self.search_var = tk.StringVar()
         # 防抖：停手 300ms 后才过滤。输入法合成期间界面不动，
         # 避免 Tk+中文IME 的合成串被重绘打断（按"-"吐出旧文字的病根）
         self._search_popup = None
         self.search_var.trace_add("write", self._search_changed)
-        # 提示单独一行，放在按钮行下方（保留引用：收藏夹横幅要插在
+        # 提示单独一行，放在工具条下方（保留引用：收藏夹横幅要插在
         # 它前面，保证小窗口下横幅不被挤出可视区——v2.7.2 修复）
-        self.hint_lbl = tk.Label(
-            self, text="提示: 左键表头=排序  右键表头=筛选  "
-                       "搜索=多关键词空格分隔(AND)",
-            fg="#888888", anchor="w")
-        self.hint_lbl.pack(fill="x", padx=12)
+        self.hint_lbl = widgets.label(
+            self, "提示: 左键表头=排序  右键表头=筛选  "
+                  "搜索=多关键词空格分隔(AND)", kind="muted", anchor="w")
+        self.hint_lbl.pack(fill="x", padx=theme.px(self, 16),
+                           pady=(0, theme.px(self, 6)))
 
 
     def _search_changed(self, *_a: object)-> None:
@@ -379,8 +404,10 @@ class WorkbenchWindow(tk.Tk):
 
     def _build_list(self) -> None:
         # ---- 下半：项目列表（最后打包，吃掉剩余全部空间） ----
-        bottom = tk.Frame(self)
-        bottom.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        P = theme.PALETTE
+        bottom = tk.Frame(self, bg=P["BG"])
+        bottom.pack(fill="both", expand=True, padx=theme.px(self, 12),
+                    pady=(0, theme.px(self, 10)))
         # 显示列：由 fields.json 的 display_mainsheet 段决定（原名/别名/
         # 开关/顺序）。底层数据仍是全量字段，导出不受显示配置影响
         self.cols = tuple(n for n, _h in CFG.display_cols)
@@ -389,9 +416,10 @@ class WorkbenchWindow(tk.Tk):
         self.col_filters: dict[str, set[str] | None] = {
             c: None for c in self.cols}
         # 表格区：纵横向滚动条，列宽固定不压缩
-        area = tk.Frame(bottom)
+        area = widgets.card(bottom)
         self.tree = ttk.Treeview(area, columns=self.cols, show="headings",
                                  selectmode="browse", height=6)
+        widgets.configure_tree(self.tree)
         # 默认单选；收藏夹面板打开期间临时改为多选（Ctrl/Shift，
         # 批量加入收藏夹用），面板关闭即恢复。单项目操作取第一个
         # 选中项（_selected_id）
@@ -405,33 +433,40 @@ class WorkbenchWindow(tk.Tk):
                             command=self.tree.xview)
         self.tree.configure(yscrollcommand=ysb.set,
                             xscrollcommand=xsb.set)
+        # 空状态提示：表格中央浮层（place 不影响 pack 顺序）
+        self.empty_lbl = widgets.label(area, "", kind="muted",
+                                       justify="center", anchor="center")
         # v2.1 翻页式：第 X~Y/共 N 提示 + 上/下一页（恒定每页渲染量）。
         # v2.7.3：翻页行（共N条/上下页/收藏夹横幅）第一个打包且锚定
         # 底部（side="bottom"）——高度先于表格被保证，窗口纵向紧张时
         # 表格少显示几行（可滚动），最底行永不被吞；位置仍在表格下方
-        lrow = tk.Frame(bottom)
-        lrow.pack(side="bottom", fill="x", pady=(2, 0))
-        self.limit_lbl = tk.Label(lrow, text="", fg="#8d6e00", anchor="w")
-        self.limit_lbl.pack(side="left")
+        lrow = tk.Frame(bottom, bg=P["BG"])
+        lrow.pack(side="bottom", fill="x",
+                  pady=(theme.px(self, 6), 0))
+        self.limit_lbl = widgets.label(lrow, "", kind="muted", anchor="w")
+        self.limit_lbl.pack(side="left", pady=theme.px(self, 4))
         # 收藏夹模式横幅：分页行的子部件，排在"共 N 条"左边
         if CFG.favorites_enabled:
-            self.fav_banner = tk.Frame(lrow)
-            self.fav_state_lbl = tk.Label(self.fav_banner,
-                                          textvariable=self.fav_var,
-                                          fg="#8d6e00", anchor="w")
-            self.fav_state_lbl.pack(side="left", padx=(0, 8))
+            self.fav_banner = tk.Frame(lrow, bg=P["WARN_BG"],
+                                       highlightthickness=1,
+                                       highlightbackground=P["WARN_FG"],
+                                       bd=0)
+            self.fav_state_lbl = tk.Label(
+                self.fav_banner, textvariable=self.fav_var,
+                bg=P["WARN_BG"], fg=P["WARN_FG"], anchor="w")
+            self.fav_state_lbl.pack(side="left", padx=(8, 4),
+                                    pady=theme.px(self, 3))
             # 移出：把主表格选中项目从当前夹剔除（只删索引，v2.7.2）；
             # 周报模式下禁用（与面板"加入"一致）
-            self.fav_remove_btn = tk.Button(
-                self.fav_banner, text="移出",
-                command=self._fav_remove_selected)
-            self.fav_remove_btn.pack(side="left", padx=4)
-            self.fav_exit_btn = tk.Button(
-                self.fav_banner, text=f"退出{CFG.favorites_label}",
-                command=self._exit_favorites)
-            self.fav_exit_btn.pack(side="left", padx=4)
+            self.fav_remove_btn = widgets.button(
+                self.fav_banner, "移出", self._fav_remove_selected)
+            self.fav_remove_btn.pack(side="left", padx=theme.px(self, 3))
+            self.fav_exit_btn = widgets.button(
+                self.fav_banner, f"退出{CFG.favorites_label}",
+                self._exit_favorites)
+            self.fav_exit_btn.pack(side="left", padx=theme.px(self, 3))
         # 滚动条先占位，否则被可伸展的表格挤成零宽/零高
-        xsb.pack(fill="x")
+        xsb.pack(side="bottom", fill="x")
         area.pack(fill="both", expand=True)
         ysb.pack(side="right", fill="y")
         self.tree.pack(side="left", fill="both", expand=True)
@@ -439,12 +474,12 @@ class WorkbenchWindow(tk.Tk):
         # v6.5.2：回车 = 打开详情（键盘走查列表）
         self.tree.bind("<Return>", lambda e: self._open_selected())
         self.tree.bind("<Button-3>", self._header_menu)  # 右键表头=筛选
-        self.next_btn = tk.Button(lrow, text="下一页 ▼", state="disabled",
-                                  command=self._load_more)
+        self.next_btn = widgets.button(lrow, "下一页 ▼", self._load_more)
+        self.next_btn.config(state="disabled")
         self.next_btn.pack(side="right")
-        self.prev_btn = tk.Button(lrow, text="▲ 上一页", state="disabled",
-                                  command=self._load_prev)
-        self.prev_btn.pack(side="right", padx=4)
+        self.prev_btn = widgets.button(lrow, "▲ 上一页", self._load_prev)
+        self.prev_btn.config(state="disabled")
+        self.prev_btn.pack(side="right", padx=theme.px(self, 4))
         self.sort_col = None
         self.sort_reverse = False
         self.render_offset = 0
@@ -490,7 +525,7 @@ class WorkbenchWindow(tk.Tk):
             return
         label.config(
             text=f"上次异常退出过，日志：{os.path.relpath(path)}"
-                 "（发给作者即可定位）", fg="#b00020")
+                 "（发给作者即可定位）", fg=theme.PALETTE["DANGER"])
 
     # ---------- 主窗口快捷键（v6.5.2） ----------
     # 设计口径：能用键盘做完"每天的常规动作"，且不和收藏夹的 Ctrl+数字 /
@@ -648,17 +683,7 @@ class WorkbenchWindow(tk.Tk):
         messagebox.showinfo("备份完成", msg, parent=self)
 
     def _setup_fonts(self)-> None:
-        from tkinter import font as tkfont
-        size = CFG.font.get("default", 12)
-        for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont",
-                     "TkHeadingFont"):
-            tkfont.nametofont(name).configure(size=size)
-        style = ttk.Style(self)
-        style.configure("Treeview",
-                        rowheight=CFG.font.get("tree_rowheight", 38))
-        style.configure("Treeview.Heading",
-                        font=("", CFG.font.get("heading_size", 13),
-                              "bold"))
+        theme.apply(self, None, skin=True)
 
     # ---------- 动作 ----------
     def _new_project(self)-> None:
@@ -1314,9 +1339,29 @@ class WorkbenchWindow(tk.Tk):
                 iid = f'{r["project_id"]}-{idx}'   # 一项目多条追加需唯一
             else:
                 iid = None
-            self.tree.insert("", "end", iid=iid,
+            tags = ("stripe",) if idx % 2 else ()
+            self.tree.insert("", "end", iid=iid, tags=tags,
                              values=[self._display(r, c) for c in self.cols])
+        self._update_empty_state(bool(rows))
         self._update_limit_bar(len(rows), total)
+
+    def _update_empty_state(self, has_rows: bool) -> None:
+        lbl = getattr(self, "empty_lbl", None)
+        if lbl is None:
+            return
+        if has_rows:
+            lbl.place_forget()
+            return
+        if self.fav_ids is not None:
+            text = "这个收藏夹还没有项目\n在列表里选中后加入"
+        elif self.search_var.get().strip() or any(
+                v is not None for v in self.col_filters.values()):
+            text = "没有匹配的项目\n清掉筛选与搜索词（Ctrl+L）再试"
+        else:
+            text = "还没有项目\n点击「新建项目」开始，或从表格导入"
+        lbl.configure(text=text)
+        lbl.place(relx=0.5, rely=0.45, anchor="center")
+        lbl.lift()
 
     def _update_limit_bar(self, shown: Any, total: Any)-> None:
         start = self.render_offset + (1 if shown else 0)
@@ -1408,15 +1453,20 @@ class ShortcutHelp(tk.Toplevel):
         self.title("快捷键")
         self.resizable(False, False)
         self.transient(app)
-        tk.Label(self, text="快捷键速查", font=("", 12, "bold")).grid(
-            row=0, column=0, columnspan=2, padx=12, pady=(10, 6), sticky="w")
+        P = theme.PALETTE
+        self.configure(bg=P["SURFACE"])
+        pad = theme.px(self, 12)
+        widgets.label(self, "快捷键速查", kind="subtitle").grid(
+            row=0, column=0, columnspan=2, padx=pad,
+            pady=(theme.px(self, 12), theme.px(self, 6)), sticky="w")
         for i, (key, what) in enumerate(SHORTCUTS, start=1):
-            tk.Label(self, text=key, anchor="w", fg="#0b5c9c").grid(
-                row=i, column=0, padx=(12, 18), sticky="w")
-            tk.Label(self, text=what, anchor="w").grid(
-                row=i, column=1, padx=(0, 12), sticky="w")
-        tk.Button(self, text="关闭", command=self.close).grid(
-            row=len(SHORTCUTS) + 1, column=0, columnspan=2, pady=8)
+            widgets.label(self, key, kind="accent", anchor="w").grid(
+                row=i, column=0, padx=(pad, theme.px(self, 18)), sticky="w")
+            widgets.label(self, what, anchor="w").grid(
+                row=i, column=1, padx=(0, pad), sticky="w")
+        widgets.button(self, "关闭", self.close, kind="primary").grid(
+            row=len(SHORTCUTS) + 1, column=0, columnspan=2,
+            pady=theme.px(self, 10))
         self.bind("<Escape>", lambda e: self.close())
         self.bind("<F1>", lambda e: self.close())
         self.protocol("WM_DELETE_WINDOW", self.close)
@@ -1438,20 +1488,25 @@ class SearchPopup(tk.Toplevel):
         self.withdraw()                     # 先定位再显示，避免闪位置
         self.overrideredirect(False)
         self.title("搜索")
-        frm = tk.Frame(self, padx=10, pady=10)
+        P = theme.PALETTE
+        pad = theme.px(self, 12)
+        frm = widgets.card(self)
         frm.pack(fill="both", expand=True)
-        tk.Label(frm, text="关键词（空格分隔=AND）:",
-                 fg="#666666").pack(anchor="w")
-        e = tk.Entry(frm, textvariable=var, width=30, font=("", 12))
-        e.pack(fill="x", pady=4)
+        widgets.label(frm, "关键词（空格分隔=AND）:",
+                      kind="muted").pack(anchor="w", padx=pad,
+                                         pady=(pad, 0))
+        e = tk.Entry(frm, textvariable=var, width=30,
+                     font=theme.font_spec(self))
+        e.pack(fill="x", padx=pad, pady=theme.px(self, 6))
         e.icursor("end")
         self._entry = e
-        btns = tk.Frame(frm)
-        btns.pack(fill="x", pady=(6, 0))
-        tk.Button(btns, text="清空",
-                  command=self._clear).pack(side="right", padx=4)
-        tk.Button(btns, text="关闭",
-                  command=self.destroy).pack(side="right")
+        btns = tk.Frame(frm, bg=P["SURFACE"])
+        btns.pack(fill="x", padx=pad, pady=(theme.px(self, 2),
+                                            theme.px(self, 10)))
+        widgets.button(btns, "清空", self._clear).pack(
+            side="right", padx=theme.px(self, 4))
+        widgets.button(btns, "关闭", self.destroy, kind="primary").pack(
+            side="right")
         self.transient(master)
         self.update_idletasks()
         # 定位：右边缘对齐搜索按钮左边缘（向左展开），顶部对齐按钮下方
@@ -1485,30 +1540,35 @@ class WeeklyReportDialog(tk.Toplevel):
         next_monday = monday + timedelta(days=7)
         d = lambda x: x.strftime("%Y-%m-%d")
 
-        frm = tk.Frame(self, padx=16, pady=14)
+        P = theme.PALETTE
+        frm = tk.Frame(self, padx=theme.px(self, 18),
+                       pady=theme.px(self, 16), bg=P["BG"])
         frm.pack(fill="both", expand=True)
-        r1 = tk.Frame(frm)
-        r1.pack(fill="x", pady=4)
-        tk.Label(r1, text="本周跟进时间：").pack(side="left")
+        r1 = tk.Frame(frm, bg=P["BG"])
+        r1.pack(fill="x", pady=theme.px(self, 4))
+        widgets.label(r1, "本周跟进时间：").pack(side="left")
         self.d1 = tk.StringVar(value=d(monday))
         self.d2 = tk.StringVar(value=d(monday + timedelta(days=6)))
-        tk.Entry(r1, textvariable=self.d1, width=12).pack(side="left", padx=4)
-        tk.Label(r1, text="~").pack(side="left")
-        tk.Entry(r1, textvariable=self.d2, width=12).pack(side="left", padx=4)
-        r2 = tk.Frame(frm)
-        r2.pack(fill="x", pady=4)
-        tk.Label(r2, text="下周计划时间：").pack(side="left")
+        tk.Entry(r1, textvariable=self.d1, width=12).pack(
+            side="left", padx=theme.px(self, 4))
+        widgets.label(r1, "~", kind="muted").pack(side="left")
+        tk.Entry(r1, textvariable=self.d2, width=12).pack(
+            side="left", padx=theme.px(self, 4))
+        r2 = tk.Frame(frm, bg=P["BG"])
+        r2.pack(fill="x", pady=theme.px(self, 4))
+        widgets.label(r2, "下周计划时间：").pack(side="left")
         self.p1 = tk.StringVar(value=d(next_monday))
         self.p2 = tk.StringVar(value=d(next_monday + timedelta(days=6)))
-        tk.Entry(r2, textvariable=self.p1, width=12).pack(side="left", padx=4)
-        tk.Label(r2, text="~").pack(side="left")
-        tk.Entry(r2, textvariable=self.p2, width=12).pack(side="left", padx=4)
-        btns = tk.Frame(frm)
-        btns.pack(fill="x", pady=(12, 0))
-        tk.Button(btns, text="确定", width=8,
-                  command=self._ok).pack(side="right", padx=4)
-        tk.Button(btns, text="取消", width=8,
-                  command=self.destroy).pack(side="right")
+        tk.Entry(r2, textvariable=self.p1, width=12).pack(
+            side="left", padx=theme.px(self, 4))
+        widgets.label(r2, "~", kind="muted").pack(side="left")
+        tk.Entry(r2, textvariable=self.p2, width=12).pack(
+            side="left", padx=theme.px(self, 4))
+        btns = tk.Frame(frm, bg=P["BG"])
+        btns.pack(fill="x", pady=(theme.px(self, 14), 0))
+        widgets.button(btns, "确定", self._ok, kind="primary").pack(
+            side="right", padx=theme.px(self, 4))
+        widgets.button(btns, "取消", self.destroy).pack(side="right")
         self.update_idletasks()
         w, h = self.winfo_reqwidth(), self.winfo_reqheight()
         self.geometry(f"+{(self.winfo_screenwidth() - w) // 2}"
@@ -1537,18 +1597,21 @@ class TemplatePicker(tk.Toplevel):
         self.title(title)
         self.result = None
         self.transient(master)
-        frm = tk.Frame(self, padx=18, pady=18)
+        P = theme.PALETTE
+        pad = theme.px(self, 18)
+        frm = tk.Frame(self, bg=P["SURFACE"], padx=pad, pady=pad)
         frm.pack(fill="both", expand=True)
-        tk.Label(frm, text=title, font=("", 14, "bold")).pack(
-            anchor="w", pady=(0, 12))
+        widgets.label(frm, title, kind="title").pack(
+            anchor="w", pady=(0, theme.px(self, 12)))
         for t in templates:
             # 大按钮：整行可点，点即选中并继续
-            tk.Button(frm, text=t["name"], anchor="w",
-                      font=("", 14), padx=20, pady=14,
-                      command=partial(self._pick, t)).pack(
-                fill="x", pady=5)
-        tk.Button(frm, text="取消", font=("", 11),
-                  command=self.destroy).pack(pady=(12, 0))
+            widgets.button(frm, t["name"], partial(self._pick, t),
+                           anchor="w", font=theme.font_spec(self, size=14),
+                           padx=theme.px(self, 20),
+                           pady=theme.px(self, 14)).pack(
+                fill="x", pady=theme.px(self, 5))
+        widgets.button(frm, "取消", self.destroy).pack(
+            pady=(theme.px(self, 12), 0))
         self.grab_set()
         self.update_idletasks()
         w, h = self.winfo_reqwidth(), self.winfo_reqheight()
@@ -1570,28 +1633,29 @@ class RangeFilterPopup(tk.Toplevel):
         super().__init__(master)
         self.on_apply = on_apply
         self.title(f"筛选 - {col_name}")
-        frm = tk.Frame(self, padx=14, pady=12)
+        P = theme.PALETTE
+        frm = tk.Frame(self, padx=theme.px(self, 16),
+                       pady=theme.px(self, 14), bg=P["BG"])
         frm.pack(fill="both", expand=True)
-        tk.Label(frm, text=f"{col_name}：日期区间（留空=不限）",
-                 fg="#666666").pack(anchor="w")
-        row = tk.Frame(frm)
-        row.pack(fill="x", pady=6)
+        widgets.label(frm, f"{col_name}：日期区间（留空=不限）",
+                      kind="muted").pack(anchor="w")
+        row = tk.Frame(frm, bg=P["BG"])
+        row.pack(fill="x", pady=theme.px(self, 6))
         cur = current or ("", "")
         self.v1 = tk.StringVar(value=cur[0] or "")
         self.v2 = tk.StringVar(value=cur[1] or "")
-        tk.Entry(row, textvariable=self.v1, width=12).pack(side="left",
-                                                           padx=2)
-        tk.Label(row, text="~").pack(side="left")
-        tk.Entry(row, textvariable=self.v2, width=12).pack(side="left",
-                                                           padx=2)
-        btns = tk.Frame(frm)
-        btns.pack(fill="x", pady=(8, 0))
-        tk.Button(btns, text="清除筛选",
-                  command=self._clear).pack(side="left")
-        tk.Button(btns, text="确定", width=8,
-                  command=self._ok).pack(side="right", padx=4)
-        tk.Button(btns, text="取消", width=8,
-                  command=self.destroy).pack(side="right")
+        tk.Entry(row, textvariable=self.v1, width=12).pack(
+            side="left", padx=theme.px(self, 2))
+        widgets.label(row, "~", kind="muted").pack(side="left")
+        tk.Entry(row, textvariable=self.v2, width=12).pack(
+            side="left", padx=theme.px(self, 2))
+        btns = tk.Frame(frm, bg=P["BG"])
+        btns.pack(fill="x", pady=(theme.px(self, 8), 0))
+        widgets.button(btns, "清除筛选", self._clear, kind="ghost").pack(
+            side="left")
+        widgets.button(btns, "确定", self._ok, kind="primary").pack(
+            side="right", padx=theme.px(self, 4))
+        widgets.button(btns, "取消", self.destroy).pack(side="right")
         self.bind("<Return>", lambda e: self._ok())   # 回车=确定
         self.bind("<Escape>", lambda e: self.destroy())
         self.transient(master)
@@ -1617,8 +1681,8 @@ class RangeFilterPopup(tk.Toplevel):
             for w in self.winfo_children():
                 if getattr(w, "_err", False):
                     w.destroy()
-            err = tk.Label(self, text="日期无法识别，应为 YYYY-MM-DD",
-                           fg="#C62828")
+            err = widgets.label(self, "日期无法识别，应为 YYYY-MM-DD",
+                                kind="danger")
             err._err = True   # type: ignore[attr-defined]
             err.pack()
             return
@@ -1640,19 +1704,23 @@ class FilterPopup(tk.Toplevel):
         self.title(f"筛选 - {col_name}")
         self.on_apply = on_apply
         self.vars = {}
-        frm = tk.Frame(self, padx=10, pady=10)
+        P = theme.PALETTE
+        frm = tk.Frame(self, padx=theme.px(self, 14),
+                       pady=theme.px(self, 12), bg=P["BG"])
         frm.pack(fill="both", expand=True)
-        tk.Label(frm, text=f"{col_name}：勾选要显示的值",
-                 fg="#666666").pack(anchor="w")
-        box = tk.Frame(frm)
-        box.pack(fill="both", expand=True, pady=4)
-        canvas = tk.Canvas(box, width=240, height=min(300, 40 * len(values) + 20),
-                           highlightthickness=0)
+        widgets.label(frm, f"{col_name}：勾选要显示的值",
+                      kind="muted").pack(anchor="w")
+        box = widgets.card(frm)
+        box.pack(fill="both", expand=True, pady=theme.px(self, 4))
+        canvas = tk.Canvas(box,
+                           width=theme.px(self, 240),
+                           height=theme.px(self, min(300, 34 * len(values) + 20)),
+                           highlightthickness=0, bg=P["SURFACE"])
         vsb = tk.Scrollbar(box, orient="vertical", command=canvas.yview)
         canvas.configure(yscrollcommand=vsb.set)
         vsb.pack(side="right", fill="y")
         canvas.pack(side="left", fill="both", expand=True)
-        inner = tk.Frame(canvas)
+        inner = tk.Frame(canvas, bg=P["SURFACE"])
         canvas.create_window((0, 0), window=inner, anchor="nw")
         inner.bind("<Configure>", lambda e: canvas.configure(
             scrollregion=canvas.bbox("all")))
@@ -1660,20 +1728,24 @@ class FilterPopup(tk.Toplevel):
             var = tk.BooleanVar(value=(selected is None or v in selected))
             self.vars[v] = var
             tk.Checkbutton(inner, text=v or "(空)", variable=var,
-                           anchor="w").pack(fill="x")
-        ops = tk.Frame(frm)
-        ops.pack(fill="x", pady=2)
-        tk.Button(ops, text="全选",
-                  command=lambda: self._set_all(True)).pack(side="left")
-        tk.Button(ops, text="全不选",
-                  command=lambda: self._set_all(False)).pack(side="left",
-                                                             padx=4)
-        btns = tk.Frame(frm)
-        btns.pack(fill="x", pady=(6, 0))
-        tk.Button(btns, text="确定",
-                  command=self._ok).pack(side="right", padx=4)
-        tk.Button(btns, text="取消",
-                  command=self.destroy).pack(side="right")
+                           anchor="w", bg=P["SURFACE"],
+                           activebackground=P["SURFACE"],
+                           selectcolor=P["SURFACE"],
+                           highlightthickness=0, bd=0).pack(
+                fill="x", padx=theme.px(self, 6), pady=1)
+        ops = tk.Frame(frm, bg=P["BG"])
+        ops.pack(fill="x", pady=theme.px(self, 2))
+        widgets.button(ops, "全选",
+                       lambda: self._set_all(True), kind="ghost").pack(
+            side="left")
+        widgets.button(ops, "全不选",
+                       lambda: self._set_all(False), kind="ghost").pack(
+            side="left", padx=theme.px(self, 4))
+        btns = tk.Frame(frm, bg=P["BG"])
+        btns.pack(fill="x", pady=(theme.px(self, 6), 0))
+        widgets.button(btns, "确定", self._ok, kind="primary").pack(
+            side="right", padx=theme.px(self, 4))
+        widgets.button(btns, "取消", self.destroy).pack(side="right")
         self.grab_set()
 
     def _set_all(self, b: Any)-> None:
@@ -1729,33 +1801,39 @@ class FavoritesDialog(tk.Toplevel):
         # 也能保持"浮在主界面上"的观感，且仍非模态、可最小化
         self._lift_id = app.bind("<Button-1>", self._lift_me, add="+")
 
-        tk.Label(self, text="收藏夹").grid(row=0, column=0, padx=8,
-                                           pady=(4, 0), sticky="w")
+        P = theme.PALETTE
+        pad = theme.px(self, 8)
+        widgets.label(self, "收藏夹", kind="subtitle").grid(
+            row=0, column=0, padx=pad, pady=(theme.px(self, 8), 2),
+            sticky="w")
         self.listbox = tk.Listbox(self, width=40, height=10,
                                   activestyle="dotbox", exportselection=False)
-        self.listbox.grid(row=1, column=0, padx=(8, 4), pady=(0, 4))
+        self.listbox.grid(row=1, column=0, padx=(pad, theme.px(self, 4)),
+                          pady=(0, pad), sticky="nsew")
         self.listbox.bind("<Double-1>", lambda e: self._enter())
 
-        btns = tk.Frame(self)
-        btns.grid(row=1, column=2, padx=8, pady=(0, 4), sticky="ns")
+        btns = tk.Frame(self, bg=P["BG"])
+        btns.grid(row=1, column=2, padx=pad, pady=(0, pad), sticky="ns")
         for text, cmd in [
                 ("打开", self._enter),
                 ("新建", self._new),
                 ("重命名", self._rename),
                 ("删除", self._delete)]:
-            tk.Button(btns, text=text, command=cmd).pack(fill="x", pady=3)
+            widgets.button(btns, text, cmd).pack(fill="x",
+                                                 pady=theme.px(self, 3))
         # "加入"按钮保留引用：周报模式下由主窗口置灰（v2.7.2）
-        self.add_btn = tk.Button(btns, text="加入",
-                                 command=self._add_selected)
-        self.add_btn.pack(fill="x", pady=3)
+        self.add_btn = widgets.button(btns, "加入", self._add_selected,
+                                      kind="primary")
+        self.add_btn.pack(fill="x", pady=theme.px(self, 3))
         # 周报模式下"加入"置灰（与横幅"移出"一致；v2.7.2）
         if app.mode == "weekly":
             self.add_btn.config(state="disabled")
-        tk.Label(self, fg="#888888", justify="left",
-                 text="双击夹名或点「打开」进入筛选；打开本面板时主表格\n"
-                      "可多选（Ctrl/Shift），加入只写索引不动项目数据"
-                 ).grid(row=2, column=0, columnspan=2, padx=8, pady=(0, 8),
-                        sticky="w")
+        widgets.label(self,
+                      "双击夹名或点「打开」进入筛选；打开本面板时主表格\n"
+                      "可多选（Ctrl/Shift），加入只写索引不动项目数据",
+                      kind="muted", justify="left").grid(
+            row=2, column=0, columnspan=3, padx=pad, pady=(0, pad),
+            sticky="w")
         self._reload()
 
     # ---- 列表维护 ----
@@ -1915,12 +1993,14 @@ class DayWindow(tk.Toplevel):
         self.on_open = on_open
         self.provider = items_provider
         self.date_str = date_str
-        tk.Label(self, text=f"{date_str}", font=("", 11, "bold")).pack(
-            padx=12, pady=(10, 4))
-        self.items_frame = tk.Frame(self)
+        P = theme.PALETTE
+        widgets.label(self, date_str, kind="subtitle").pack(
+            padx=theme.px(self, 14), pady=(theme.px(self, 12),
+                                           theme.px(self, 4)))
+        self.items_frame = tk.Frame(self, bg=P["BG"])
         self.items_frame.pack(fill="both", expand=True)
         self._load()
-        tk.Label(self).pack(pady=4)
+        tk.Label(self, bg=P["BG"]).pack(pady=4)
         self.grab_set()             # 强制前置，点不到别处
         self.lift()
 
@@ -1929,14 +2009,16 @@ class DayWindow(tk.Toplevel):
             w.destroy()
         items = self.provider()
         if not items:
-            tk.Label(self.items_frame, text="（当天没有项目时间节点）"
-                     ).pack(padx=12, pady=8)
+            widgets.label(self.items_frame,
+                          "（当天没有项目时间节点）", kind="muted").pack(
+                padx=theme.px(self, 14), pady=theme.px(self, 10))
             return
         for e in items:
-            tk.Button(self.items_frame, text=e["text"],
-                      anchor="w", justify="left",
-                      command=partial(self._open, e)
-                      ).pack(fill="x", padx=12, pady=2)
+            widgets.button(self.items_frame, e["text"],
+                           partial(self._open, e), anchor="w",
+                           justify="left").pack(
+                fill="x", padx=theme.px(self, 12),
+                pady=theme.px(self, 2))
 
     def _open(self, payload: Any)-> None:
         self.withdraw()
@@ -1958,6 +2040,7 @@ class DayWindow(tk.Toplevel):
 # 起窗口并进主循环：main.py 与 workbench_ui 的 gui 入口都只调它，不再各自实现
 def run(view: str = "aggregate", db_path: "str | None" = None) -> None:
     from pm_workbench.core import diag
+    theme.bootstrap()                 # 必须在第一个 Tk 窗口之前声明高 DPI 感知
     try:
         app = WorkbenchWindow(db_path=db_path, view=view)
         app.mainloop()
