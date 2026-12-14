@@ -35,6 +35,9 @@ CFG: Any = _CFG
 # 三视图模式（v3.2.0）：启动时选定，运行中不切换
 VIEWS = ("aggregate", "calendar", "table")
 
+# 作者联系方式（与 README 保持一致；改这里要同步 README）
+ABOUT_EMAIL = "zifeng.xu@foxmail.com"
+
 
 # 收藏夹快捷键的目标解析（v6.5.1，纯函数便于单测）：
 #   Ctrl+N        -> 第 N 个**静态**收藏夹（跳过动态规则夹，保持老手感）
@@ -167,6 +170,8 @@ class WorkbenchWindow(tk.Tk):
         help_m = tk.Menu(menubar, **mkw)
         help_m.add_command(label="快捷键", accelerator="F1",
                            command=self._hot_help)
+        help_m.add_separator()
+        help_m.add_command(label="关于本软件…", command=self._open_about)
         menubar.add_cascade(label="帮助", menu=help_m)
         self._menu_help = help_m
 
@@ -189,6 +194,13 @@ class WorkbenchWindow(tk.Tk):
         if self.view == "calendar" or not hasattr(self, "tree"):
             return
         self._toggle_mode()
+
+    def _open_about(self) -> None:
+        dlg = getattr(self, "_about_win", None)
+        if dlg is not None and dlg.winfo_exists():
+            dlg.lift()
+            return
+        self._about_win = AboutDialog(self)
 
     # 标题栏带视图标注：切换视图时重算，避免"界面怎么变了"的困惑
     def _apply_view_title(self) -> None:
@@ -1480,6 +1492,99 @@ class WorkbenchWindow(tk.Tk):
             cur = col_cfg["width"]
             w = max(cur, lo, min(hi, want))          # 关键：与现宽取 max，只增不减
             self.tree.column(c, width=w, stretch=False)
+
+
+# 关于窗口：项目图标 / 项目名 / 版本 / 作者联系方式 / BUG 上报与捐赠说明。
+class AboutDialog(tk.Toplevel):
+    def __init__(self, app: Any) -> None:
+        super().__init__(app)
+        self.app = app
+        self.title("关于本软件")
+        self.transient(app)
+        self.resizable(False, False)
+        self.configure(bg=theme.PALETTE["BG"])
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        P = theme.PALETTE
+        pad = theme.px(self, 14)
+        card = widgets.card(self)
+        card.pack(fill="both", expand=True, padx=pad, pady=pad)
+        inner = tk.Frame(card, bg=P["SURFACE"], padx=theme.px(self, 16),
+                         pady=theme.px(self, 14))
+        inner.pack(fill="both", expand=True)
+
+        head = tk.Frame(inner, bg=P["SURFACE"])
+        head.pack(fill="x")
+        self._icon: Any = None
+        try:
+            from pm_workbench.ui.show_icon import icon_path
+            path = icon_path()
+            if os.path.exists(path):
+                img = tk.PhotoImage(file=path)
+                factor = max(1, int(round(img.width() / 180)))
+                if factor > 1:
+                    img = img.subsample(factor, factor)
+                self._icon = img
+                tk.Label(head, image=img, bd=0, bg=P["SURFACE"]).pack(
+                    side="left", padx=(0, theme.px(self, 14)))
+        except (tk.TclError, OSError):
+            self._icon = None
+        info = tk.Frame(head, bg=P["SURFACE"])
+        info.pack(side="left", fill="x", expand=True)
+        widgets.label(info, CFG.product_name, kind="title").pack(anchor="w")
+        from pm_workbench.core import diag
+        ver = diag.app_version() or "未知"
+        widgets.label(info, f"版本 {ver}", kind="muted").pack(anchor="w",
+                                                             pady=(2, 0))
+        widgets.label(info, "开源协议：MIT License", kind="muted").pack(
+            anchor="w", pady=(2, 0))
+
+        sep = tk.Frame(inner, bg=P["BORDER"], height=1)
+        sep.pack(fill="x", pady=theme.px(self, 12))
+        widgets.label(inner, "联系作者", kind="subtitle").pack(anchor="w")
+        row = tk.Frame(inner, bg=P["SURFACE"])
+        row.pack(fill="x", pady=theme.px(self, 6))
+        email_var = tk.StringVar(value=ABOUT_EMAIL)
+        widgets.entry(row, email_var, width=30, readonly=True).pack(
+            side="left")
+        self.copied_lbl = widgets.label(row, "", kind="success")
+        widgets.button(row, "复制邮箱", self._copy_email,
+                       kind="soft").pack(side="left",
+                                         padx=theme.px(self, 6))
+        self.copied_lbl.pack(side="left", padx=theme.px(self, 4))
+        widgets.label(
+            inner,
+            "欢迎 BUG 上报、功能建议、捐赠与模板定制咨询。\n"
+            "业余时间开发，BUG 会尽快修复。",
+            kind="muted", justify="left",
+            wraplength=theme.px(self, 440)).pack(anchor="w",
+                                                 pady=(theme.px(self, 4), 0))
+        widgets.button(inner, "关闭", self.close, kind="primary").pack(
+            pady=(theme.px(self, 14), 0))
+        self.update_idletasks()
+        w, h = self.winfo_reqwidth(), self.winfo_reqheight()
+        x = app.winfo_rootx() + max(0, (app.winfo_width() - w) // 2)
+        y = app.winfo_rooty() + max(0, (app.winfo_height() - h) // 2)
+        self.geometry(f"+{x}+{y}")
+        self._email = ABOUT_EMAIL
+        try:
+            self.grab_set()
+        except tk.TclError:         # 无窗口管理器时抓不到焦点：不影响显示
+            pass
+        self.lift()
+
+    def _copy_email(self) -> None:
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(self._email)
+            self.copied_lbl.config(text="已复制")
+        except tk.TclError:         # 剪贴板不可用：只影响提示，不影响窗口
+            pass
+
+    def close(self) -> None:
+        if getattr(self.app, "_about_win", None) is self:
+            self.app._about_win = None
+        self.destroy()
 
 
 # 搜索输入弹框：锚定在搜索按钮左侧展开，输入即过滤。
