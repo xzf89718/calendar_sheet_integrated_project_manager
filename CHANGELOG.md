@@ -2,6 +2,21 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.32.0**（2026-12-14，GUI 现代化第三批：其余工具 GUI）
+  - 6 个 `db_*`（copy / append / split / assign / recycled / merge）、`weekreport_clean`、
+    `quick_config` 配置编辑器全部接入统一主题：`theme.apply(..., skin=True)` +
+    入口 `theme.bootstrap()`（高 DPI）；卡片分区、主/次/危险按钮、统一输入框与表头、
+    表格斑马纹、空态/状态条风格。
+  - `db_copy` 双库对照：高 DPI 逻辑屏变窄时按比例收列宽，两栏不再被右侧裁掉；
+    筛选/区间弹窗统一风格。
+  - `theme.apply_window()` 增加屏幕边界限制（高 DPI 下窗口初始尺寸不超出屏幕）；
+    `widgets` 新增 `entry()` 控件构造器，色板补 `DANGER_SOFT`。
+  - `scripts/shoot_gui.py`：修复 fields.json 写入晚于 config import 的顺序 bug、
+    合成数据兼容严格校验、截图尺寸按 DPI 放大并限制在屏幕内；重拍
+    `figure/gui/*.png` 8 张（数据均为「合成客户甲」等虚构名）。
+  - 测试：新增 `test_tool_guis_use_theme_and_bootstrap`（全部工具 GUI 守门）与
+    `test_merge_window_uses_modern_theme`；既有布局/保存/合并用例全部保持。
+
 - **v6.31.0**（2026-12-14，GUI 现代化第二批：mail 配置与流水账界面）
   - `mail_gui` 接入统一主题：`theme.apply(self, "mail", skin=True)` + 高 DPI 引导
     （`run_gui()` 建窗前 `theme.bootstrap()`）；Notebook 页签、配置表单、流水账、

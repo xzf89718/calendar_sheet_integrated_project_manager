@@ -61,3 +61,15 @@ def test_table_does_not_overlap_bottom_bars(app):
 def test_buttons_are_focusable_and_enabled(app):
     """按钮不是禁用状态——避免"看起来有但点不动"的另一种退化。"""
     assert str(app.apply_btn.cget("state")) != "disabled"
+
+
+def test_merge_window_uses_modern_theme(app):
+    """v6.32.0：合并窗口套统一主题（clam + 页面底色），红字条仍是直接子部件。"""
+    from tkinter import ttk
+
+    from pm_workbench.ui import theme
+
+    assert ttk.Style(app).theme_use() == "clam"
+    assert str(app.cget("bg")).lower() == theme.PALETTE["BG"].lower()
+    assert str(app.apply_btn.cget("bg")).lower() == \
+        theme.PALETTE["DANGER"].lower()

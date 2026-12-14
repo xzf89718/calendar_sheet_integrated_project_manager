@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-# 回收站（子模块）：浏览 / 恢复 / 红色永久删除。
-#
-# 从包根目录共享 db/config/fields.json —— 本目录不携带任何配置。
-# 运行：python db_recycled/recycled_gui.py <xxx.db>
-# （或命令行 python -m pm_workbench.tools.db_recycled gui <xxx.db>）
+# 职责：回收站（子模块）GUI——浏览 / 恢复 / 红色永久删除。
+# 对外入口：run_gui(db, db_path)。
+# 依赖：pm_workbench.core.db、recycled_core、ui.theme / ui.widgets。
+# 约束：永久删除必须有二次确认；本模块只做界面，核心逻辑在 recycled_core.py。
+# 运行：python -m pm_workbench.tools.db_recycled gui <xxx.db>
 
 import os
 import sys
@@ -16,35 +16,47 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 import pm_workbench.core.db as _db
-import pm_workbench.ui.gui_fonts as gui_fonts
+from pm_workbench.core.db import Database
 import pm_workbench.tools.db_recycled.recycled_core as core
+from pm_workbench.ui import theme, widgets
 
 
 def run_gui(db: Database, db_path: str = "") -> int:
+    theme.bootstrap()
     root = tk.Tk()
-    gui_fonts.apply(root, "db_recycled")
+    P = theme.PALETTE
+    theme.apply(root, "db_recycled", skin=True)
     root.title(f"回收站 - {db_path}")
-    gui_fonts.apply_window(root, "db_recycled", 960, 600, 800, 500)
+    theme.apply_window(root, "db_recycled", 960, 600, 800, 500)
+    pad = theme.px(root, 12)
 
+    card = widgets.card(root)
+    card.pack(fill="both", expand=True, padx=pad, pady=(pad, theme.px(root, 8)))
     cols = ("id", "title", "at", "cnt")
-    tree = ttk.Treeview(root, columns=cols, show="headings", selectmode="browse")
+    tree = ttk.Treeview(card, columns=cols, show="headings",
+                        selectmode="browse")
+    widgets.configure_tree(tree)
     tree.heading("id", text="ID")
     tree.heading("title", text="项目名")
     tree.heading("at", text="回收时间")
     tree.heading("cnt", text="快照数")
-    tree.column("id", width=60, anchor="e")
-    tree.column("title", width=280)
-    tree.column("at", width=170)
-    tree.column("cnt", width=70, anchor="e")
-    tree.pack(fill="both", expand=True, padx=8, pady=8)
+    tree.column("id", width=theme.px(root, 80), anchor="e")
+    tree.column("title", width=theme.px(root, 300))
+    tree.column("at", width=theme.px(root, 190))
+    tree.column("cnt", width=theme.px(root, 80), anchor="e")
+    sb = ttk.Scrollbar(card, orient="vertical", command=tree.yview)
+    tree.configure(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    tree.pack(side="left", fill="both", expand=True)
 
-    btns = tk.Frame(root)
-    btns.pack(fill="x", padx=8, pady=(0, 8))
+    btns = tk.Frame(root, bg=P["BG"])
+    btns.pack(fill="x", padx=pad, pady=(0, pad))
 
     def refresh() -> None:
         tree.delete(*tree.get_children())
-        for pid, title, at, cnt in core.list_recycled(db):
-            tree.insert("", "end", iid=str(pid),
+        for i, (pid, title, at, cnt) in enumerate(core.list_recycled(db)):
+            tags = ("stripe",) if i % 2 else ()
+            tree.insert("", "end", iid=str(pid), tags=tags,
                         values=(pid, title, at, cnt))
 
     def selected_id() -> str | None:
@@ -58,11 +70,28 @@ def run_gui(db: Database, db_path: str = "") -> int:
         snaps = core.snapshots_of(db, pid)
         win = tk.Toplevel(root)
         win.title(f"回收项目历史 - {pid}")
-        win.geometry("640x420")
-        lb = tk.Listbox(win, width=30)
-        lb.pack(side="left", fill="y", padx=(8, 0), pady=8)
-        txt = tk.Text(win, wrap="word")
-        txt.pack(side="left", fill="both", expand=True, padx=8, pady=8)
+        win.configure(bg=P["BG"])
+        win.geometry(f"{theme.px(win, 720)}x{theme.px(win, 460)}")
+        wpad = theme.px(win, 12)
+        wrap = tk.Frame(win, bg=P["BG"], padx=wpad, pady=wpad)
+        wrap.pack(fill="both", expand=True)
+        left = widgets.card(wrap)
+        left.pack(side="left", fill="y")
+        lb = tk.Listbox(left, width=30, bg=P["SURFACE"], fg=P["TEXT"],
+                        relief="flat", bd=0, highlightthickness=0,
+                        selectbackground=P["SELECTION"],
+                        selectforeground=P["SELECTION_FG"],
+                        font=theme.font_spec(win))
+        lb.pack(side="left", fill="y", padx=theme.px(win, 6),
+                pady=theme.px(win, 6))
+        right = widgets.card(wrap)
+        right.pack(side="left", fill="both", expand=True,
+                   padx=(theme.px(win, 8), 0))
+        txt = tk.Text(right, wrap="word", bg=P["SURFACE"], fg=P["TEXT"],
+                      relief="flat", bd=0, highlightthickness=0,
+                      padx=theme.px(win, 8), pady=theme.px(win, 6),
+                      font=theme.font_spec(win))
+        txt.pack(side="left", fill="both", expand=True)
 
         def show(_e: tk.Event | None = None) -> None:
             s = snaps[lb.curselection()[0]]
@@ -118,14 +147,16 @@ def run_gui(db: Database, db_path: str = "") -> int:
         core.empty_recycle(db)
         refresh()
 
-    tk.Button(btns, text="查看历史", command=do_view).pack(side="left", padx=4)
-    tk.Button(btns, text="恢复", command=do_restore).pack(side="left", padx=4)
+    widgets.button(btns, "查看历史", do_view).pack(side="left", padx=4)
+    widgets.button(btns, "恢复", do_restore, kind="primary").pack(
+        side="left", padx=4)
     # 永久删除 = 红色按钮 + 二次确认弹窗（危险操作的标准形态）
-    tk.Button(btns, text="永久删除", fg="#c62828",
-              command=do_purge).pack(side="left", padx=4)
-    tk.Button(btns, text="清空回收站", fg="#c62828",
-              command=do_empty).pack(side="left", padx=4)
-    tk.Button(btns, text="刷新", command=refresh).pack(side="right", padx=4)
+    widgets.button(btns, "永久删除", do_purge, kind="danger").pack(
+        side="left", padx=4)
+    widgets.button(btns, "清空回收站", do_empty, kind="danger").pack(
+        side="left", padx=4)
+    widgets.button(btns, "刷新", refresh, kind="ghost").pack(
+        side="right", padx=4)
 
     refresh()
     root.mainloop()
@@ -137,11 +168,9 @@ if __name__ == "__main__":
         print("用法: python db_recycled/recycled_gui.py <xxx.db>")
         sys.exit(1)
     import pm_workbench.core.db_migrate as db_migrate
-    from pm_workbench.core.db import Database
     try:
         _db_obj = Database(sys.argv[1])
     except db_migrate.NeedMigration as e:
-        from tkinter import messagebox
         messagebox.showerror("这个库需要先升级", db_migrate.hint(e))
         sys.exit(1)
     try:

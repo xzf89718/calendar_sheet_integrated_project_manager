@@ -29,6 +29,7 @@ PALETTE: dict[str, str] = {
     "ACCENT_SOFT_FG": "#1d4ed8",
     "DANGER": "#dc2626",
     "DANGER_HOVER": "#b91c1c",
+    "DANGER_SOFT": "#fdecea",
     "WARN_BG": "#fff7e6",
     "WARN_FG": "#8a5a00",
     "SUCCESS": "#15803d",
@@ -336,6 +337,10 @@ def apply_window(root: Any, name: str,
     w = sec.get("window", {}) if isinstance(sec, dict) else {}
     width = px(root, _pos_int(w.get("width"), default_w))
     height = px(root, _pos_int(w.get("height"), default_h))
+    # 高 DPI 下逻辑屏幕变小：窗口初始尺寸不许超出屏幕，免得按钮被推到屏幕外
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    width = min(width, max(320, sw - px(root, 40)))
+    height = min(height, max(240, sh - px(root, 80)))
     root.geometry(f"{width}x{height}")
     min_w = w.get("min_width", default_min_w)
     min_h = w.get("min_height", default_min_h)

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-# 多库追加器（子模块）：多个源库依次全部追加进目标库。
-#
-# 从包根目录共享 db/config/fields.json —— 本目录不携带任何配置。
-# 运行：python db_append/append_gui.py（或 python -m pm_workbench.tools.db_append gui）
+# 职责：多库追加器 GUI——选目标库 + 一串源库，整库追加并按源库逐库回滚。
+# 对外入口：AppendApp、run_gui()。
+# 依赖：pm_workbench.core.db / db_migrate、append_core、ui.theme / ui.widgets。
+# 约束：只做界面；追加语义与备份在 append_core.py。
 
 import os
 import sys
@@ -13,12 +13,12 @@ if _ROOT not in sys.path:
 
 import tkinter as tk
 from typing import Any
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, ttk
 
 from pm_workbench.core.db import Database
 import pm_workbench.core.db_migrate as db_migrate
-import pm_workbench.ui.gui_fonts as gui_fonts
 import pm_workbench.tools.db_append.append_core as core
+from pm_workbench.ui import theme, widgets
 
 
 # 多库追加的图形界面主窗口：选目标库 + 一串源库，整库追加并按源库逐库回滚。
@@ -28,44 +28,67 @@ import pm_workbench.tools.db_append.append_core as core
 class AppendApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        gui_fonts.apply(self, "db_append")
+        theme.apply(self, "db_append", skin=True)
         self.title("多库追加器 v1.0.0")
-        gui_fonts.apply_window(self, "db_append", 1020, 740)
+        theme.apply_window(self, "db_append", 1020, 740)
         self._build()
 
     def _build(self) -> None:
-        pad: dict = {"padx": 8, "pady": 4}
-        top = tk.Frame(self)
-        top.pack(fill="x", **pad)
-        tk.Label(top, text="目标库（合并进这里）：").pack(side="left")
+        P = theme.PALETTE
+        pad = theme.px(self, 12)
+        top = tk.Frame(self, bg=P["BG"])
+        top.pack(fill="x", padx=pad, pady=(pad, theme.px(self, 6)))
+        widgets.label(top, "目标库（合并进这里）：", kind="muted").pack(
+            side="left")
         self.path_t = tk.StringVar()
-        tk.Entry(top, textvariable=self.path_t).pack(
-            side="left", fill="x", expand=True, padx=4)
-        tk.Button(top, text="浏览",
-                  command=lambda: self._pick(self.path_t)).pack(side="left")
+        widgets.entry(top, self.path_t).pack(
+            side="left", fill="x", expand=True, padx=theme.px(self, 6))
+        widgets.button(top, "浏览",
+                       lambda: self._pick(self.path_t)).pack(side="left")
 
-        mid = tk.LabelFrame(self, text="源库（依次全部追加；可多个）",
-                            padx=6, pady=6)
-        mid.pack(fill="both", expand=True, **pad)
-        self.src_list = tk.Listbox(mid, font=("", 11))
+        mid = widgets.card(self)
+        mid.pack(fill="both", expand=True, padx=pad,
+                 pady=theme.px(self, 4))
+        widgets.label(mid, "源库（依次全部追加；可多个）",
+                      kind="subtitle").pack(anchor="w",
+                                            padx=theme.px(self, 10),
+                                            pady=(theme.px(self, 8),
+                                                  theme.px(self, 2)))
+        body = tk.Frame(mid, bg=P["SURFACE"])
+        body.pack(fill="both", expand=True, padx=theme.px(self, 8),
+                  pady=(0, theme.px(self, 8)))
+        self.src_list = tk.Listbox(
+            body, font=theme.font_spec(self), bg=P["SURFACE"], fg=P["TEXT"],
+            relief="flat", bd=0, highlightthickness=1,
+            highlightbackground=P["BORDER"],
+            selectbackground=P["SELECTION"],
+            selectforeground=P["SELECTION_FG"])
         self.src_list.pack(side="left", fill="both", expand=True)
-        sb = tk.Scrollbar(mid, orient="vertical",
-                          command=self.src_list.yview)
+        sb = ttk.Scrollbar(body, orient="vertical",
+                           command=self.src_list.yview)
         self.src_list.configure(yscrollcommand=sb.set)
         sb.pack(side="left", fill="y")
-        btns = tk.Frame(mid)
-        btns.pack(side="left", fill="y", padx=8)
-        tk.Button(btns, text="添加源库",
-                  command=self._add_src).pack(fill="x", pady=4)
-        tk.Button(btns, text="移除选中",
-                  command=self._remove_src).pack(fill="x", pady=4)
-        tk.Button(btns, text="预览",
-                  command=self._preview).pack(fill="x", pady=4)
-        tk.Button(btns, text="全部追加 ➡ 目标库", bg="#2e7d32", fg="white",
-                  command=self._append).pack(fill="x", pady=(16, 4))
+        btns = tk.Frame(body, bg=P["SURFACE"])
+        btns.pack(side="left", fill="y", padx=theme.px(self, 10))
+        widgets.button(btns, "添加源库", self._add_src).pack(
+            fill="x", pady=theme.px(self, 4))
+        widgets.button(btns, "移除选中", self._remove_src).pack(
+            fill="x", pady=theme.px(self, 4))
+        widgets.button(btns, "预览", self._preview).pack(
+            fill="x", pady=theme.px(self, 4))
+        widgets.button(btns, "全部追加 ➡ 目标库", self._append,
+                       kind="primary").pack(
+            fill="x", pady=(theme.px(self, 16), theme.px(self, 4)))
 
-        self.log = tk.Text(self, height=10, state="disabled", wrap="word")
-        self.log.pack(fill="both", expand=True, **pad)
+        log_card = widgets.card(self)
+        log_card.pack(fill="both", expand=True, padx=pad,
+                      pady=(theme.px(self, 4), pad))
+        self.log = tk.Text(log_card, height=10, state="disabled",
+                           wrap="word", bg=P["SURFACE"], fg=P["TEXT"],
+                           relief="flat", bd=0, highlightthickness=0,
+                           padx=theme.px(self, 8), pady=theme.px(self, 6),
+                           font=theme.font_spec(self))
+        self.log.pack(fill="both", expand=True)
 
     # ---------- 工具 ----------
     def _say(self, s: str) -> None:
@@ -177,6 +200,7 @@ class AppendApp(tk.Tk):
 
 
 def run_gui() -> int:
+    theme.bootstrap()
     AppendApp().mainloop()
     return 0
 

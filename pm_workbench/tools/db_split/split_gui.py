@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-# split_by_key 分拆器（子模块）：主库按"负责人"等键列拆成每人一个文件。
-#
-# 团队轮转的分发环节。全量分拆（含归档）、空值进"未分配.db"、
-# 目标已存在拒绝执行。运行：python -m pm_workbench.tools.db_split gui（或 python db_split/split_gui.py）
+# 职责：按键列把主库分拆成多份的图形界面（SplitApp）。
+# 对外入口：SplitApp、run_gui()。
+# 依赖：pm_workbench.core.db / config / db_migrate、split_core、ui.theme / ui.widgets。
+# 约束：只做界面与确认；拆分逻辑全在 split_core.py，目标已存在拒绝执行由核心保证。
 
 import os
 import sys
@@ -17,8 +17,8 @@ if _ROOT not in sys.path:
 from pm_workbench.core.db import Database
 from pm_workbench.core.config import CFG
 import pm_workbench.core.db_migrate as db_migrate
-import pm_workbench.ui.gui_fonts as gui_fonts
 import pm_workbench.tools.db_split.split_core as core
+from pm_workbench.ui import theme, widgets
 
 
 # 按列取值分库的图形界面主窗口：选源库与拆分列，预览各目标库名后执行。
@@ -28,51 +28,77 @@ import pm_workbench.tools.db_split.split_core as core
 class SplitApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        gui_fonts.apply(self, "db_split")
+        theme.apply(self, "db_split", skin=True)
         self.title("按键分拆器 v1.0.0")
-        gui_fonts.apply_window(self, "db_split", 780, 560)
+        theme.apply_window(self, "db_split", 780, 560)
         self.db: "Database | None" = None
         self._build()
 
     def _build(self) -> None:
-        pad: dict = {"padx": 10, "pady": 6}
-        frm = tk.Frame(self, padx=6, pady=6)
+        P = theme.PALETTE
+        pad = theme.px(self, 12)
+        frm = tk.Frame(self, bg=P["BG"], padx=pad, pady=pad)
         frm.pack(fill="both", expand=True)
-        r0 = tk.Frame(frm); r0.pack(fill="x", **pad)
-        tk.Label(r0, text="源库：", width=8, anchor="e").pack(side="left")
-        self.src_var = tk.StringVar()
-        tk.Entry(r0, textvariable=self.src_var).pack(
-            side="left", fill="x", expand=True, padx=4)
-        tk.Button(r0, text="浏览", command=self._pick_src).pack(side="left")
-        tk.Button(r0, text="加载", command=self._load).pack(
-            side="left", padx=4)
+        row_pad = theme.px(self, 5)
 
-        r1 = tk.Frame(frm); r1.pack(fill="x", **pad)
-        tk.Label(r1, text="键列：", width=8, anchor="e").pack(side="left")
+        def row() -> tk.Frame:
+            r = tk.Frame(frm, bg=P["BG"])
+            r.pack(fill="x", pady=row_pad)
+            return r
+
+        r0 = row()
+        widgets.label(r0, "源库：", kind="muted", width=8,
+                      anchor="e").pack(side="left")
+        self.src_var = tk.StringVar()
+        widgets.entry(r0, self.src_var).pack(
+            side="left", fill="x", expand=True,
+            padx=theme.px(self, 6))
+        widgets.button(r0, "浏览", self._pick_src).pack(side="left")
+        widgets.button(r0, "加载", self._load, kind="soft").pack(
+            side="left", padx=theme.px(self, 6))
+
+        r1 = row()
+        widgets.label(r1, "键列：", kind="muted", width=8,
+                      anchor="e").pack(side="left")
         self.key_var = tk.StringVar()
         self.key_box = ttk.Combobox(r1, textvariable=self.key_var,
                                     state="readonly", width=20)
-        self.key_box.pack(side="left", padx=4)
-        tk.Button(r1, text="预览", command=self._preview).pack(
-            side="left", padx=6)
+        self.key_box.pack(side="left", padx=theme.px(self, 6))
+        widgets.button(r1, "预览", self._preview).pack(
+            side="left", padx=theme.px(self, 6))
 
-        r2 = tk.Frame(frm); r2.pack(fill="x", **pad)
-        tk.Label(r2, text="输出目录：", width=8, anchor="e").pack(side="left")
+        r2 = row()
+        widgets.label(r2, "输出目录：", kind="muted", width=8,
+                      anchor="e").pack(side="left")
         self.dir_var = tk.StringVar()
-        tk.Entry(r2, textvariable=self.dir_var).pack(
-            side="left", fill="x", expand=True, padx=4)
-        tk.Button(r2, text="浏览", command=self._pick_dir).pack(side="left")
+        widgets.entry(r2, self.dir_var).pack(
+            side="left", fill="x", expand=True,
+            padx=theme.px(self, 6))
+        widgets.button(r2, "浏览", self._pick_dir).pack(side="left")
 
-        self.preview_box = tk.Listbox(frm, font=("", 11))
-        self.preview_box.pack(fill="both", expand=True, padx=10, pady=4)
+        box = widgets.card(frm)
+        box.pack(fill="both", expand=True, pady=theme.px(self, 6))
+        self.preview_box = tk.Listbox(
+            box, font=theme.font_spec(self), bg=P["SURFACE"], fg=P["TEXT"],
+            relief="flat", bd=0, highlightthickness=0,
+            selectbackground=P["SELECTION"],
+            selectforeground=P["SELECTION_FG"])
+        sb = ttk.Scrollbar(box, orient="vertical",
+                           command=self.preview_box.yview)
+        self.preview_box.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.preview_box.pack(side="left", fill="both", expand=True,
+                              padx=theme.px(self, 6),
+                              pady=theme.px(self, 4))
 
-        r3 = tk.Frame(frm); r3.pack(fill="x", **pad)
-        tk.Button(r3, text="执行分拆", bg="#2e7d32", fg="white",
-                  font=("", 12), padx=14, pady=5,
-                  command=self._run).pack(side="left", padx=4)
-        self.stat = tk.Label(r3, text="全量分拆（含归档）｜空值→未分配.db"
-                                    "｜目标已存在则拒绝", fg="#666666")
-        self.stat.pack(side="left", padx=8)
+        r3 = row()
+        widgets.button(r3, "执行分拆", self._run, kind="primary",
+                       padx=theme.px(self, 18)).pack(
+            side="left", padx=theme.px(self, 4))
+        self.stat = widgets.label(
+            r3, "全量分拆（含归档）｜空值→未分配.db｜目标已存在则拒绝",
+            kind="muted")
+        self.stat.pack(side="left", padx=theme.px(self, 8))
 
     def _pick_src(self) -> None:
         p = filedialog.askopenfilename(
@@ -163,6 +189,7 @@ class SplitApp(tk.Tk):
 
 
 def run_gui() -> int:
+    theme.bootstrap()
     SplitApp().mainloop()
     return 0
 

@@ -75,15 +75,29 @@ def capture_root(root: tk.Tk, name: str, size: tuple | None = None) -> None:
         time.sleep(0.2)
     sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
     if size:
-        w, h = size
+        # 高 DPI 下窗口按物理像素算，截图尺寸同样按 DPI 放大
+        scale = float(root.winfo_fpixels("1i")) / 96.0
+        w, h = int(round(size[0] * scale)), int(round(size[1] * scale))
     else:
         # 默认窗口可能比内容窄（用户 fields.json 里配的尺寸），截图别被裁掉
         w = min(max(root.winfo_reqwidth(), root.winfo_width()), sw - 160)
         h = min(max(root.winfo_height(), 700), sh - 200)
-    root.geometry(f"{w}x{h}")
+    root.maxsize(10000, 10000)
+    # 超过屏幕的区域 PrintWindow 抓出来是黑块：截图窗口限制在屏幕内并显式定位
+    w = min(w, sw - 40)
+    h = min(h, sh - 80)
+    root.geometry(f"{w}x{h}+40+40")
     for _ in range(4):
         root.update()
         time.sleep(0.25)
+    # Windows 下把窗口放大后新露出的区域偶发不重绘（PrintWindow 抓到黑块）：
+    # 收起再展开一次强制全窗口重画
+    root.withdraw()
+    root.update_idletasks()
+    root.deiconify()
+    root.update()
+    time.sleep(0.2)
+    root.update()
     img = grab_window(int(root.wm_frame(), 16))
     path = os.path.join(OUT, name + ".png")
     img.save(path, optimize=True)
@@ -185,7 +199,6 @@ def build_quick_config() -> tk.Tk:
 
 
 def build_data() -> None:
-    from pm_workbench.core.db import Database
     from openpyxl import Workbook
 
     shutil.rmtree(WORK, ignore_errors=True)
@@ -203,6 +216,8 @@ def build_data() -> None:
               encoding="utf-8") as f:
         json.dump(spec, f, ensure_ascii=False, indent=2)
 
+    # fields.json 先写好再 import db/config：PW_HOME 指向 WORK，太早导入会找不到配置
+    from pm_workbench.core.db import Database
     dbp = os.path.join(WORK, "sales_pm.db")
     db = Database(dbp)
     rows = [
@@ -222,11 +237,11 @@ def build_data() -> None:
     pids = []
     for (cust, city, prod, status, prob, amt, start, nxt, note) in rows:
         pids.append(db.create_project(
-            changed_by="示例", start_date=start, customer=cust, city=city,
+            _strict=False, changed_by="示例", start_date=start, customer=cust, city=city,
             product=prod, brief=f"{cust}的{prod}", status=status,
             probability=prob, amount=amt, followup_note=note,
             next_followup=nxt, close_date="", fail_reason=""))
-    db.add_snapshot(pids[0], changed_by="示例", status="方案确认",
+    db.add_snapshot(pids[0], _strict=False, changed_by="示例", status="方案确认",
                     probability=70,
                     followup_note="客户要一版报价，下周跟进；已发报价单")
     db.delete_project(pids[4], deleted_by="示例", reason="预算取消")
@@ -234,7 +249,7 @@ def build_data() -> None:
 
     shutil.copy(dbp, os.path.join(WORK, "sales_pm_b.db"))
     db2 = Database(os.path.join(WORK, "sales_pm_b.db"))
-    db2.create_project(changed_by="示例", start_date="2025-06-15",
+    db2.create_project(_strict=False, changed_by="示例", start_date="2025-06-15",
                        customer="合成客户庚", city="杭州", product="合成产品A",
                        brief="另一台机器上记的项目", status="初步沟通",
                        probability=30, amount=50000.0,

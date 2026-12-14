@@ -1,6 +1,6 @@
 # 任务：GUI 现代化（主题层 / DPI / 控件外观）
 
-> 最后核对：2026-12-14（v6.31.0）
+> 最后核对：2026-12-14（v6.32.0）
 > 验证方式：`uv run python -m pytest tests/test_theme.py tests/test_gui_layout.py tests/test_view_modes.py tests/test_editor_wheel.py -q` + 人工看主窗口截图
 > 用途：给现有 Tk 界面套统一现代主题、改窗口外观、加新窗口样式时必读；不适用（改数据/业务逻辑）时去对应 task。
 > 相关红线：AGENTS ①-6（注释三层）、①-7（测试不碰真实 db/json）、①-13（配置校验单一来源）
@@ -15,7 +15,7 @@
 |---|---|---|
 | 第一批 | 主程序 GUI：`theme.py` / `widgets.py` / `app.py` / `calendar_gui.py` / `editor.py` / `reader.py` / `dialogs.py` + DPI 感知 | **v6.30.0 完成** |
 | 第二批 | `pm_workbench/tools/mail/mail_gui.py` | **v6.31.0 完成** |
-| 第三批 | 其余工具 GUI：7 个 `db_*`、`weekreport_clean`、`quick_config/edit_gui`、`show_icon` 闪屏 | 待做 |
+| 第三批 | 其余工具 GUI：6 个 `db_*`、`weekreport_clean`、`quick_config/edit_gui`（`show_icon` 闪屏是纯图标，不重画外观） | **v6.32.0 完成** |
 
 ## 2. 两个模块的职责
 
@@ -27,9 +27,10 @@
     路径与 `ui/app.py:run()` 里调。
   - `apply(root, section=None, skin=True)`：套字体（`CFG` 的 `ui.<section>.font`
     或主程序的 `ui.font`）+ `clam` 主题 + `ttk` 样式 + `tk` 选项库默认值。
-    `gui_fonts.apply()` 目前以 `skin=False` 委托它——**工具包暂不改外观**，
-    第三批再把各 `*_gui.py` 入口改调 `theme.apply(..., skin=True)` 并加 `bootstrap()`。
-  - `apply_window()`：窗口尺寸读取既有 `ui.<section>.window`，按 DPI 缩放。
+    全部 `*_gui.py` 现已直接调 `theme.apply(..., skin=True)` 并在真实入口先
+    `theme.bootstrap()`；`gui_fonts.py` 仅保留为兼容壳（已无调用方，新代码别用）。
+  - `apply_window()`：窗口尺寸读取既有 `ui.<section>.window`，按 DPI 缩放，并
+    限制在屏幕内（高 DPI 逻辑屏幕变小，防止按钮被推出屏幕外）。
   - `dpi_factor()/px()`：`winfo_fpixels("1i")/96`，无显示/异常退回 1.0。
   - `font_spec()`：返回与配置一致的字号 + 字体族（Windows 应用微软雅黑 UI）。
 - `pm_workbench/ui/widgets.py`
@@ -91,4 +92,7 @@ uv run python -m pytest tests/test_theme.py tests/test_gui_layout.py \
   改回 `widgets.*`。
 - 高 DPI 屏上布局被裁：检查窗口尺寸是否走了 `theme.px()`，以及
   `bootstrap()` 是否在入口调用过。
-- 工具 GUI 暂时还是旧外观：预期行为（`gui_fonts` 走 `skin=False`），第三批处理。
+- 工具 GUI 旧外观问题：第三批已全部切换；如发现某个工具有遗漏，查它是否还走
+  `gui_fonts`（守门测试 `test_theme.py::test_tool_guis_use_theme_and_bootstrap` 会拦）。
+- `scripts/shoot_gui.py`：截图尺寸按 DPI 放大并限制在屏幕内（超出屏幕的区域
+  `PrintWindow` 会抓成黑块）；数据用「合成客户甲」等虚构名。

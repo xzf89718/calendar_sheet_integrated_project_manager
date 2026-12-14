@@ -1,13 +1,8 @@
 # -*- coding: utf-8 -*-
-# 批量赋值器（子模块）：对**整个库**统一给一列赋值，带只读预览。
-#
-# 设计哲学：克制 + 可预览。
-# - 作用域永远是"库内全部项目"，无选择、无筛选、无搜索
-# - 上表 = 现状预览（只读）；下表 = 赋值后预览/执行结果（只读）
-# - 预览是纯内存模拟，不触碰数据库；执行才写库（每项目一条新快照）
-#
-# 典型场景：JSON 加新列后整库补值；某列全库统一改口径。
-# 运行：python -m pm_workbench.tools.db_assign gui（或 python db_assign/assign_gui.py）
+# 职责：全库批量赋值 GUI——上表现状预览（只读）+ 下表赋值后预览/结果（只读）。
+# 对外入口：AssignApp、run_gui()。
+# 依赖：pm_workbench.core.db / config / db_migrate、assign_core、ui.theme / ui.widgets。
+# 约束：先预览再执行；执行前二次确认；写入逻辑全在 assign_core.py。
 
 import os
 import sys
@@ -22,8 +17,8 @@ if _ROOT not in sys.path:
 from pm_workbench.core.db import Database
 from pm_workbench.core.config import CFG
 import pm_workbench.core.db_migrate as db_migrate
-import pm_workbench.ui.gui_fonts as gui_fonts
 import pm_workbench.tools.db_assign.assign_core as core
+from pm_workbench.ui import theme, widgets
 
 
 # 全库赋值命令行的图形版本：左选目标列，右填新值，先预览再执行。
@@ -33,77 +28,91 @@ import pm_workbench.tools.db_assign.assign_core as core
 class AssignApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        gui_fonts.apply(self, "db_assign")
+        theme.apply(self, "db_assign", skin=True)
         self.title("批量赋值器 v1.2.0")
-        gui_fonts.apply_window(self, "db_assign", 900, 780)
+        theme.apply_window(self, "db_assign", 900, 780)
         self.db: "Database | None" = None
         self.rows: list = []          # [(pid, 项目名, 当前值)]
         self._build()
 
     def _build(self) -> None:
-        pad: dict = {"padx": 10, "pady": 4}
-        top = tk.Frame(self)
-        top.pack(fill="x", **pad)
-        tk.Label(top, text="数据库：").pack(side="left")
+        P = theme.PALETTE
+        pad = theme.px(self, 12)
+        top = tk.Frame(self, bg=P["BG"])
+        top.pack(fill="x", padx=pad, pady=(pad, theme.px(self, 4)))
+        widgets.label(top, "数据库：", kind="muted").pack(side="left")
         self.path_var = tk.StringVar()
-        tk.Entry(top, textvariable=self.path_var).pack(
-            side="left", fill="x", expand=True, padx=4)
-        tk.Button(top, text="浏览", command=self._pick).pack(side="left")
-        tk.Button(top, text="加载", bg="#1565c0", fg="white",
-                  command=self._load).pack(side="left", padx=4)
-        self.db_stat = tk.Label(self, text="选择数据库后点「加载」",
-                                fg="#666666", anchor="w")
-        self.db_stat.pack(fill="x", padx=14)
+        widgets.entry(top, self.path_var).pack(
+            side="left", fill="x", expand=True, padx=theme.px(self, 6))
+        widgets.button(top, "浏览", self._pick).pack(side="left")
+        widgets.button(top, "加载", self._load, kind="soft").pack(
+            side="left", padx=theme.px(self, 6))
+        self.db_stat = widgets.label(self, "选择数据库后点「加载」",
+                                     kind="muted", anchor="w")
+        self.db_stat.pack(fill="x", padx=pad + theme.px(self, 2))
 
-        mid = tk.Frame(self)
-        mid.pack(fill="x", **pad)
-        tk.Label(mid, text="赋值列：").pack(side="left")
+        mid = tk.Frame(self, bg=P["BG"])
+        mid.pack(fill="x", padx=pad, pady=theme.px(self, 4))
+        widgets.label(mid, "赋值列：", kind="muted").pack(side="left")
         self.col_var = tk.StringVar()
         self.col_box = ttk.Combobox(mid, textvariable=self.col_var,
                                     state="readonly", width=20)
-        self.col_box.pack(side="left", padx=4)
+        self.col_box.pack(side="left", padx=theme.px(self, 6))
         self.col_box.bind("<<ComboboxSelected>>",
                           lambda e: self._fill_current())
-        tk.Label(mid, text="新值：").pack(side="left", padx=(10, 0))
+        widgets.label(mid, "新值：", kind="muted").pack(
+            side="left", padx=(theme.px(self, 10) + theme.px(self, 2), 0))
         self.val_var = tk.StringVar()
-        tk.Entry(mid, textvariable=self.val_var, width=22).pack(
-            side="left", padx=4)
-        tk.Button(mid, text="预览结果", command=self._preview
-                  ).pack(side="left", padx=6)
-        tk.Button(mid, text="执行赋值", bg="#2e7d32", fg="white",
-                  command=self._apply).pack(side="left", padx=4)
+        widgets.entry(mid, self.val_var, width=22).pack(
+            side="left", padx=theme.px(self, 6))
+        widgets.button(mid, "预览结果", self._preview).pack(
+            side="left", padx=theme.px(self, 6))
+        widgets.button(mid, "执行赋值", self._apply,
+                       kind="primary").pack(side="left", padx=theme.px(self, 4))
 
-        up = tk.LabelFrame(self, text="现状预览（只读）", padx=6, pady=6)
-        up.pack(fill="both", expand=True, **pad)
+        up = widgets.card(self)
+        up.pack(fill="both", expand=True, padx=pad, pady=theme.px(self, 4))
+        widgets.label(up, "现状预览（只读）", kind="subtitle").pack(
+            anchor="w", padx=theme.px(self, 10),
+            pady=(theme.px(self, 8), theme.px(self, 2)))
         self.tree_up = self._mk_tree(up)
 
-        low = tk.LabelFrame(self, text="赋值后预览（只读，执行后变为结果）",
-                            padx=6, pady=6)
-        low.pack(fill="both", expand=True, **pad)
+        low = widgets.card(self)
+        low.pack(fill="both", expand=True, padx=pad, pady=theme.px(self, 4))
+        widgets.label(low, "赋值后预览（只读，执行后变为结果）",
+                      kind="subtitle").pack(
+            anchor="w", padx=theme.px(self, 10),
+            pady=(theme.px(self, 8), theme.px(self, 2)))
         self.tree_low = self._mk_tree(low)
-        lrow = tk.Frame(self)
-        lrow.pack(fill="x", padx=10)
-        self.limit_lbl = tk.Label(lrow, text="", fg="#8d6e00", anchor="w")
+
+        lrow = tk.Frame(self, bg=P["BG"])
+        lrow.pack(fill="x", padx=pad)
+        self.limit_lbl = widgets.label(lrow, "", kind="muted", anchor="w")
         self.limit_lbl.pack(side="left")
-        self.next_btn = tk.Button(lrow, text="下一页 ▼", state="disabled",
-                                  command=self._load_more)
+        self.next_btn = widgets.button(lrow, "下一页 ▼", self._load_more)
+        self.next_btn.config(state="disabled")
         self.next_btn.pack(side="right")
-        self.prev_btn = tk.Button(lrow, text="▲ 上一页", state="disabled",
-                                  command=self._load_prev)
-        self.prev_btn.pack(side="right", padx=4)
+        self.prev_btn = widgets.button(lrow, "▲ 上一页", self._load_prev)
+        self.prev_btn.config(state="disabled")
+        self.prev_btn.pack(side="right", padx=theme.px(self, 4))
         self.offset = 0
 
-        tk.Label(self, text="作用域 = 库内全部项目 ｜ 预览不写库，执行才写"
+        widgets.label(self, "作用域 = 库内全部项目 ｜ 预览不写库，执行才写"
                             "（每项目一条新快照，历史可对比）",
-                 fg="#888888").pack(side="bottom", pady=4)
+                      kind="muted").pack(side="bottom", pady=theme.px(self, 4))
 
     def _mk_tree(self, parent: tk.Misc) -> ttk.Treeview:
-        tree = ttk.Treeview(parent, show="headings", height=8,
+        P = theme.PALETTE
+        wrap = tk.Frame(parent, bg=P["SURFACE"])
+        wrap.pack(fill="both", expand=True, padx=theme.px(self, 8),
+                  pady=(0, theme.px(self, 8)))
+        tree = ttk.Treeview(wrap, show="headings", height=8,
                             selectmode="none")   # 不可选中=不可误操作
+        widgets.configure_tree(tree)
         tree.pack(side="left", fill="both", expand=True)
-        sb = ttk.Scrollbar(parent, orient="vertical", command=tree.yview)
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=sb.set)
-        sb.pack(side="left", fill="y")
+        sb.pack(side="right", fill="y")
         return tree
 
     # ---------- 数据 ----------
@@ -134,7 +143,6 @@ class AssignApp(tk.Tk):
         except Exception as e:
             messagebox.showerror("打开失败", str(e), parent=self)
             return
-        # 项目名取 projects.title（与日历同口径），快照行附带给预览用
         self.rows = []
         self.offset = 0
         for pid in core.all_project_ids(self.db):
@@ -225,7 +233,6 @@ class AssignApp(tk.Tk):
             return
         ok, fails = core.assign_value(
             self.db, [pid for pid, _n, _c in self.rows], field, value)
-        # 执行后下表刷新为实际结果
         self._load()
         self._preview()
         msg = f"已赋值 {ok} / {n} 个项目"
@@ -250,6 +257,7 @@ class AssignApp(tk.Tk):
 
 
 def run_gui() -> int:
+    theme.bootstrap()
     AssignApp().mainloop()
     return 0
 
