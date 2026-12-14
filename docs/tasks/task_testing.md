@@ -7,7 +7,7 @@
 > `.db` 与 `.json`**——见 §4.3）、①-5（`pytest.ini` 纯 ASCII）、
 > ②（提交 >1 MiB 文件前必须停下）。
 
-## 1. 分层与现状（2026-12-11：50 个测试文件、900+ 用例）
+## 1. 分层与现状（2026-12-14：51 个测试文件、920 用例）
 
 | 层 | 判据 | 代表文件 | 特征 |
 |---|---|---|---|
@@ -25,16 +25,17 @@ Windows 本机、`uv sync`（**不装** `--extra plot`）：
 
 ```
 uv run python -m pytest tests/ -q
-→ 911 passed, 5 skipped  ≈ 4 分钟
+→ 920 passed, 6 skipped  ≈ 4 分钟
 ```
 
-5 个 skip 分三类，都属正常：
+6 个 skip 分四类，都属正常：
 
 | 数量 | 原因 |
 |---|---|
-| 3 | `matplotlib` 未安装（`--extra plot` 后这 3 条会跑起来 → 825 passed / 2 skipped） |
+| 3 | `matplotlib` 未安装（`--extra plot` 后这 3 条会跑起来） |
 | 1 | `pty` 模块（Windows 没有 `termios`） |
 | 1 | `setup.sh` 是 Linux/macOS 脚本，Windows 上跳过 |
+| 1 | `test_theme::test_bootstrap_noop_off_windows`（Windows 上不许在测试进程调 `bootstrap()`，防高 DPI 几何漂移） |
 
 数字会随版本涨——**涨了就在 PR 里写"新增 N 条"，并把这节更新**；掉了要能逐条解释。
 
