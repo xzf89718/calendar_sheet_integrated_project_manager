@@ -430,6 +430,63 @@ def test_render_limit_defaults_to_300(cfg):
     assert cfg.render_limit == 300
 
 
+def _menu_labels(menu):
+    out = []
+    end = menu.index("end")
+    if end is None:
+        return out
+    for i in range(end + 1):
+        try:
+            out.append(str(menu.entrycget(i, "label")))
+        except tk.TclError:
+            out.append("---")
+    return out
+
+
+def test_menubar_carries_low_freq_actions(app):
+    """v6.33.0：低频动作收进顶部菜单栏（文件/视图/工具/帮助），状态随模式联动。"""
+    assert app.cget("menu")
+    top = _menu_labels(app.menubar)
+    assert top == ["文件", "视图", "工具", "帮助"]
+    assert {"新建项目", "导入…", "导出…", "导出周报…"} <= set(
+        _menu_labels(app._menu_file))
+    assert {"刷新", "周报模式"} <= set(_menu_labels(app._menu_view))
+    assert {"今日推送", "备份"} <= set(_menu_labels(app._menu_tool))
+    assert "快捷键" in _menu_labels(app._menu_help)
+    assert app.menu_mode.entrycget(app._mi_mode, "label") == "周报模式"
+    assert str(app.menu_wk_export.entrycget(
+        app._mi_wk_export, "state")) == "disabled"
+    app._toggle_mode()
+    app.update_idletasks()
+    assert app.mode == "weekly"
+    assert app.menu_mode.entrycget(app._mi_mode, "label") == "跟进表模式"
+    assert str(app.menu_wk_export.entrycget(
+        app._mi_wk_export, "state")) == "normal"
+    app.switch_view("calendar")
+    app.update_idletasks()
+    assert str(app.menu_mode.entrycget(app._mi_mode, "state")) == "disabled"
+    assert str(app.menu_wk_export.entrycget(
+        app._mi_wk_export, "state")) == "disabled"
+
+
+def test_toolbar_controls_visible_at_900(app):
+    """v6.33.0：固定分组 + 右组先打包——900 逻辑像素下也无按钮被挤掉/裁字。"""
+    assert app.fts_var is not None
+    for geo in ("1100x640", "900x640"):
+        app.geometry(geo)
+        app.update()
+        app.update_idletasks()
+        for name in ("new_btn", "import_btn", "export_btn", "closed_btn",
+                     "search_btn", "fts_chk"):
+            w = getattr(app, name)
+            assert w.winfo_ismapped(), f"{geo} {name} 不可见"
+            assert w.winfo_width() >= w.winfo_reqwidth() - 1, \
+                f"{geo} {name} 被压窄（{w.winfo_width()} < {w.winfo_reqwidth()}）"
+            assert w.winfo_rootx() + w.winfo_width() <= \
+                app.winfo_rootx() + app.winfo_width() + 1, \
+                f"{geo} {name} 超出窗口右边界"
+
+
 def test_main_window_uses_modern_theme(app):
     """v6.30.0：主窗口套统一主题（clam + 斑马纹标签），不再是裸 Tk 外观。"""
     from tkinter import ttk
@@ -609,8 +666,9 @@ def test_switch_view_table_then_calendar_then_back(app):
     assert app.view == "calendar"
     assert app.cal is not None and app.cal.winfo_exists()
     assert "仅日历" in app.title()
-    # 仅日历视图只有两件顶层子部件：底部按钮行 + 日历
-    assert len(app.winfo_children()) == 2
+    # 仅日历视图：顶层子部件 = 菜单栏 + 底部按钮行 + 日历
+    body = [w for w in app.winfo_children() if not isinstance(w, tk.Menu)]
+    assert len(body) == 2
 
     app.switch_view("aggregate")
     app.update_idletasks()

@@ -1,6 +1,6 @@
 # 任务：GUI 现代化（主题层 / DPI / 控件外观）
 
-> 最后核对：2026-12-14（v6.32.0）
+> 最后核对：2026-12-14（v6.33.0）
 > 验证方式：`uv run python -m pytest tests/test_theme.py tests/test_gui_layout.py tests/test_view_modes.py tests/test_editor_wheel.py -q` + 人工看主窗口截图
 > 用途：给现有 Tk 界面套统一现代主题、改窗口外观、加新窗口样式时必读；不适用（改数据/业务逻辑）时去对应 task。
 > 相关红线：AGENTS ①-6（注释三层）、①-7（测试不碰真实 db/json）、①-13（配置校验单一来源）
@@ -16,6 +16,7 @@
 | 第一批 | 主程序 GUI：`theme.py` / `widgets.py` / `app.py` / `calendar_gui.py` / `editor.py` / `reader.py` / `dialogs.py` + DPI 感知 | **v6.30.0 完成** |
 | 第二批 | `pm_workbench/tools/mail/mail_gui.py` | **v6.31.0 完成** |
 | 第三批 | 其余工具 GUI：6 个 `db_*`、`weekreport_clean`、`quick_config/edit_gui`（`show_icon` 闪屏是纯图标，不重画外观） | **v6.32.0 完成** |
+| 追加 | 主窗口工具条减负：低频动作迁入顶部菜单栏（文件/视图/工具/帮助），右组（搜索 + 索引搜正文）先打包固定 | **v6.33.0 完成** |
 
 ## 2. 两个模块的职责
 
@@ -58,6 +59,11 @@
    不要为了少改代码而保留旧外观。
 6. 配置键维持不变：`ui.<程序名>.font.default / heading_size / tree_rowheight /
    weight`、`ui.<程序名>.window.*`。真想加配置键，按 AGENTS ①-13 四处同步。
+7. **主窗口工具条不再往里塞低频按钮**（v6.33.0）：工具条只放高频按钮与搜索区，
+   右组（`索引搜正文` + `搜索`）**先 `pack(side="right")` 占位**，再排左/中组，
+   否则窗口变窄时右侧会被挤成 0 宽；低频动作（刷新/备份/今日推送/模式切换/
+   导出周报等）一律进顶部菜单栏，菜单项状态（禁用/文案）由 `_sync_menu_state()`
+   统一刷新；新增菜单动作先想清楚放「文件 / 视图 / 工具 / 帮助」哪一栏。
 
 ## 4. 验证
 
