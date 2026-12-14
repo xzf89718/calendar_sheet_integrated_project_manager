@@ -3,7 +3,8 @@
 #   配置页改 mail.json（凭据只走系统凭据管理器，界面不回显密码）；
 #   流水账页看 `mail log` 的内容（按天/级别过滤），并给"预览日报""测试连接"两个按钮。
 # 对外入口：run_gui(path=None)、save_config(path, data)、mask_secret(text)。
-# 依赖：tkinter、标准库；tools.mail.mail_core（配置与校验）、mail_log（流水账）。
+# 依赖：tkinter、标准库；tools.mail.mail_core（配置与校验）、mail_log（流水账）、
+#   ui.theme / ui.widgets（统一主题与控件）。
 # 约束：保存前必须过 validate()、先备份原文件；密码永不写盘、永不显示。
 import json
 import os
@@ -14,6 +15,7 @@ from tkinter import messagebox, ttk
 from typing import Any
 
 from pm_workbench.tools.mail import mail_core, mail_log
+from pm_workbench.ui import theme, widgets
 
 # 配置页上直接编辑的键（其余保持原值不动）
 TEXT_KEYS = ("host", "port", "user", "smtp_host", "smtp_port", "tls",
@@ -71,9 +73,8 @@ class MailWindow(tk.Tk):
     def __init__(self, path: str) -> None:
         super().__init__()
         try:
-            import pm_workbench.ui.gui_fonts as gui_fonts
-            gui_fonts.apply(self, "mail")
-            gui_fonts.apply_window(self, "mail", 920, 680)
+            theme.apply(self, "mail", skin=True)
+            theme.apply_window(self, "mail", 980, 760)
         except Exception:
             self.geometry("920x680")
         self.cfg_path = path
@@ -81,6 +82,7 @@ class MailWindow(tk.Tk):
         self.data: dict = load_raw(path) or {}
         self.vars: dict = {}
         self.section_vars: dict = {}
+        self._cfg_canvas: tk.Canvas | None = None
         self._build()
         try:
             self.lift()
@@ -90,10 +92,13 @@ class MailWindow(tk.Tk):
 
     # ---------- 界面：两个页签 ----------
     def _build(self) -> None:
+        P = theme.PALETTE
+        self.configure(bg=P["BG"])
         nb = ttk.Notebook(self)
-        nb.pack(fill="both", expand=True, padx=8, pady=8)
-        self.cfg_tab = tk.Frame(nb, padx=10, pady=10)
-        self.log_tab = tk.Frame(nb, padx=10, pady=10)
+        nb.pack(fill="both", expand=True, padx=theme.px(self, 12),
+                pady=theme.px(self, 12))
+        self.cfg_tab = tk.Frame(nb, bg=P["BG"])
+        self.log_tab = tk.Frame(nb, bg=P["BG"])
         nb.add(self.cfg_tab, text="配置")
         nb.add(self.log_tab, text="流水账")
         self._build_config()
@@ -101,116 +106,192 @@ class MailWindow(tk.Tk):
 
     # ---------- 配置页 ----------
     def _build_config(self) -> None:
-        frm = self.cfg_tab
+        P = theme.PALETTE
+        pad = theme.px(self, 16)
+        row_pad = theme.px(self, 3)
+        # 配置项较多，高 DPI / 小屏时放进可滚动容器
+        canvas = tk.Canvas(self.cfg_tab, bg=P["BG"], highlightthickness=0)
+        vsb = tk.Scrollbar(self.cfg_tab, orient="vertical",
+                           command=canvas.yview)
+        canvas.configure(yscrollcommand=vsb.set)
+        vsb.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        frm = tk.Frame(canvas, bg=P["BG"], padx=pad, pady=pad)
+        win = canvas.create_window((0, 0), window=frm, anchor="nw")
+        frm.bind("<Configure>", lambda e: canvas.configure(
+            scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(
+            win, width=e.width))
+        self._cfg_canvas = canvas
+        self.bind("<MouseWheel>", self._cfg_wheel)
+
+        def section(title: str, r: int) -> int:
+            widgets.label(frm, title, kind="subtitle").grid(
+                row=r, column=0, columnspan=2, sticky="w",
+                pady=(theme.px(self, 12), theme.px(self, 4)))
+            return r + 1
+
+        def entry(label: str, key: str, value: str, r: int,
+                  readonly: bool = False) -> int:
+            widgets.label(frm, label, kind="muted").grid(
+                row=r, column=0, sticky="e", padx=(0, theme.px(self, 10)),
+                pady=row_pad)
+            var = tk.StringVar(value=value)
+            self.vars[key] = var
+            ent = tk.Entry(frm, textvariable=var, width=44,
+                           bg=P["SURFACE"], fg=P["TEXT"],
+                           insertbackground=P["TEXT"], relief="flat", bd=0,
+                           highlightthickness=1,
+                           highlightbackground=P["BORDER"],
+                           highlightcolor=P["ACCENT"],
+                           font=theme.font_spec(self))
+            if readonly:
+                ent.config(state="readonly", readonlybackground=P["SURFACE_ALT"])
+            ent.grid(row=r, column=1, sticky="w", pady=row_pad)
+            return r + 1
+
         row = 0
-        tk.Label(frm, text="收信/发信", font=("", 10, "bold")).grid(
-            row=row, column=0, columnspan=2, sticky="w")
-        row += 1
+        row = section("收信/发信", row)
         for key, label in (("host", "收信服务器"), ("port", "收信端口"),
                            ("user", "邮箱账号"), ("smtp_host", "发信服务器"),
                            ("smtp_port", "发信端口"), ("tls", "加密方式"),
                            ("subject_prefix", "主题前缀")):
-            tk.Label(frm, text=label).grid(row=row, column=0, sticky="e", pady=2)
-            var = tk.StringVar(value=str(self.data.get(key, "")))
-            self.vars[key] = var
-            tk.Entry(frm, textvariable=var, width=42).grid(
-                row=row, column=1, sticky="w", pady=2)
-            row += 1
+            row = entry(label, key, str(self.data.get(key, "")), row)
 
         for key, label in (("weekdays_only", "只在工作日发"),
                            ("allow_plaintext", "允许明文 SMTP（仅内网）"),
                            ("allow_env_password", "允许环境变量提供密码")):
             bvar: Any = tk.BooleanVar(value=bool(self.data.get(key, False)))
             self.vars[key] = bvar
-            tk.Checkbutton(frm, text=label, variable=bvar).grid(
-                row=row, column=1, sticky="w")
+            tk.Checkbutton(frm, text=label, variable=bvar, bg=P["BG"],
+                           fg=P["TEXT"], activebackground=P["BG"],
+                           activeforeground=P["TEXT"],
+                           selectcolor=P["SURFACE"],
+                           highlightthickness=0, bd=0,
+                           font=theme.font_spec(self)).grid(
+                row=row, column=1, sticky="w", pady=theme.px(self, 2))
             row += 1
 
-        tk.Label(frm, text="凭据").grid(row=row, column=0, sticky="e", pady=(10, 2))
+        row = section("凭据", row)
         src = str(self.data.get("password_source") or "auto")
-        tk.Label(frm, text=f"来源：{src}（密码不显示、不写盘）",
-                 fg="#555555").grid(row=row, column=1, sticky="w")
+        widgets.label(frm, f"来源：{src}（密码不显示、不写盘）",
+                      kind="muted").grid(row=row, column=1, sticky="w")
         row += 1
-        btns = tk.Frame(frm)
-        btns.grid(row=row, column=1, sticky="w", pady=4)
-        tk.Button(btns, text="设置授权码…", command=self._ask_password).pack(
-            side="left")
-        tk.Button(btns, text="明文迁移到凭据管理器",
-                  command=self._migrate).pack(side="left", padx=6)
+        btns = tk.Frame(frm, bg=P["BG"])
+        btns.grid(row=row, column=1, sticky="w", pady=theme.px(self, 6))
+        widgets.button(btns, "设置授权码…", self._ask_password,
+                       kind="soft").pack(side="left")
+        widgets.button(btns, "明文迁移到凭据管理器",
+                       self._migrate).pack(side="left",
+                                            padx=theme.px(self, 8))
         row += 1
 
-        tk.Label(frm, text="远程收信", font=("", 10, "bold")).grid(
-            row=row, column=0, columnspan=2, sticky="w", pady=(10, 2))
-        row += 1
+        row = section("远程收信", row)
         for key, label in (("mailbox", "本邮箱地址"), ("folder", "收信文件夹"),
                            ("processed_folder", "处理完移到"),
                            ("mode", "模式 dry-run/apply"),
                            ("token", "口令（打码显示）")):
-            tk.Label(frm, text=label).grid(row=row, column=0, sticky="e", pady=2)
             shown = self.data.get("remote", {}).get(key, "")
             if key == "token":
                 shown = mask_secret(shown)
-            var = tk.StringVar(value=str(shown))
-            self.vars["remote_" + key] = var
-            ent = tk.Entry(frm, textvariable=var, width=42)
-            if key == "token":
-                ent.config(state="readonly")
-            ent.grid(row=row, column=1, sticky="w", pady=2)
-            row += 1
+            row = entry(label, "remote_" + key, str(shown), row,
+                        readonly=(key == "token"))
         rvar: Any = tk.BooleanVar(
             value=bool(self.data.get("remote", {}).get("enabled", False)))
         self.vars["remote_enabled"] = rvar
-        tk.Checkbutton(frm, text="启用远程收信", variable=rvar).grid(
-            row=row, column=1, sticky="w")
+        tk.Checkbutton(frm, text="启用远程收信", variable=rvar, bg=P["BG"],
+                       fg=P["TEXT"], activebackground=P["BG"],
+                       activeforeground=P["TEXT"], selectcolor=P["SURFACE"],
+                       highlightthickness=0, bd=0,
+                       font=theme.font_spec(self)).grid(
+            row=row, column=1, sticky="w", pady=theme.px(self, 2))
         row += 1
 
         row = self._build_digest(frm, row)
-        act = tk.Frame(frm)
-        act.grid(row=row, column=0, columnspan=2, sticky="w", pady=(12, 0))
-        tk.Button(act, text="保存配置", command=self._save).pack(side="left")
-        tk.Button(act, text="预览日报", command=self._preview).pack(
-            side="left", padx=6)
-        tk.Button(act, text="测试连接", command=self._check).pack(side="left")
-        self.hint = tk.Label(frm, text="", fg="#0b5c9c", wraplength=620,
-                             justify="left")
-        self.hint.grid(row=row + 1, column=0, columnspan=2, sticky="w", pady=6)
+        act = tk.Frame(frm, bg=P["BG"])
+        act.grid(row=row, column=0, columnspan=2, sticky="w",
+                 pady=(theme.px(self, 14), 0))
+        widgets.button(act, "保存配置", self._save, kind="primary").pack(
+            side="left")
+        widgets.button(act, "预览日报", self._preview).pack(
+            side="left", padx=theme.px(self, 8))
+        widgets.button(act, "测试连接", self._check).pack(side="left")
+        self.hint = widgets.label(frm, "", kind="accent",
+                                  wraplength=theme.px(self, 640),
+                                  justify="left")
+        self.hint.grid(row=row + 1, column=0, columnspan=2, sticky="w",
+                       pady=theme.px(self, 8))
+
+    def _cfg_wheel(self, e: tk.Event) -> None:
+        canvas = self._cfg_canvas
+        if canvas is None:
+            return
+        w = self.winfo_containing(e.x_root, e.y_root)
+        if w is None:
+            return
+        tab = str(self.cfg_tab)
+        path = str(w)
+        if path != tab and not path.startswith(tab + "."):
+            return
+        canvas.yview_scroll(int(-e.delta / 120), "units")
 
     def _build_digest(self, frm: tk.Widget, row: int) -> int:
-        tk.Label(frm, text="日报区块", font=("", 10, "bold")).grid(
-            row=row, column=0, columnspan=2, sticky="w", pady=(10, 2))
+        P = theme.PALETTE
+        widgets.label(frm, "日报区块", kind="subtitle").grid(
+            row=row, column=0, columnspan=2, sticky="w",
+            pady=(theme.px(self, 12), theme.px(self, 4)))
         row += 1
         chosen = (self.data.get("digest") or {}).get("sections") or list(
             mail_core.DIGEST_SECTIONS)
         self.section_vars = {}
-        box = tk.Frame(frm)
+        box = tk.Frame(frm, bg=P["BG"])
         box.grid(row=row, column=1, sticky="w")
         for i, sec in enumerate(mail_core.DIGEST_SECTIONS):
             var = tk.BooleanVar(value=sec in chosen)
             self.section_vars[sec] = var
-            tk.Checkbutton(box, text=sec, variable=var).grid(
-                row=0, column=i, sticky="w")
+            tk.Checkbutton(box, text=sec, variable=var, bg=P["BG"],
+                           fg=P["TEXT"], activebackground=P["BG"],
+                           activeforeground=P["TEXT"],
+                           selectcolor=P["SURFACE"],
+                           highlightthickness=0, bd=0,
+                           font=theme.font_spec(self)).grid(
+                row=0, column=i, sticky="w", padx=(0, theme.px(self, 10)))
         return row + 1
 
     # ---------- 流水账页 ----------
     def _build_log(self) -> None:
-        top = tk.Frame(self.log_tab)
-        top.pack(fill="x")
-        tk.Label(top, text="最近").pack(side="left")
+        P = theme.PALETTE
+        top = tk.Frame(self.log_tab, bg=P["BG"])
+        top.pack(fill="x", pady=(0, theme.px(self, 8)))
+        widgets.label(top, "最近", kind="muted").pack(side="left")
         self.days_var = tk.StringVar(value="3")
         tk.Spinbox(top, from_=1, to=90, width=4,
-                   textvariable=self.days_var).pack(side="left")
-        tk.Label(top, text="天  级别").pack(side="left", padx=(6, 2))
+                   textvariable=self.days_var, bg=P["SURFACE"],
+                   fg=P["TEXT"], relief="flat", bd=0, highlightthickness=1,
+                   highlightbackground=P["BORDER"],
+                   highlightcolor=P["ACCENT"],
+                   buttonbackground=P["SURFACE"],
+                   font=theme.font_spec(self)).pack(
+            side="left", padx=(theme.px(self, 4), theme.px(self, 12)))
+        widgets.label(top, "天  级别", kind="muted").pack(
+            side="left", padx=(0, theme.px(self, 4)))
         self.level_var = tk.StringVar(value="全部")
         ttk.Combobox(top, textvariable=self.level_var, width=8,
-                     values=("全部", "INFO", "WARN", "ERROR")).pack(side="left")
-        tk.Button(top, text="刷新", command=self._refresh_log).pack(
-            side="left", padx=8)
-        self.stat_lbl = tk.Label(top, text="", fg="#555555")
-        self.stat_lbl.pack(side="left", padx=6)
-        wrap = tk.Frame(self.log_tab)
-        wrap.pack(fill="both", expand=True, pady=6)
-        self.log_text = tk.Text(wrap, wrap="none", height=24)
-        sb = tk.Scrollbar(wrap, orient="vertical", command=self.log_text.yview)
+                     values=("全部", "INFO", "WARN", "ERROR")).pack(
+            side="left")
+        widgets.button(top, "刷新", self._refresh_log).pack(
+            side="left", padx=theme.px(self, 10))
+        self.stat_lbl = widgets.label(top, "", kind="muted")
+        self.stat_lbl.pack(side="left", padx=theme.px(self, 6))
+        card = widgets.card(self.log_tab)
+        card.pack(fill="both", expand=True, pady=theme.px(self, 6))
+        self.log_text = tk.Text(
+            card, wrap="none", height=24, bg=P["SURFACE"], fg=P["TEXT"],
+            relief="flat", bd=0, highlightthickness=0,
+            padx=theme.px(self, 8), pady=theme.px(self, 6),
+            font=theme.font_spec(self))
+        sb = ttk.Scrollbar(card, orient="vertical",
+                           command=self.log_text.yview)
         self.log_text.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.log_text.pack(side="left", fill="both", expand=True)
@@ -304,12 +385,26 @@ class MailWindow(tk.Tk):
                                 "trend_months": 3}})
         finally:
             db.close()
+        P = theme.PALETTE
         win = tk.Toplevel(self)
         win.title("日报预览")
-        text = tk.Text(win, wrap="word", width=78, height=26)
+        win.configure(bg=P["BG"])
+        pad = theme.px(win, 12)
+        frm = tk.Frame(win, bg=P["BG"], padx=pad, pady=pad)
+        frm.pack(fill="both", expand=True)
+        widgets.label(frm, "日报预览", kind="subtitle").pack(
+            anchor="w", pady=(0, theme.px(win, 6)))
+        text = tk.Text(frm, wrap="word", width=78, height=26,
+                       bg=P["SURFACE"], fg=P["TEXT"], relief="flat", bd=0,
+                       highlightthickness=1,
+                       highlightbackground=P["BORDER"],
+                       padx=theme.px(win, 8), pady=theme.px(win, 6),
+                       font=theme.font_spec(win))
         text.pack(fill="both", expand=True)
         text.insert("1.0", f"标题：{subject}\n\n{body}")
         text.configure(state="disabled")
+        widgets.button(frm, "关闭", win.destroy, kind="primary").pack(
+            pady=(theme.px(win, 10), 0))
 
     def _check(self) -> None:
         try:
@@ -332,6 +427,7 @@ def run_gui(path: "str | None" = None) -> int:
               flush=True)
         return 1
     print(f"正在打开邮件设置：{target}", flush=True)
+    theme.bootstrap()                 # 高 DPI：必须在第一个 Tk 窗口之前
     app = MailWindow(target)
     app.mainloop()
     return 0
