@@ -430,6 +430,18 @@ def test_render_limit_defaults_to_300(cfg):
     assert cfg.render_limit == 300
 
 
+def test_main_window_uses_modern_theme(app):
+    """v6.30.0：主窗口套统一主题（clam + 斑马纹标签），不再是裸 Tk 外观。"""
+    from tkinter import ttk
+    from pm_workbench.ui import theme
+
+    assert ttk.Style(app).theme_use() == "clam"
+    stripe = app.tree.tag_configure("stripe")
+    assert str(stripe["background"]).lower() == \
+        theme.PALETTE["STRIPE"].lower()
+    assert str(app.cget("bg")).lower() == theme.PALETTE["BG"].lower()
+
+
 def test_timers_cancelled_on_destroy(seeded, tmp_path):
     """v6.6.1：窗口销毁要 cancel 全部 after，否则 Tk 报
     "invalid command name ..._notify_today" 这类噪声。"""
