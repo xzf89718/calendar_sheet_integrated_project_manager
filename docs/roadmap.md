@@ -17,7 +17,7 @@
 | 三 人性化配置 | **已完成** | v5.21.0 | `config_human` → `quick_config`（check / explain / gui / init） |
 | 四 代码重构 | **已完成** | v5.22.0 ~ v6.1.0 | S1 拆 GUI → S2 删 merge v1 → S3+S4 进 `pm_workbench` 包（可安装可 import）→ S5 文档；v6.0.1 清理与交付件 |
 | 三·交付就绪（计划外） | **进行中** | v6.1.0 起 | `--selfcheck` + 错误日志落盘 + 使用者手册 + 只读 plan + runmyanalysis 输出目录改环境变量 |
-| 五 GUI 现代化 | **进行中** | v6.30.0 起 | 2026-12-14 用户拍板：自建主题层（零新依赖），分批做 ① 主程序（v6.30.0）② mail GUI ③ 其余工具 GUI；见 [task_gui_theme.md](tasks/task_gui_theme.md) |
+| 五 GUI 现代化 | **进行中** | v6.30.0 起 | 2026-12-14 用户拍板：自建主题层（零新依赖），分批做 ① 主程序（v6.30.0）② mail GUI（v6.31.0）③ 其余工具 GUI（v6.32.0）；见 [task_gui_theme.md](tasks/task_gui_theme.md) |
 | 六 个人化跟进闭环 | **排期中** | — | 见 [`plan-next.md`](plan-next.md)：待跟进 / 智能收藏夹 / 性能 / 邮件提醒 / 分析三件套等 |
 
 ---
@@ -205,7 +205,7 @@ false` 的平铺 import 语义是重构的硬约束之一。
 重构落地后，调研并与用户讨论更现代化的前端/GUI 方案；**主程序
 继续基于 Python**。调研结论：不引入新依赖，在 tkinter/ttk 上自建主题层
 （`ui/theme.py` + `ui/widgets.py`），按批次推进：第一批主程序
-（v6.30.0）→ 第二批 mail GUI → 第三批其余工具 GUI。细节与约束见
+（v6.30.0）→ 第二批 mail GUI（v6.31.0）→ 第三批其余工具 GUI（v6.32.0）。细节与约束见
 [docs/tasks/task_gui_theme.md](tasks/task_gui_theme.md)。历史上曾于
 2026-12-05 暂缓（理由保留在 `plan-next.md`）。
 
