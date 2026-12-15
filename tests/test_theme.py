@@ -84,6 +84,22 @@ _need_display = pytest.mark.skipif(
 
 
 @_need_display
+def test_main_uses_gray_palette_tools_keep_legacy(cfg):
+    """v6.34.0：主程序用旧版灰+黑字；工具包暂留旧蓝灰，按包逐个迁移。"""
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        theme.apply(root, None, skin=True)
+        assert theme.PALETTE["BG"] == theme.GRAY_PALETTE["BG"]
+        assert theme.PALETTE["TEXT"] == "#000000"
+        assert theme.PALETTE["ACCENT_FG"] == "#000000"
+        theme.apply(root, "db_split", skin=True)
+        assert theme.PALETTE is theme.LEGACY_PALETTE
+    finally:
+        root.destroy()
+
+
+@_need_display
 def test_apply_installs_clam_and_option_db(cfg):
     root = tk.Tk()
     root.withdraw()

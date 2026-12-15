@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 职责：GUI 统一主题层——浅色现代配色、字体/字号、DPI 缩放、ttk 样式与 tk 默认选项。
+# 职责：GUI 统一主题层——两套色板（主程序旧版灰+黑字 / 工具包旧蓝灰）、字体/字号、DPI 缩放、ttk 样式与 tk 默认选项。
 # 对外入口：bootstrap()、apply()、apply_window()、px()、dpi_factor()、font_spec()、PALETTE。
 # 依赖：仅标准库（tkinter / ttk / ctypes / sys）与 config.CFG 的 ui 段。
 # 约束：不 import 业务模块；测试进程不调用 bootstrap()——高 DPI 机器上提前声明
@@ -13,10 +13,12 @@ from tkinter import font as tkfont
 from tkinter import ttk
 from typing import Any
 
-PALETTE: dict[str, str] = {
+# 旧版 Tk 蓝灰主题（工具包/邮件包暂用；后续按包逐个迁到 GRAY_PALETTE）
+LEGACY_PALETTE: dict[str, str] = {
     "BG": "#f4f6fa",
     "SURFACE": "#ffffff",
     "SURFACE_ALT": "#f8fafc",
+    "FIELD_BG": "#ffffff",
     "BORDER": "#d9dee8",
     "BORDER_STRONG": "#c3ccda",
     "TEXT": "#1f2937",
@@ -25,10 +27,12 @@ PALETTE: dict[str, str] = {
     "ACCENT": "#2563eb",
     "ACCENT_HOVER": "#1d4ed8",
     "ACCENT_FG": "#ffffff",
+    "ACCENT_TEXT": "#1d4ed8",
     "ACCENT_SOFT": "#e8f0fe",
     "ACCENT_SOFT_FG": "#1d4ed8",
     "DANGER": "#dc2626",
     "DANGER_HOVER": "#b91c1c",
+    "DANGER_TEXT": "#dc2626",
     "DANGER_SOFT": "#fdecea",
     "WARN_BG": "#fff7e6",
     "WARN_FG": "#8a5a00",
@@ -42,6 +46,42 @@ PALETTE: dict[str, str] = {
     "BUTTON_HOVER": "#e2e8f2",
     "DISABLED_FG": "#9ca3af",
 }
+
+# 旧版 Tkinter 灰 + 黑字（v6.34.0 用户定：主程序 GUI 用这套；眼睛更舒服）
+GRAY_PALETTE: dict[str, str] = {
+    "BG": "#d9d9d9",
+    "SURFACE": "#e6e6e6",
+    "SURFACE_ALT": "#efefef",
+    "FIELD_BG": "#ffffff",
+    "BORDER": "#b6b6b6",
+    "BORDER_STRONG": "#8e8e8e",
+    "TEXT": "#000000",
+    "MUTED": "#444444",
+    "FAINT": "#888888",
+    "ACCENT": "#c9c9c9",
+    "ACCENT_HOVER": "#bcbcbc",
+    "ACCENT_FG": "#000000",
+    "ACCENT_TEXT": "#222222",
+    "ACCENT_SOFT": "#e0e0e0",
+    "ACCENT_SOFT_FG": "#000000",
+    "DANGER": "#e0b4b4",
+    "DANGER_HOVER": "#d3a3a3",
+    "DANGER_TEXT": "#8b2f2f",
+    "DANGER_SOFT": "#fdecea",
+    "WARN_BG": "#fff8e1",
+    "WARN_FG": "#8d6e00",
+    "SUCCESS": "#2e7d32",
+    "SELECTION": "#bfbfbf",
+    "SELECTION_FG": "#000000",
+    "HEADER_BG": "#d2d2d2",
+    "STRIPE": "#f4f4f4",
+    "HOVER": "#d0d0d0",
+    "BUTTON_BG": "#d9d9d9",
+    "BUTTON_HOVER": "#c9c9c9",
+    "DISABLED_FG": "#8f8f8f",
+}
+
+PALETTE: dict[str, str] = GRAY_PALETTE
 
 _NAMED_FONTS = ("TkDefaultFont", "TkTextFont", "TkHeadingFont",
                 "TkMenuFont", "TkFixedFont")
@@ -147,7 +187,13 @@ def _apply_fonts(font: dict, skin: bool) -> None:
 
 
 def apply(root: tk.Misc, section: str | None = None,
-          skin: bool = True) -> None:
+          skin: bool = True, palette: str | None = None) -> None:
+    global PALETTE
+    if skin:
+        # None = 主程序（灰+黑字）；工具包目前保持旧蓝灰，按包迁移时显式传 "gray"
+        kind = palette if palette is not None else ("gray" if section is None
+                                                     else "legacy")
+        PALETTE = GRAY_PALETTE if kind == "gray" else LEGACY_PALETTE
     font = _font_conf(section)
     _apply_fonts(font, skin)
     style = ttk.Style(root)
@@ -183,9 +229,9 @@ def _apply_skin(root: Any, style: ttk.Style, font: dict,
                     foreground=P["TEXT"], font=heading_font)
 
     pad = (px(root, 12), px(root, 6))
-    style.configure("TButton", background=P["SURFACE"],
+    style.configure("TButton", background=P["BUTTON_BG"],
                     foreground=P["TEXT"], bordercolor=P["BORDER"],
-                    lightcolor=P["SURFACE"], darkcolor=P["SURFACE"],
+                    lightcolor=P["BUTTON_BG"], darkcolor=P["BUTTON_BG"],
                     relief="flat", padding=pad, font="TkDefaultFont")
     style.map("TButton",
               background=[("disabled", P["BUTTON_BG"]),
@@ -204,8 +250,8 @@ def _apply_skin(root: Any, style: ttk.Style, font: dict,
                   foreground=[("disabled", P["SURFACE"])])
 
     rowheight = px(root, _pos_int(font.get("tree_rowheight"), 38))
-    style.configure("Treeview", background=P["SURFACE"],
-                    fieldbackground=P["SURFACE"], foreground=P["TEXT"],
+    style.configure("Treeview", background=P["FIELD_BG"],
+                    fieldbackground=P["FIELD_BG"], foreground=P["TEXT"],
                     borderwidth=0, relief="flat", rowheight=rowheight,
                     font="TkDefaultFont")
     style.map("Treeview",
@@ -229,15 +275,15 @@ def _apply_skin(root: Any, style: ttk.Style, font: dict,
         style.map(f"{orient}.TScrollbar",
                   background=[("active", P["MUTED"])])
 
-    style.configure("TCombobox", fieldbackground=P["SURFACE"],
-                    background=P["SURFACE"], foreground=P["TEXT"],
+    style.configure("TCombobox", fieldbackground=P["FIELD_BG"],
+                    background=P["FIELD_BG"], foreground=P["TEXT"],
                     arrowcolor=P["MUTED"], bordercolor=P["BORDER"],
-                    lightcolor=P["SURFACE"], darkcolor=P["SURFACE"],
+                    lightcolor=P["FIELD_BG"], darkcolor=P["FIELD_BG"],
                     padding=(px(root, 6), px(root, 4)))
     style.map("TCombobox",
-              fieldbackground=[("readonly", P["SURFACE"])],
+              fieldbackground=[("readonly", P["FIELD_BG"])],
               foreground=[("readonly", P["TEXT"])],
-              selectbackground=[("readonly", P["SURFACE"])],
+              selectbackground=[("readonly", P["FIELD_BG"])],
               selectforeground=[("readonly", P["TEXT"])])
     style.configure("TNotebook", background=P["BG"], borderwidth=0,
                     tabmargins=(px(root, 4), px(root, 4), 0, 0))
@@ -279,34 +325,34 @@ def _apply_option_db(root: tk.Misc) -> None:
         "*Button.cursor": "hand2",
         "*Button.padx": str(pad_x),
         "*Button.pady": str(pad_y),
-        "*Entry.background": P["SURFACE"],
+        "*Entry.background": P["FIELD_BG"],
         "*Entry.foreground": P["TEXT"],
         "*Entry.insertbackground": P["TEXT"],
         "*Entry.relief": "flat",
         "*Entry.highlightthickness": "1",
         "*Entry.highlightbackground": P["BORDER"],
         "*Entry.highlightcolor": P["ACCENT"],
-        "*Text.background": P["SURFACE"],
+        "*Text.background": P["FIELD_BG"],
         "*Text.foreground": P["TEXT"],
         "*Text.insertbackground": P["TEXT"],
         "*Text.relief": "flat",
         "*Text.highlightthickness": "1",
         "*Text.highlightbackground": P["BORDER"],
         "*Text.highlightcolor": P["ACCENT"],
-        "*Listbox.background": P["SURFACE"],
+        "*Listbox.background": P["FIELD_BG"],
         "*Listbox.foreground": P["TEXT"],
         "*Listbox.relief": "flat",
         "*Listbox.highlightthickness": "1",
         "*Listbox.highlightbackground": P["BORDER"],
         "*Listbox.selectbackground": P["SELECTION"],
         "*Listbox.selectforeground": P["SELECTION_FG"],
-        "*Canvas.background": P["SURFACE"],
+        "*Canvas.background": P["FIELD_BG"],
         "*Canvas.highlightthickness": "0",
         "*Checkbutton.background": P["BG"],
         "*Checkbutton.foreground": P["TEXT"],
         "*Checkbutton.activebackground": P["BG"],
         "*Checkbutton.activeforeground": P["TEXT"],
-        "*Checkbutton.selectcolor": P["SURFACE"],
+        "*Checkbutton.selectcolor": P["FIELD_BG"],
         "*Checkbutton.highlightthickness": "0",
         "*Scrollbar.background": P["SURFACE_ALT"],
         "*Scrollbar.troughcolor": P["BG"],

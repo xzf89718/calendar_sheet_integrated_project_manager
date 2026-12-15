@@ -1,6 +1,6 @@
 # 任务：GUI 现代化（主题层 / DPI / 控件外观）
 
-> 最后核对：2026-12-14（v6.33.0）
+> 最后核对：2026-12-15（v6.34.0）
 > 验证方式：`uv run python -m pytest tests/test_theme.py tests/test_gui_layout.py tests/test_view_modes.py tests/test_editor_wheel.py -q` + 人工看主窗口截图
 > 用途：给现有 Tk 界面套统一现代主题、改窗口外观、加新窗口样式时必读；不适用（改数据/业务逻辑）时去对应 task。
 > 相关红线：AGENTS ①-6（注释三层）、①-7（测试不碰真实 db/json）、①-13（配置校验单一来源）
@@ -17,11 +17,17 @@
 | 第二批 | `pm_workbench/tools/mail/mail_gui.py` | **v6.31.0 完成** |
 | 第三批 | 其余工具 GUI：6 个 `db_*`、`weekreport_clean`、`quick_config/edit_gui`（`show_icon` 闪屏是纯图标，不重画外观） | **v6.32.0 完成** |
 | 追加 | 主窗口工具条减负：低频动作迁入顶部菜单栏（文件/视图/工具/帮助），右组（搜索 + 索引搜正文）先打包固定；帮助 → 关于本软件（图标/版本/作者联系方式/捐赠说明） | **v6.33.0 完成** |
+| 配色回归 | 主程序 GUI 换回旧版 Tk 灰 + 黑字 + 日历彩色方案；工具包/邮件包先保留，后续按包逐个迁移 | **v6.34.0 主程序完成** |
 
 ## 2. 两个模块的职责
 
 - `pm_workbench/ui/theme.py`
   - `PALETTE`：唯一色板来源（不要在其他 GUI 文件里写十六进制色值）。
+    v6.34.0 起两套：`GRAY_PALETTE`（主程序：旧版 Tk 灰 #d9d9d9 + 黑字 #000000 +
+    白输入框；`theme.apply(root, None, skin=True)` 自动选中）与 `LEGACY_PALETTE`
+    （工具包/邮件包暂用的蓝灰；`theme.apply(root, "xxx", skin=True)` 默认仍走它）。
+    **按包迁移**：后续把某个包改成 `theme.apply(self, "包名", skin=True, palette="gray")`
+    并重拍该包截图；全部迁完再删 LEGACY_PALETTE。
   - `bootstrap()`：Windows 高 DPI 感知（`SetProcessDpiAwarenessContext(-4)`，
     回退旧 API）。**必须在第一个 Tk 窗口创建之前调用**；测试进程不得调用
     （否则高 DPI 机器上固定几何断言会漂移），所以只在 `entry.py` 的 GUI
