@@ -256,6 +256,9 @@ class WorkbenchWindow(tk.Tk):
             # 仅日历模式：无表格无按钮行，只需日期哨兵（日历开着过夜自动翻新）
             self._last_seen_date: "date | None" = None
             self._after_keep("date_watch", 60 * 1000, self._date_watch_loop)
+            # 启动即刷一次：自动 refresh=False，这里不刷的话直接以 --view calendar
+            # 启动会白屏（只有切换视图路径才调 reload）
+            self.reload()
 
     # 切换视图（v6.25.0，F2/F3/F4）：视图决定"建哪些部件"，所以做法是
     # 拆掉根窗口的全部子部件、按新视图重建。

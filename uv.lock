@@ -1953,7 +1953,7 @@ wheels = [
 
 [[package]]
 name = "pm-workbench"
-version = "6.33.1"
+version = "6.33.3"
 source = { editable = "." }
 dependencies = [
     { name = "keyring" },

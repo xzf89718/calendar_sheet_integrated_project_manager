@@ -148,3 +148,31 @@ def test_closing_editor_leaves_no_stale_wheel_binding(cfg_multi, tmp_path):
     assert not errors, f"关窗后滚轮仍触发回调错误：{errors}"
     root.destroy()
     database.close()
+
+
+def test_editor_buttons_fixed_outside_scroll(editor):
+    """v6.33.3：保存/取消固定在窗口底部，不随表单滚动，小窗口也看得见。"""
+    def walk(w):
+        for c in w.winfo_children():
+            yield c
+            yield from walk(c)
+
+    def ancestors(w):
+        out = []
+        while w is not None:
+            out.append(w)
+            w = getattr(w, "master", None)
+        return out
+
+    btns = {str(w.cget("text")): w for w in walk(editor)
+            if isinstance(w, tk.Button)}
+    save, cancel = btns["保存"], btns["取消"]
+    assert editor.frm not in ancestors(save)
+    assert editor.frm not in ancestors(cancel)
+    editor.geometry("420x260")
+    editor.update()
+    editor.update_idletasks()
+    for b in (save, cancel):
+        assert b.winfo_ismapped()
+        assert (b.winfo_rooty() + b.winfo_height()
+                <= editor.winfo_rooty() + editor.winfo_height() + 2)
