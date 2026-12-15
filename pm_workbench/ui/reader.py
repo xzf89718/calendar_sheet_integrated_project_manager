@@ -111,13 +111,13 @@ class ProjectReader(tk.Toplevel):
                 # width=4 是最小值，靠 column 权重拉伸到可视宽度——
                 # 不设 width 时 Text 默认索要 80 字符宽，超出画布被裁，
                 # 滚动条也会被顶出可视区（右截断/看不到条的真凶）
-                box = tk.Frame(left, bg=P["SURFACE"],
+                box = tk.Frame(left, bg=P["FIELD_BG"],
                                highlightthickness=1,
                                highlightbackground=P["BORDER"], bd=0)
                 box.columnconfigure(0, weight=1)
                 txt = tk.Text(box, height=CFG.max_lines[f], width=4,
                               wrap="word", state="disabled", relief="flat",
-                              bd=0, highlightthickness=0, bg=P["SURFACE"],
+                              bd=0, highlightthickness=0, bg=P["FIELD_BG"],
                               fg=P["TEXT"], padx=theme.px(self, 6),
                               pady=theme.px(self, 4),
                               font=theme.font_spec(self))
@@ -143,7 +143,7 @@ class ProjectReader(tk.Toplevel):
                                             pady=(theme.px(self, 8), 2))
         self.listbox = tk.Listbox(right, width=44, selectmode="extended",
                                   exportselection=False,
-                                  bg=P["SURFACE"], fg=P["TEXT"],
+                                  bg=P["FIELD_BG"], fg=P["TEXT"],
                                   relief="flat", bd=0, highlightthickness=1,
                                   highlightbackground=P["BORDER"],
                                   selectbackground=P["SELECTION"],

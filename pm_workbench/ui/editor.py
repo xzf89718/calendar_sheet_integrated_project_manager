@@ -129,7 +129,7 @@ class SnapshotEditor(tk.Toplevel):
         r = 0
         row_pad = theme.px(self, 4)
         entry_opts: dict[str, Any] = {
-            "bg": P["SURFACE"], "fg": P["TEXT"],
+            "bg": P["FIELD_BG"], "fg": P["TEXT"],
             "insertbackground": P["TEXT"], "relief": "flat", "bd": 0,
             "highlightthickness": 1,
             "highlightbackground": P["BORDER"],
@@ -154,13 +154,13 @@ class SnapshotEditor(tk.Toplevel):
             else:
                 val = str(cur[f])
             if f in TEXT_FIELDS:
-                w: tk.Widget = tk.Frame(frm, bg=P["SURFACE"],
+                w: tk.Widget = tk.Frame(frm, bg=P["FIELD_BG"],
                                         highlightthickness=1,
                                         highlightbackground=P["BORDER"],
                                         highlightcolor=P["ACCENT"],
                                         bd=0)   # Text + 专属滚动条
                 txt = tk.Text(w, width=50, height=TEXT_FIELDS[f],
-                              wrap="word", bg=P["SURFACE"], fg=P["TEXT"],
+                              wrap="word", bg=P["FIELD_BG"], fg=P["TEXT"],
                               insertbackground=P["TEXT"], relief="flat",
                               bd=0, highlightthickness=0,
                               padx=theme.px(self, 6),

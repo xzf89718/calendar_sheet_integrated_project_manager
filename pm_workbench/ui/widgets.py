@@ -79,9 +79,9 @@ def label(parent: Any, text: str = "", kind: str = "body",
     elif kind == "faint":
         fg = P["FAINT"]
     elif kind == "accent":
-        fg = P["ACCENT"]
+        fg = P["ACCENT_TEXT"]
     elif kind == "danger":
-        fg = P["DANGER"]
+        fg = P["DANGER_TEXT"]
     elif kind == "success":
         fg = P["SUCCESS"]
     elif kind == "title":
@@ -104,7 +104,7 @@ def entry(parent: Any, textvariable: Any = None, width: int = 30,
     opts: dict[str, Any] = {
         "textvariable": textvariable,
         "width": width,
-        "bg": P["SURFACE"],
+        "bg": P["FIELD_BG"],
         "fg": P["TEXT"],
         "insertbackground": P["TEXT"],
         "relief": "flat",

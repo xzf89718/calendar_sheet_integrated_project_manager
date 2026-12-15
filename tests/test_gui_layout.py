@@ -608,7 +608,7 @@ def test_toolbar_controls_visible_at_900(app):
 
 
 def test_calendar_fonts_bold_and_soft_bg(app):
-    """v6.33.6：日历日期数字加粗、格子底色比纯白柔和（减轻刺眼/视觉疲劳）。"""
+    """v6.34.0：日历日期数字加粗、本月格子白底（旧版配色）、非本月浅灰。"""
     from tkinter import font as _tkfont
 
     from pm_workbench.ui import theme
@@ -622,7 +622,7 @@ def test_calendar_fonts_bold_and_soft_bg(app):
     assert labels
     weight = _tkfont.Font(font=labels[0].cget("font")).actual("weight")
     assert weight == "bold"
-    assert str(cell.cget("bg")).lower() ==         theme.PALETTE["SURFACE_ALT"].lower()
+    assert str(cell.cget("bg")).lower() ==         theme.PALETTE["FIELD_BG"].lower()
 
 
 def test_calendar_day_and_cell_clicks_pass_event_without_error():

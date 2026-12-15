@@ -74,7 +74,7 @@ class CalendarWidget(tk.Frame):
         grid.pack(fill="both", expand=True)
         self._grid = grid
         for i, wd in enumerate(WEEK):
-            tk.Label(grid, text=wd, bg=P["HEADER_BG"], fg=P["MUTED"],
+            tk.Label(grid, text=wd, bg=P["HEADER_BG"], fg=P["TEXT"],
                      font=theme.font_spec(self, bold=True), pady=theme.px(self, 4)
                      ).grid(row=0, column=i, sticky="nsew", padx=1, pady=1)
         for i in range(7):
@@ -84,10 +84,10 @@ class CalendarWidget(tk.Frame):
             # 行权重在 refresh() 里按实际周数重设：隐藏的第 6 行不能占高度
             grid.rowconfigure(r + 1, weight=0)
             for c in range(7):
-                cell = tk.Frame(grid, bd=0, bg=P["SURFACE"],
+                cell = tk.Frame(grid, bd=0, bg=P["FIELD_BG"],
                                 highlightthickness=1,
-                                highlightbackground=P["BORDER"],
-                                highlightcolor=P["BORDER"])
+                                highlightbackground=P["BORDER_STRONG"],
+                                highlightcolor=P["BORDER_STRONG"])
                 cell.grid(row=r + 1, column=c, sticky="nsew", padx=1, pady=1)
                 self._cells.append(cell)
         if self._autorefresh:
@@ -151,16 +151,16 @@ class CalendarWidget(tk.Frame):
             for w in cell.winfo_children():
                 w.destroy()
             in_month = (d.month == self.month)
-            # 格子底色比纯白柔和一点（整月大面积白底看久了累），字体统一加粗
-            cell.config(bg=P["SURFACE_ALT"] if in_month else P["HEADER_BG"])
+            # 旧版配色：本月白格 + 黑字，非本月浅灰格；今天仍加粗
+            cell.config(bg=P["FIELD_BG"] if in_month else P["SURFACE_ALT"])
             ds = d.isoformat()
             num = tk.Label(cell, text=str(d.day), anchor="w",
                            bg=cell["bg"],
                            font=theme.font_spec(self, size=11, bold=True),
                            pady=0,
-                           fg=P["TEXT"] if in_month else P["MUTED"])
+                           fg=P["TEXT"] if in_month else P["FAINT"])
             if ds == today:
-                num.config(fg=P["ACCENT"])
+                num.config(fg=P["TEXT"])
             # 点日期数字 = 查看当天所有条目
             num.bind("<Button-1>", partial(self._day, ds))
             num.pack(fill="x", padx=theme.px(self, 2))
@@ -178,9 +178,9 @@ class CalendarWidget(tk.Frame):
                               highlightthickness=0, cursor="hand2",
                               pady=0, font=theme.font_spec(self, size=10,
                                                            bold=True),
-                              fg=P["ACCENT_SOFT_FG"], bg=P["ACCENT_SOFT"],
+                              fg=P["TEXT"], bg=P["ACCENT_SOFT"],
                               activebackground=P["SELECTION"],
-                              activeforeground=P["ACCENT_SOFT_FG"],
+                              activeforeground=P["TEXT"],
                               command=partial(self._day, ds)
                               ).pack(side="bottom", fill="x",
                                      padx=theme.px(self, 2))
