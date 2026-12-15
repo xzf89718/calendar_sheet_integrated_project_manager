@@ -91,6 +91,16 @@ class SnapshotEditor(tk.Toplevel):
     def _build(self) -> None:
         P = theme.PALETTE
         pad = theme.px(self, 16)
+        # 底部操作条固定（不随表单滚动）：先 pack 到底部，再建可滚动表单
+        bar = tk.Frame(self, bg=P["BG"])
+        bar.pack(side="bottom", fill="x", padx=pad,
+                 pady=(theme.px(self, 6), theme.px(self, 12)))
+        btns = tk.Frame(bar, bg=P["BG"])
+        btns.pack()
+        widgets.button(btns, "保存", self._save, kind="primary",
+                       padx=theme.px(self, 22)).pack(
+            side="left", padx=theme.px(self, 5))
+        widgets.button(btns, "取消", self.destroy).pack(side="left")
         # 可滚动外框：Canvas + 右侧滚动条
         canvas = tk.Canvas(self, highlightthickness=0, bg=P["BG"])
         vsb = tk.Scrollbar(self, orient="vertical", command=canvas.yview)
@@ -189,12 +199,6 @@ class SnapshotEditor(tk.Toplevel):
                  **entry_opts).grid(
             row=r, column=1, sticky="we", pady=row_pad)
         r += 1
-        btns = tk.Frame(frm, bg=P["BG"])
-        btns.grid(row=r, column=0, columnspan=2, pady=theme.px(self, 14))
-        widgets.button(btns, "保存", self._save, kind="primary",
-                       padx=theme.px(self, 22)).pack(
-            side="left", padx=theme.px(self, 5))
-        widgets.button(btns, "取消", self.destroy).pack(side="left")
 
     def _field(self, f: str) -> str:
         if f in self.texts:

@@ -69,6 +69,15 @@ class ProjectReader(tk.Toplevel):
         widgets.label(left_wrap, "当前状态", kind="subtitle").pack(
             anchor="w", padx=theme.px(self, 10),
             pady=(theme.px(self, 8), theme.px(self, 2)))
+        # 操作按钮固定在面板底部（不随当前状态内容滚动）
+        btn_bar = tk.Frame(left_wrap, bg=P["SURFACE"])
+        btn_bar.pack(side="bottom", fill="x", padx=theme.px(self, 8),
+                     pady=(theme.px(self, 4), theme.px(self, 8)))
+        widgets.button(btn_bar, "编辑/添加跟进", self._edit,
+                       kind="primary").pack(side="left",
+                                            padx=theme.px(self, 4))
+        widgets.button(btn_bar, "删除项目", self._delete,
+                       kind="danger").pack(side="left", padx=theme.px(self, 4))
         canvas = tk.Canvas(left_wrap, highlightthickness=0,
                            bg=P["SURFACE"])
         vsb = tk.Scrollbar(left_wrap, orient="vertical",
@@ -121,16 +130,6 @@ class ProjectReader(tk.Toplevel):
                 lbl.grid(row=i, column=1, sticky="w",
                          padx=theme.px(self, 8), pady=row_pad)
                 self.cur_labels[f] = lbl
-        # 按钮跟在字段后自然排布：长文本都有换行+限高兜底，内容高度
-        # 有界，按钮始终够得着；失败原因下不再留大片空白
-        btns = tk.Frame(left, bg=P["SURFACE"])
-        btns.grid(row=len(SNAPSHOT_FIELDS), column=0, columnspan=2,
-                  sticky="w", pady=theme.px(self, 10), padx=theme.px(self, 8))
-        widgets.button(btns, "编辑/添加跟进", self._edit,
-                       kind="primary").pack(side="left",
-                                            padx=theme.px(self, 4))
-        widgets.button(btns, "删除项目", self._delete,
-                       kind="danger").pack(side="left", padx=theme.px(self, 4))
         # 右：快照时间线（固定自然宽度，富余宽度让给当前状态）
         right = widgets.card(root)
         right.pack(side="left", fill="y", padx=(theme.px(self, 10), 0))

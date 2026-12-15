@@ -191,6 +191,39 @@ def test_reader_banner_pinned_to_top(app):
         r.destroy()
 
 
+def test_reader_buttons_pinned_outside_scroll(app):
+    """v6.33.3：详情窗「编辑/添加跟进」「删除项目」固定在面板底部，随内容滚动的是字段。"""
+    from pm_workbench.ui.reader import ProjectReader
+
+    pid = app.db.create_project(manufacturer="甲", status="进行中")
+    r = ProjectReader(app, app.db, pid)
+    try:
+        edit = _find_button(r, "编辑/添加跟进")
+        delete = _find_button(r, "删除项目")
+        assert edit is not None and delete is not None
+
+        def ancestors(w):
+            out = []
+            while w is not None:
+                out.append(w)
+                w = getattr(w, "master", None)
+            return out
+
+        for b in (edit, delete):
+            assert not any(isinstance(w, tk.Canvas) for w in ancestors(b))
+            assert b.master.master is r.left_wrap
+        r.geometry("820x300")
+        r.update()
+        r.update_idletasks()
+        for b in (edit, delete):
+            assert b.winfo_ismapped()
+            assert (b.winfo_rooty() + b.winfo_height()
+                    <= r.winfo_rooty() + r.winfo_height() + 2)
+    finally:
+        r.grab_release()
+        r.destroy()
+
+
 def _export_with_dir(app, monkeypatch, tmp_path):
     """v3.9.1：GUI 导出 = 选输出文件夹（askdirectory），格式只按
     ui.io.export_format 配置来，不回写。"""
