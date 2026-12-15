@@ -327,6 +327,14 @@ def _apply_option_db(root: tk.Misc) -> None:
             pass
 
 
+def clamp_size(root: Any, width: int, height: int,
+               margin_x: int = 40, margin_y: int = 100) -> tuple[int, int]:
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    w = min(width, max(320, sw - px(root, margin_x)))
+    h = min(height, max(240, sh - px(root, margin_y)))
+    return w, h
+
+
 def apply_window(root: Any, name: str,
                  default_w: int, default_h: int,
                  default_min_w: int | None = None,

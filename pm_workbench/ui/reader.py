@@ -44,7 +44,11 @@ class ProjectReader(tk.Toplevel):
     def _build(self) -> None:
         P = theme.PALETTE
         self.configure(bg=P["BG"])
-        self.geometry(f"{theme.px(self, 1300)}x{theme.px(self, 760)}")
+        w, h = theme.clamp_size(self, theme.px(self, 1300),
+                                theme.px(self, 760), margin_y=120)
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}"
+                      f"+{max(0, (sh - h) // 2)}")
         root = tk.Frame(self, padx=theme.px(self, 10),
                         pady=theme.px(self, 10), bg=P["BG"])
         root.pack(fill="both", expand=True)

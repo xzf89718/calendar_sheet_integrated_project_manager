@@ -81,8 +81,14 @@ class SnapshotEditor(tk.Toplevel):
         P = theme.PALETTE
         self.configure(bg=P["BG"])
         eui = CFG.editor_ui
-        self.geometry(f"{theme.px(self, eui.get('width', 840))}"
-                      f"x{theme.px(self, eui.get('height', 940))}")
+        # 默认尺寸不能超出屏幕（高 DPI 下逻辑屏变小）：否则底部固定按钮会被
+        # 推到屏幕外，用户看不到保存/取消（v6.33.4）
+        w, h = theme.clamp_size(
+            self, theme.px(self, eui.get("width", 840)),
+            theme.px(self, eui.get("height", 940)), margin_y=120)
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}"
+                      f"+{max(0, (sh - h) // 2)}")
         self.vars: dict[str, tk.StringVar] = {}
         self.texts: dict[str, tk.Text] = {}
         self._build()

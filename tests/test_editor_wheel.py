@@ -176,3 +176,24 @@ def test_editor_buttons_fixed_outside_scroll(editor):
         assert b.winfo_ismapped()
         assert (b.winfo_rooty() + b.winfo_height()
                 <= editor.winfo_rooty() + editor.winfo_height() + 2)
+
+
+def test_editor_default_window_fits_screen(editor):
+    """v6.33.4：默认高度受屏幕限制（否则底部固定按钮被推到屏幕外）。"""
+    editor.update()
+    editor.update_idletasks()
+    assert editor.winfo_height() <= editor.winfo_screenheight() - 100
+    assert editor.winfo_rooty() + editor.winfo_height() <=         editor.winfo_screenheight()
+
+    def find(w, text):
+        for c in w.winfo_children():
+            if isinstance(c, tk.Button) and str(c.cget("text")) == text:
+                return c
+            hit = find(c, text)
+            if hit is not None:
+                return hit
+        return None
+
+    save = find(editor, "保存")
+    assert save is not None and save.winfo_ismapped()
+    assert save.winfo_rooty() + save.winfo_height() <=         editor.winfo_screenheight()
