@@ -151,15 +151,16 @@ class CalendarWidget(tk.Frame):
             for w in cell.winfo_children():
                 w.destroy()
             in_month = (d.month == self.month)
-            cell.config(bg=P["SURFACE"] if in_month else P["SURFACE_ALT"])
+            # 格子底色比纯白柔和一点（整月大面积白底看久了累），字体统一加粗
+            cell.config(bg=P["SURFACE_ALT"] if in_month else P["HEADER_BG"])
             ds = d.isoformat()
             num = tk.Label(cell, text=str(d.day), anchor="w",
                            bg=cell["bg"],
-                           font=theme.font_spec(self, size=11), pady=0,
-                           fg=P["TEXT"] if in_month else P["FAINT"])
+                           font=theme.font_spec(self, size=11, bold=True),
+                           pady=0,
+                           fg=P["TEXT"] if in_month else P["MUTED"])
             if ds == today:
-                num.config(fg=P["ACCENT"],
-                           font=theme.font_spec(self, size=11, bold=True))
+                num.config(fg=P["ACCENT"])
             # 点日期数字 = 查看当天所有条目
             num.bind("<Button-1>", partial(self._day, ds))
             num.pack(fill="x", padx=theme.px(self, 2))
@@ -191,7 +192,7 @@ class CalendarWidget(tk.Frame):
                               activebackground=color, activeforeground="white",
                               relief="flat", bd=0, highlightthickness=0,
                               cursor="hand2", padx=theme.px(self, 3), pady=0,
-                              font=theme.font_spec(self, size=10),
+                              font=theme.font_spec(self, size=10, bold=True),
                               command=partial(self._entry, e)
                               ).pack(fill="x", padx=theme.px(self, 2),
                                      pady=1)

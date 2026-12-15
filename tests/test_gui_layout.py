@@ -607,6 +607,24 @@ def test_toolbar_controls_visible_at_900(app):
                 f"{geo} {name} 超出窗口右边界"
 
 
+def test_calendar_fonts_bold_and_soft_bg(app):
+    """v6.33.6：日历日期数字加粗、格子底色比纯白柔和（减轻刺眼/视觉疲劳）。"""
+    from tkinter import font as _tkfont
+
+    from pm_workbench.ui import theme
+
+    app.cal.year, app.cal.month = 2026, 6
+    app.cal.refresh()
+    app.update()
+    cell = _cell_for(app, 15)
+    labels = [w for w in cell.winfo_children()
+              if w.winfo_class() == "Label" and str(w.cget("text")) == "15"]
+    assert labels
+    weight = _tkfont.Font(font=labels[0].cget("font")).actual("weight")
+    assert weight == "bold"
+    assert str(cell.cget("bg")).lower() ==         theme.PALETTE["SURFACE_ALT"].lower()
+
+
 def test_calendar_day_and_cell_clicks_pass_event_without_error():
     """v6.33.5：点日期数字 / 点格子空白处，绑定回调不能因为多传 event 参数报错。"""
     import tkinter as tk

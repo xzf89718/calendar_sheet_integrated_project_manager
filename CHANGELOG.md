@@ -2,6 +2,13 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.33.6**（2026-12-15，日历字体加粗 + 底色柔和）
+  - 日历格子的日期数字、条目文字统一**加粗**（今天仍蓝色高亮加粗），非本月日期
+    由淡灰改为常规灰，降低小字号细体的视觉疲劳。
+  - 格子底色：本月由纯白改为 `SURFACE_ALT`（#f8fafc）、非本月用 `HEADER_BG`
+    （#eef2f7），整月大面积白底不再刺眼。
+  - 新增 `test_gui_layout.py::test_calendar_fonts_bold_and_soft_bg`。
+
 - **v6.33.5**（2026-12-15，修复点日历日期/格子报 TypeError）
   - `CalendarWidget._day(ds)` 被 `bind("<Button-1>", partial(self._day, ds))` 调用时
     Tk 会把 event 作为额外实参传入 → `TypeError: _day() takes 2 positional arguments
