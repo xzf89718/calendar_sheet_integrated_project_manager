@@ -527,6 +527,35 @@ def test_toolbar_controls_visible_at_900(app):
                 f"{geo} {name} 超出窗口右边界"
 
 
+def test_calendar_hidden_week_row_takes_no_space(app):
+    """v6.33.1：5 周月份不保留隐藏的第 6 行高度（否则工具栏上方出现整行空白）。"""
+    import calendar as _calendar
+
+    cal = app.cal
+    cal.year, cal.month = 2026, 12            # 2026-12 共 5 周
+    cal.refresh()
+    app.update()
+    app.update_idletasks()
+    grid = cal._grid
+    assert len(_calendar.Calendar(firstweekday=0)
+               .monthdatescalendar(2026, 12)) == 5
+    assert int(grid.grid_rowconfigure(6)["weight"] or 0) == 0
+    visible = [w for w in grid.winfo_children()
+               if w.winfo_manager() == "grid"]
+    bottom = max(w.winfo_y() + w.winfo_height() for w in visible)
+    assert grid.winfo_reqheight() - bottom <= 8, \
+        "隐藏的第 6 行仍占高度（日历底部多出空白）"
+
+    cal.year, cal.month = 2026, 11            # 6 周月份：6 行都要参与布局
+    cal.refresh()
+    app.update()
+    app.update_idletasks()
+    assert int(grid.grid_rowconfigure(6)["weight"]) == 1
+    visible = [w for w in grid.winfo_children()
+               if w.winfo_manager() == "grid"]
+    assert len(visible) >= 42
+
+
 def test_main_window_uses_modern_theme(app):
     """v6.30.0：主窗口套统一主题（clam + 斑马纹标签），不再是裸 Tk 外观。"""
     from tkinter import ttk

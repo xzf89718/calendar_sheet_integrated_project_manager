@@ -72,6 +72,7 @@ class CalendarWidget(tk.Frame):
             side="right", padx=theme.px(self, 2))
         grid = tk.Frame(self, bg=P["BG"])
         grid.pack(fill="both", expand=True)
+        self._grid = grid
         for i, wd in enumerate(WEEK):
             tk.Label(grid, text=wd, bg=P["HEADER_BG"], fg=P["MUTED"],
                      font=theme.font_spec(self, bold=True), pady=theme.px(self, 4)
@@ -80,7 +81,8 @@ class CalendarWidget(tk.Frame):
             grid.columnconfigure(i, weight=1, uniform="c")
         self._cells = []
         for r in range(6):
-            grid.rowconfigure(r + 1, weight=1, uniform="r")
+            # 行权重在 refresh() 里按实际周数重设：隐藏的第 6 行不能占高度
+            grid.rowconfigure(r + 1, weight=0)
             for c in range(7):
                 cell = tk.Frame(grid, bd=0, bg=P["SURFACE"],
                                 highlightthickness=1,
@@ -132,6 +134,13 @@ class CalendarWidget(tk.Frame):
         today = date.today().isoformat()
         # 只显示本月实际周数（5或6行），多余的格子隐藏，压缩总高
         nweeks = len(cal.monthdatescalendar(self.year, self.month))
+        for r in range(6):
+            # 只有实际显示的行参与 uniform 分组；隐藏行权重归零，否则会留出
+            # 一整行空白把工具栏推下去（2026-12-15 实测 Dec 2026 5 周）
+            if r < nweeks:
+                self._grid.rowconfigure(r + 1, weight=1, uniform="r")
+            else:
+                self._grid.rowconfigure(r + 1, weight=0, uniform="")
         for idx, cell in enumerate(self._cells):
             if idx < nweeks * 7:
                 cell.grid()
