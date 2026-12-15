@@ -607,6 +607,45 @@ def test_toolbar_controls_visible_at_900(app):
                 f"{geo} {name} 超出窗口右边界"
 
 
+def test_calendar_day_and_cell_clicks_pass_event_without_error():
+    """v6.33.5：点日期数字 / 点格子空白处，绑定回调不能因为多传 event 参数报错。"""
+    import tkinter as tk
+
+    from pm_workbench.ui.calendar_gui import CalendarWidget
+
+    root = tk.Tk()
+    root.geometry("640x480")
+    clicked = []
+    errors = []
+    root.report_callback_exception = lambda exc, val, tb: errors.append(val)
+    cal = CalendarWidget(root, get_entries=lambda y, m: [],
+                         on_day_click=clicked.append, colors={},
+                         max_per_day=1)
+    cal.pack(fill="both", expand=True)
+    cal.year, cal.month = 2026, 6
+    cal.refresh()
+    root.update()
+    root.update_idletasks()
+    cell = num = None
+    for c in cal._cells:
+        for w in c.winfo_children():
+            if w.winfo_class() == "Label" and str(w.cget("text")) == "15":
+                cell, num = c, w
+                break
+        if cell is not None:
+            break
+    assert cell is not None and num is not None
+    num.event_generate("<Button-1>")
+    root.update()
+    assert not errors, errors
+    assert clicked == ["2026-06-15"]
+    cell.event_generate("<Button-1>", x=5, y=cell.winfo_height() - 5)
+    root.update()
+    assert not errors, errors
+    assert clicked == ["2026-06-15", "2026-06-15"]
+    root.destroy()
+
+
 def test_calendar_hidden_week_row_takes_no_space(app):
     """v6.33.1：5 周月份不保留隐藏的第 6 行高度（否则工具栏上方出现整行空白）。"""
     import calendar as _calendar

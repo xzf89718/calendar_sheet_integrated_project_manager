@@ -109,7 +109,7 @@ class CalendarWidget(tk.Frame):
         if self.on_entry_click:
             self.on_entry_click(e)
 
-    def _day(self, ds: str) -> None:
+    def _day(self, ds: str, _e: object = None) -> None:
         if self.on_day_click:
             self.on_day_click(ds)
 
@@ -196,7 +196,8 @@ class CalendarWidget(tk.Frame):
                               ).pack(fill="x", padx=theme.px(self, 2),
                                      pady=1)
             if self.on_day_click:
-                cell.bind("<Button-1>", partial(self.on_day_click, ds))
+                # bind 会把 event 作为额外实参传进来，统一经 _day 消化掉
+                cell.bind("<Button-1>", partial(self._day, ds))
 
 
 # 跳转到指定年月日。
