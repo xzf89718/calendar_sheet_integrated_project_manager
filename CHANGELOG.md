@@ -2,6 +2,15 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.33.2**（2026-12-15，修复仅日历模式「还有N条」被裁掉 + 直接启动白屏）
+  - 仅日历视图每格最多显示 `max_per_day_view` 条，窗口高度不够时原来按顺序
+    pack 的「还有N条 ▸」是最后一个子部件，会被挤出格子不可见/只露一部分。
+    现改为先 `pack(side="bottom")` 钉在格底，条目再多/窗口再矮也能看到并点开当天全部。
+  - 修复直接以 `--view calendar` / `default_view=calendar` 启动时日历不刷新
+    （`autorefresh=False` 且仅 `switch_view` 路径会 `reload`，启动分支补一次 `reload()`）。
+  - 新增 `test_calendar_more_link_visible_when_cell_short` 与
+    `test_calendar_view_startup_loads_data`。
+
 - **v6.33.1**（2026-12-15，修复 5 周月份日历底部多出一整行空白）
   - 日历 6 行网格的 `rowconfigure` 原来在 `_build()` 里写死全部 `weight=1 uniform="r"`，
     5 周月份 `grid_remove()` 第 6 行后该行仍按 uniform 占一整行高度，导致日历与

@@ -166,8 +166,23 @@ class CalendarWidget(tk.Frame):
             # 每格最多"日期 + max_per_day 个条目 + 1 条更多链接"（v3.4.2：
             # max_per_day 分视图取值，聚合 1 条紧凑样式、纯日历可到 5 条），
             # 看当天全部：点"还有N条"链接或日期数字。
+            # "还有N条"先 pack(side="bottom") 钉在格子底部：纯日历视图窗口高度
+            # 不够时条目会被裁掉，但更多链接必须始终可见（v6.33.2）。
             day_items = entries.get(ds, [])
             if day_items:
+                more = len(day_items) - min(len(day_items), self.max_per_day)
+                if more > 0:
+                    tk.Button(cell, text=f"还有{more}条 ▸",
+                              anchor="w", relief="flat", bd=0,
+                              highlightthickness=0, cursor="hand2",
+                              pady=0, font=theme.font_spec(self, size=10,
+                                                           bold=True),
+                              fg=P["ACCENT_SOFT_FG"], bg=P["ACCENT_SOFT"],
+                              activebackground=P["SELECTION"],
+                              activeforeground=P["ACCENT_SOFT_FG"],
+                              command=partial(self._day, ds)
+                              ).pack(side="bottom", fill="x",
+                                     padx=theme.px(self, 2))
                 for e in day_items[:self.max_per_day]:
                     color = self.colors.get(e.get("kind", "default"),
                                             self.colors["default"])
@@ -180,18 +195,6 @@ class CalendarWidget(tk.Frame):
                               command=partial(self._entry, e)
                               ).pack(fill="x", padx=theme.px(self, 2),
                                      pady=1)
-                more = len(day_items) - min(len(day_items), self.max_per_day)
-                if more > 0:
-                    tk.Button(cell, text=f"还有{more}条 ▸",
-                              anchor="w", relief="flat", bd=0,
-                              highlightthickness=0, cursor="hand2",
-                              pady=0, font=theme.font_spec(self, size=10,
-                                                           bold=True),
-                              fg=P["ACCENT_SOFT_FG"], bg=P["ACCENT_SOFT"],
-                              activebackground=P["SELECTION"],
-                              activeforeground=P["ACCENT_SOFT_FG"],
-                              command=partial(self._day, ds)
-                              ).pack(fill="x", padx=theme.px(self, 2))
             if self.on_day_click:
                 cell.bind("<Button-1>", partial(self.on_day_click, ds))
 

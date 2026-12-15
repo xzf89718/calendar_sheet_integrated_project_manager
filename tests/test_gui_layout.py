@@ -286,6 +286,53 @@ def _seed_same_day(db, n, day="2026-06-15"):
         db.add_snapshot(pid, start_date=day, _strict=False)
 
 
+def test_calendar_more_link_visible_when_cell_short(app):
+    """v6.33.2：仅日历视图格子高度不够时，「还有N条」钉在格底也必须完整可见。"""
+    _seed_same_day(app.db, 7)
+    app.switch_view("calendar")
+    app.geometry("1060x660")
+    app.update()
+    app.cal.year, app.cal.month = 2026, 6
+    app.cal.refresh()
+    app.update()
+    app.update_idletasks()
+    cell = _cell_for(app, 15)
+    more = [b for b in _cell_buttons(cell) if "还有" in str(b.cget("text"))]
+    assert more, "应有「还有N条」按钮"
+    btn = more[0]
+    assert btn.winfo_ismapped()
+    assert btn.winfo_height() >= btn.winfo_reqheight() - 1
+    assert btn.winfo_y() + btn.winfo_height() <= cell.winfo_height() + 1
+
+
+def test_calendar_view_startup_loads_data(tmp_path):
+    """v6.33.2：直接以仅日历模式启动时，日历必须立刻有数据（不能白屏等刷新）。"""
+    from datetime import date
+    from pm_workbench.core.db import Database
+    from pm_workbench.ui import app as _gui
+
+    db = Database(str(tmp_path / "calstart.db"))
+    pid = db.create_project(manufacturer="甲", status="进行中", _strict=False)
+    db.add_snapshot(pid, start_date=date.today().isoformat(), _strict=False)
+    db.close()
+    a = _gui.WorkbenchWindow(db_path=str(tmp_path / "calstart.db"),
+                             view="calendar")
+    try:
+        a.update()
+        a.update_idletasks()
+        day = str(date.today().day)
+        found = False
+        for cell in a.cal._cells:
+            kids = cell.winfo_children()
+            if any(k.winfo_class() == "Label" and str(k.cget("text")) == day
+                   for k in kids) and any(
+                       k.winfo_class() == "Button" for k in kids):
+                found = True
+        assert found, "仅日历视图启动应立刻显示数据"
+    finally:
+        a.destroy()
+
+
 def test_calendar_limit_aggregate_stays_one(app):
     """聚合视图回归：每日仍只渲染 1 条 + 还有N条链接（v3.4.2 行为不变）。"""
     _seed_same_day(app.db, 3)
