@@ -2,6 +2,14 @@
 
 版本规则：修复动第三位，功能动第二位，结构动第一位。
 
+- **v6.33.5**（2026-12-15，修复点日历日期/格子报 TypeError）
+  - `CalendarWidget._day(ds)` 被 `bind("<Button-1>", partial(self._day, ds))` 调用时
+    Tk 会把 event 作为额外实参传入 → `TypeError: _day() takes 2 positional arguments
+    but 3 were given`；点空白格子 `cell.bind(... on_day_click ...)` 同样多传 event。
+  - 修复：`_day(self, ds, _e=None)` 接受并忽略 event，格子绑定统一走 `_day`。
+  - 新增 `test_gui_layout.py::test_calendar_day_and_cell_clicks_pass_event_without_error`
+    （真实 event_generate 点日期数字 + 点格子空白处）。
+
 - **v6.33.4**（2026-12-15，编辑器默认窗口高度受屏幕限制）
   - 编辑器默认按 `fields.json` 的 `editor.height`（缺省 940）打开，高 DPI 下
     逻辑屏变矮，窗口底部的固定「保存/取消」条被推到屏幕外看不到。
