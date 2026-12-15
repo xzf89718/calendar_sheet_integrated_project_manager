@@ -34,8 +34,8 @@ gui_fonts 既有机制等最新事实。v2 的三线平行版已作废。）
 - 分支名 = feature/项目名（不按版本号）。
 - **频繁推送**：每写完一个小功能、测试通过，就 `git push origin`
   对应分支——不等分支做完。
-- **一个分支里的重要方向完成，就开 PR 到 main 给用户审核**——
-  不必等分支内所有条目做完；用户审完合并后 agent 基于新 main 继续。
+- **一个分支里的重要方向完成，就开 PR 到 master 给用户审核**——
+  不必等分支内所有条目做完；用户审完合并后 agent 基于新 master 继续。
 - PR 合并由用户网页操作；**分支上不打 tag，tag 由用户在 PR 合并时
   统一按 CHANGELOG 打**。
 - bundle 交付模式退役。
@@ -231,23 +231,23 @@ false` 的平铺 import 语义是重构的硬约束之一。
 - 每完成一个小功能、测试通过即 push origin 当前分支（频繁小步）。
 - 分支内一个重要方向完成即开 PR 给用户审核；PR 描述写明改动点 +
   测试结果 + 建议版本号。
-- 用户合并后：本地 `git pull origin main` 同步，继续下一阶段；
+- 用户合并后：本地 `git pull origin master` 同步，继续下一阶段；
   已合并分支按 9.4 清理。
 
 ### 9.3 分支基线
 
-- 每个 feature 分支只从最新 main 切：`git pull origin main` 后
-  `git checkout -b feature/xxx`；严禁从旧 main 或已废弃分支切。
+- 每个 feature 分支只从最新 master 切：`git pull origin master` 后
+  `git checkout -b feature/xxx`；严禁从旧 master 或已废弃分支切。
 
 ### 9.4 硬性禁止（红线）
 
 - 禁止 `git push --force` / `--force-with-lease` 到 origin / github
   的任何分支；修正历史只能本地改完走正常 push，已推错的提交用
   revert 反向提交处理。
-- 禁止删除 main；远程分支删除仅限「已合并」的 feature 分支
+- 禁止删除 master；远程分支删除仅限「已合并」的 feature 分支
   （网页勾选），删除前必须确认 PR 已合并。
-- 禁止直接 push 到 main——main 只能由 PR 合并更新。
-- gitee 侧建议对 main 加保护分支（禁强推 + 推送白名单留空）作为
+- 禁止直接 push 到 master——master 只能由 PR 合并更新。
+- gitee 侧建议对 master 加保护分支（禁强推 + 推送白名单留空）作为
   平台兜底；github 镜像同步加 branch ruleset。
 
 ### 9.5 命令块规范
@@ -262,7 +262,7 @@ false` 的平铺 import 语义是重构的硬约束之一。
 - 门禁：全量 `uv run python -m pytest tests/ -q`（Linux 无显示环境
   用 `xvfb-run -a` 前缀）+ `uv run python scripts/check_docs.py` 全绿
   才 push。阶段一 3.1 完成后，5 个 timeline 失败应清零——此后
-  main 上 pytest 必须全绿才算过门禁。
+  master 上 pytest 必须全绿才算过门禁。
 - 新增模块级冻结量（config/db/importer/exporter 里 `from config
   import CFG` 绑死的引用、`_SCHEMA` 等）必须同步补进
   `tests/conftest.py` 的 `_patch_cfg`。

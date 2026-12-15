@@ -9,25 +9,25 @@ feat/* | fix/* | docs/* | chore/*  ──►  main
 ```
 
 **任何"分支 → 分支"的 PR 都不要开**（堆叠 PR）。Gitee 的合并会把提交留在被堆叠的
-分支上，不进 main，事后还得再开一个 PR 把落点补正。
+分支上，不进 master，事后还得再开一个 PR 把落点补正。
 
 ## 2. 已经因此返工的记录（2026-12-06）
 
 | PR | 错误 | 后果 |
 |---|---|---|
 | !61 | 我推完最后一个 commit 你才合，合的是旧头 | 4 个 commit 掉队，得开 !62 补 |
-| !75 | base 写成 `feat/next-four`（堆叠） | 合并落在那条分支上，main 没拿到 v6.16.0 |
+| !75 | base 写成 `feat/next-four`（堆叠） | 合并落在那条分支上，主分支没拿到 v6.16.0 |
 | !77 | 同上，又犯一次 | PR 被关掉重开（!76/!83） |
 
-结论：**每次开 PR 前确认 base 是 `main`，合并后用 `merge-base` 核一遍**。
+结论：**每次开 PR 前确认 base 是 `master`，合并后用 `merge-base` 核一遍**。
 
 ## 3. 开 PR 前的自检清单
 
 ```bash
 git fetch origin
-git log --oneline origin/main..HEAD        # 领先几个 commit，内容对不对
+git log --oneline origin/master..HEAD        # 领先几个 commit，内容对不对
 git status --porcelain                     # 工作区必须干净
-git merge-tree --write-tree origin/main HEAD >/dev/null && echo 无冲突
+git merge-tree --write-tree origin/master HEAD >/dev/null && echo 无冲突
 uv run mypy . && uv run python -m pytest tests/ -q
 ```
 
@@ -39,8 +39,8 @@ PR 描述里写清：**改了什么 / 为什么 / 验证方式和数字 / 没做
 只有同时满足才说：
 
 1. `git rev-parse HEAD` = `git ls-remote origin <分支>`（本地=远程=PR head）
-2. PR 的 `base` 是 `main`（API 查，不靠记忆）
-3. `origin/main..HEAD` 的提交数与描述一致，没有掉队/夹带
+2. PR 的 `base` 是 `master`（API 查，不靠记忆）
+3. `origin/master..HEAD` 的提交数与描述一致，没有掉队/夹带
 4. 门禁在**当前 HEAD** 上真的跑过（不是"上一次跑过"）
 5. 工作区干净
 
@@ -49,7 +49,7 @@ PR 描述里写清：**改了什么 / 为什么 / 验证方式和数字 / 没做
 ## 5. 合并之后
 
 ```bash
-git fetch origin && git merge-base --is-ancestor <head> origin/main && echo "确实进 main 了"
+git fetch origin && git merge-base --is-ancestor <head> origin/master && echo "确实进 master 了"
 ```
 
 没进就是落点错了（见 §2），别假设"应该会"。
@@ -57,4 +57,4 @@ git fetch origin && git merge-base --is-ancestor <head> origin/main && echo "确
 ## 6. 分支收尾
 
 - 合完即删分支（本地 + 远端），长命分支上继续堆功能迟早出现两份打架的历史
-- 需要多步的改动：**上一个合进 main 之后**再从最新 main 切下一个分支
+- 需要多步的改动：**上一个合进 master 之后**再从最新 master 切下一个分支

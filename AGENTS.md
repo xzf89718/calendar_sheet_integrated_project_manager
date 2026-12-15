@@ -19,7 +19,7 @@
 | 9 | 面向用户的错误：中文、进 stderr、退出码 1、不打 traceback | 自动：`tests/test_submodule_cli.py` 等断言 stderr 与退出码 |
 | 10 | 不要写复述代码的注释；注释只记设计约束、历史 BUG、版本决策。**不写 `# noqa`**（v5.6.0 起，项目没有 flake8 / ruff，写了没人读）；`# type: ignore` 正常写，`warn_unused_ignores` 会核对 | 人工：code review 时逐条判定；自动：`uv run python -m pytest tests/test_code_style.py -q` |
 | 11 | **只读写仓库目录内的文件**：不碰仓库外的路径（`C:\Users\…`、桌面、下载、系统临时目录）。临时文件 / 日志 / 草稿一律放仓库根 `.tmp/`（已 gitignore，完工即删）。**即便用户口头授权（如"用真实库测"），也必须先列出确切路径并等用户确认；性能/压力测试一律用仓库内生成的合成库，禁止读取用户真实数据**。**`~/.kimi-code` 下的配置文件（`config.toml` / `tui.toml` / `oauth/` 等）一律不读**——它们装的是 API key 与凭据；需要配置信息就问用户，或让用户自己贴片段、自己改（2026-12-05 违反过一次、2026-12-07 又违反一次，见 ②.1） | 人工：命令里出现的读写路径全部在仓库根之下；`git status` 无 `.tmp/` 内容 |
-| 12 | **汇报/检查仓库状态前，先 `git fetch origin` 并 `git merge --ff-only origin/main`**，所有结论基于最新 main；推完最后一个提交时明确说出"可合的 SHA" | 人工：解释里的 SHA 与 `git rev-parse --short origin/main` 或 PR 头一致 |
+| 12 | **汇报/检查仓库状态前，先 `git fetch origin` 并 `git merge --ff-only origin/master`**，所有结论基于最新 master；推完最后一个提交时明确说出"可合的 SHA" | 人工：解释里的 SHA 与 `git rev-parse --short origin/master` 或 PR 头一致 |
 | 13 | **配置校验与错误处理都只有一个真相来源**：配置合法性只由 `core/config_rules.py` 判定（启动校验与 `quick_config check` 共用；别处不许再写一套）；面向用户的失败一律 `UserError(message, hint, detail, code=...)`——**新错误必须带 `code` 并登记 `docs/tasks/error-codes.md`**；新增配置键要同步四处：① `core/config.py` 读取 ② `config_rules.py` 校验 ③ `quick_config` 升级路径（`upgrade_core` 的 `DERIVED` / `FILL_ONLY` / `TOGGLE_DEFAULTS`）④ `FIELDS-CONFIG.md`；静默 `except ...: pass` 必须在 `pass` 或 `except` 行写清"为什么可以吞"，否则进白名单说明 | 自动：`uv run python -m pytest tests/test_error_codes.py tests/test_silent_exceptions.py tests/test_config.py tests/test_quick_config_upgrade.py -q` |
 
 ### ①.1 交付节奏与 PR 习惯（用户定，2026-12-03）
@@ -29,14 +29,14 @@
 | 1 | **PR 默认就是要合的** | 推了 PR 就等合并；只有"重要 / 危险 / 需要用户拍板"才停下来等他说话。别把 PR 挂在那里等人催 |
 | 2 | **按节推进** | 完成一个小节（一个 S1/S2/S3…）就推一个 PR、停下来让人审；不憋大招。大节可以按一个大 PR 推，但要先说明 |
 | 3 | **commit 多，PR 收敛** | 提交按"能回滚的最小单位"切（代码/测试/文档/版本），PR 按"一节一件事"合 |
-| 4 | **PR 一律 base=main** | 不把 PR 指向前一个未合并的分支——那样合并会落进错的分支（v5.7.0 就这么丢过一次）。只有在"前一 PR 未合且必须接着做"时才例外，并在 PR 正文写清 |
+| 4 | **PR 一律 base=master** | 不把 PR 指向前一个未合并的分支——那样合并会落进错的分支（v5.7.0 就这么丢过一次）。只有在"前一 PR 未合且必须接着做"时才例外，并在 PR 正文写清 |
 | 5 | **报可合 SHA** | 推完最后一个提交时，明确说出可合的短 SHA；PR 正文末尾也写 |
 | 6 | **先跑门禁再推** | `uv run mypy .` + `uv run python -m pytest tests/ -q` 全绿；版本两处 + `uv lock` + CHANGELOG |
 | 7 | **方案先行** | 会动数据模型 / 多模块的功能，先出 `docs/<主题>-plan.md` 的方案 PR，用户审定后才写实施代码 |
 | 8 | **先复现再修** | 报 BUG 先用**仓库内合成库或 `.tmp/` 里的副本**复现（①-11 红线：绝不读用户真实数据），确认现象再改；改完补回归测试，并在 CHANGELOG 里写清"原来错在哪" |
 | 9 | **测试要动真格** | 迁移、跨库、合并这类必须**真开库文件、跑软件读**（不能只 mock；库里造数据即可，不碰用户库）；造分叉就真把 `.db` 复制成两份 |
 | 10 | **不擅自扩大范围** | 顺手发现的死代码 / 无关缺陷：在结论里报，不擅自删改；需要用户决定的岔路停下来问，不猜 |
-| 11 | **镜像仓库跟着走** | Gitee 是主库；GitHub 只同步 `main` 最新 + 全部 tag。同步后核对：`main` 的 SHA 一致、`git tag` 数量一致 |
+| 11 | **镜像仓库跟着走** | Gitee 是主库；GitHub 只同步 `master` 最新 + 全部 tag。同步后核对：`master` 的 SHA 一致、`git tag` 数量一致 |
 | 12 | **PR 正文四件套** | 做了什么 / 为什么这么做 / 验证（mypy 与 pytest 的实际数字）/ 可合 SHA。有取舍与风险就单独写一段 |
 | 13 | **把「PR 可合」放在汇报的最后一段** | 回复里所有结论、细节、下一步都写完，**最后一段**再报 PR 链接与可合 SHA。别夹在中间——用户得往上翻才能找到 |
 
@@ -49,7 +49,7 @@
 | 改 `db_copy` / `db_append` 的"只新增不覆盖"、`db_split` 的"目标存在即拒绝" | 静默毁掉目标库既有数据 | 备份目标 `.db`，并在 diff 里说明为什么放宽 |
 | 把 `.db`、真实客户名 / 人名、token、`.env` 提交进仓库 | 业务数据泄露 | `git status` 逐条看；示例一律改用虚构数据 |
 | **提交 >1 MiB 的文件** | 仓库被二进制 / 回归产物撑大，clone 与 diff 永久变慢 | 先跑 `uv run python scripts/check_big_files.py`；有超限文件**停下报给用户审核**，不得直接 commit，更不得 push |
-| 向 `main` 直接 push / force push | 绕过保护分支与人工审核 | 一律 `feature/*` 分支 + PR；PR 由人合并 |
+| 向 `master` 直接 push / force push | 绕过保护分支与人工审核 | 一律 `feature/*` 分支 + PR；PR 由人合并 |
 | 引入会外发数据的依赖或统计代码 | 违背"不联网、不上传、无遥测"的产品承诺 | 新依赖必须本地可用、无网络调用 |
 | **读 / 复制 / 列目录：仓库之外的任何路径**（尤其用户真实 `.db` 与配置） | 业务数据进入模型上下文与远端仓库，无法撤回 | 先报出确切路径并等用户确认；性能测试改用仓库内合成库（①-11） |
 | **读 agent 自己的配置文件**（`~/.kimi-code/config.toml` / `tui.toml` / `oauth/`） | 里面的 `api_key` 会原样进上下文与明文会话日志 `sessions/…/wire.jsonl`，等于凭据泄漏 | 只读元数据（`ls -l`、`kimi doctor`）；要看**值**就让用户自己贴片段或自己改（①-11） |
@@ -184,7 +184,7 @@
 | 动 `fields.json` 相关逻辑、`CFG` | [docs/tasks/task_fields_config.md](docs/tasks/task_fields_config.md) | 配置驱动与 import 时冻结绑定 |
 | 改配置体系 / `quick_config` / 老配置升级 | [docs/tasks/task_config.md](docs/tasks/task_config.md) | 两类内容：案例特定只推导、开关类可覆盖 |
 | 动邮件（发信 / 收信 / 日报 / 远程命令 / 流水账） | [docs/tasks/task_mail.md](docs/tasks/task_mail.md) | 只开两个远程命令；日报零项目信息；日志不记内容 |
-| 开 PR / 合并 / 判断"可不可合" | [docs/tasks/task_pr_discipline.md](docs/tasks/task_pr_discipline.md) | 只从功能分支合 main；自检清单 |
+| 开 PR / 合并 / 判断"可不可合" | [docs/tasks/task_pr_discipline.md](docs/tasks/task_pr_discipline.md) | 只从功能分支合 master；自检清单 |
 | 改 GUI 外观 / 主题 / 新窗口样式 | [docs/tasks/task_gui_theme.md](docs/tasks/task_gui_theme.md) | 主题层与控件构造器；不新增配置键 |
 | 改 AGENTS.md 或加 task | [docs/tasks/task_docs_maintenance.md](docs/tasks/task_docs_maintenance.md) | 分界线、骨架、何时回审 |
 | 加 / 改 CLI 子命令与参数 | [docs/tasks/task_cli.md](docs/tasks/task_cli.md) | 退出码、字段名、`--db` 有无 |
@@ -259,10 +259,11 @@
 `CFG.fts_fields`、`db._note_field_name()`、`CFG.name_fields` 取。
 细节与现状见 [docs/tasks/task_config.md](docs/tasks/task_config.md) §2。
 
-## ⑩ PR 只从功能分支合到 main
+## ⑩ PR 只从功能分支合到 master
 
-**唯一合法形态：`feat/*` `fix/*` `docs/*` `chore/*` → `main`。**
-不要开堆叠 PR（`feat/a` → `feat/b`）：Gitee 会把提交留在被堆叠的分支上，不进 main。
-说"可合并"前必须核：本地 = 远程 = PR head、base 是 main、提交数对得上、门禁在当前
+**唯一合法形态：`feat/*` `fix/*` `docs/*` `chore/*` → `master`。**
+2026-12-15 起主分支由 `main` 迁移为 `master`（历史事故记录里的 "main" 指当时主分支）。
+不要开堆叠 PR（`feat/a` → `feat/b`）：Gitee 会把提交留在被堆叠的分支上，不进 master。
+说"可合并"前必须核：本地 = 远程 = PR head、base 是 master、提交数对得上、门禁在当前
 HEAD 上跑过、工作区干净。清单与返工记录见
 [docs/tasks/task_pr_discipline.md](docs/tasks/task_pr_discipline.md)。
