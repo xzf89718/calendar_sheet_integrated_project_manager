@@ -4,7 +4,7 @@
 > 验证方式：人工核对两处版本号 + `uv run python -m pytest tests/ -q` 基线
 > 用途：发版、写 CHANGELOG、打包 exe 前必读。
 > 写注释 / 改版本号时去 [task_docs.md](task_docs.md)。
-> 相关红线：AGENTS.md ①-4（版本两处同步）、②-5（PR 而非直推 main）
+> 相关红线：AGENTS.md ①-4（版本两处同步）、②-5（PR 而非直推 master）
 
 ## 适用 / 不适用
 
@@ -60,7 +60,7 @@ pwsh ./scripts/build_exe.ps1
 > `db_append.exe`、`weekreport_clean.exe`、`db_assign.exe`、`db_split.exe`
 > 与 `fields.json` 共 7 个文件。
 
-6. 发布流程：`feature/*` 或 `vX.Y.Z` 分支 → PR → 人审核合并（不直推 `main`）。
+6. 发布流程：`feature/*` 或 `vX.Y.Z` 分支 → PR → 人审核合并（不直推 `master`）。
 
 ## 验收
 

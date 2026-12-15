@@ -143,7 +143,7 @@ workbench_ui due --json   # 给脚本或手机端用
 - **Gitee（主库）**：https://gitee.com/xu-zifeng/cal-sheet-combine-management-framework
   ——开发、PR、issue 都在这里
 - **GitHub（镜像）**：https://github.com/xzf89718/calendar_sheet_integrated_project_manager
-  ——只同步 `main` 与 tag，不接收 PR/issue；两边内容可能短暂不一致，以 Gitee 为准
+  ——只同步 `master` 与 tag，不接收 PR/issue；两边内容可能短暂不一致，以 Gitee 为准
 
 ## 设计哲学（简写）
 
@@ -164,4 +164,4 @@ workbench_ui due --json   # 给脚本或手机端用
 ---
 
 LICENSE: MIT（Copyright (c) 2026 Ken）。开发历史由 git 管理，
-主库在 Gitee（`origin`），GitHub 只做 `main` 与 tag 的镜像。
+主库在 Gitee（`origin`），GitHub 只做 `master` 与 tag 的镜像。
